@@ -575,3 +575,11 @@ def test_디자인_QA_차이는_레퍼런스와_다른_점으로_지시한다():
     import design_ref
     task = DevelopmentAgent._agent_fix_task(5, {"title": "메인", "body": ""}, [f"{design_ref.DESIGN_MARKER} 헤더 없음"], [])
     assert "레퍼런스와 다른 점" in task and "헤더 없음" in task and "- CI 실패:" not in task
+
+
+def test_PR_본문은_지금_흐름대로_이슈가_닫히는_때를_안내한다():
+    # 대표가 종료하는 QA 단계는 v3.0.0에 없어졌다: 병합 뒤 자동 QA가 통과하면 서버가 닫는다
+    from agents.development import DevelopmentAgent
+    agent = DevelopmentAgent.__new__(DevelopmentAgent)
+    body = agent._pr_body(7, ["a.py"])
+    assert body and "자동 QA" in body and "QA에서 대표" not in body

@@ -421,7 +421,7 @@ def test_orchestrator_status_lists_running_and_queued():
     from orchestrator import Orchestrator
 
     orch = Orchestrator()
-    assert orch.status() == {"current": None, "queued": [], "deliveries": [], "fixing": [], "verifying": [], "preparing": [], "delivery_since": {}, "github_remaining": None}
+    assert orch.status() == {"current": None, "queued": [], "deliveries": [], "fixing": [], "verifying": [], "preparing": [], "designing": [], "delivery_since": {}, "github_remaining": None}
     orch._queued_tasks.add("o/r:development:5")
     assert orch.status()["queued"] == ["o/r#5"]
 

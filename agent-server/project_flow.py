@@ -405,7 +405,13 @@ class ProjectMixin:
 
         if DESIGN_DOC_DONE not in done:
             # qwen이 레퍼런스를 브라우저로 직접 열어 전체 레이아웃을 캡처·분석하고 docs/DESIGN.md를 쓴다 (이후 모든 화면의 기준)
-            note = await self._commit_design_doc(repo, form)
+            # 디자인 기준은 디자이너의 일이다: 쓰는 동안 현황에 따로 알린다 (지금 하는 일이 '디자이너가 …'로 보이게)
+            key = self.issue_key(repo, issue_number)
+            self._designing.add(key)
+            try:
+                note = await self._commit_design_doc(repo, form)
+            finally:
+                self._designing.discard(key)
             await self._say(repo, issue_number, DESIGN_DOC_DONE, note)
 
         if DOCS_STARTED not in done:

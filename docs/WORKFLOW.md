@@ -45,8 +45,8 @@
 | 담당 | 하는 일 | 구현 |
 |---|---|---|
 | 대표 | 이슈를 등록하고, 기획 단계에서 기획자의 객관식 질문에 답한다. 서버가 스스로 넘기지 못해 멈춘 이슈만 확인한다 | 사람 (대시보드) |
-| 기획자 | 기획: 이슈를 확인해 필요하면 대표에게 묻고 기획서를 쓴다. 새 프로젝트의 디자인 기준(`designer.py`)·규칙 문답도 맡는다 | 에이전트(`agents/planner.py`), 지침 [skills/planner/SKILL.md](../agent-server/skills/planner/SKILL.md), 환경변수 `PLANNER_MODEL`(없으면 개발자와 같은 모델) |
-| 디자이너 | 디자인: 화면 작업의 디자인 명세(개발자가 레퍼런스 구현도 90점 이상을 맞출 수 있게) | 에이전트(`agents/design_spec.py`), 지침 [skills/designer/SKILL.md](../agent-server/skills/designer/SKILL.md) |
+| 기획자 | 기획: 이슈를 확인해 필요하면 대표에게 묻고 기획서를 쓴다. 규칙 문답도 맡는다 | 에이전트(`agents/planner.py`), 지침 [skills/planner/SKILL.md](../agent-server/skills/planner/SKILL.md), 환경변수 `PLANNER_MODEL`(없으면 개발자와 같은 모델) |
+| 디자이너 | 디자인: 화면 작업의 디자인 명세(개발자가 레퍼런스 구현도 90점 이상을 맞출 수 있게). 새 프로젝트의 디자인 기준(`docs/DESIGN.md`, `designer.py`)도 맡는다(설정 창의 디자이너 모델·preset) | 에이전트(`agents/design_spec.py`), 지침 [skills/designer/SKILL.md](../agent-server/skills/designer/SKILL.md) |
 | 개발자 | 개발과 PR 감시 중 수정(CI 실패·리뷰 지적 반영) | 에이전트(`agents/development.py`), 환경변수 `DEVELOPMENT_MODEL`. 지시는 코드(`DevelopmentAgent._agent_task`)에 있고, [skills/development/SKILL.md](../agent-server/skills/development/SKILL.md)는 옛 방식(`AGENT_RUNNER=0`)에서만 쓴다 |
 | 서버 | 줄 세우기, 개발 단계의 PR 감시·병합·릴리스, 자동 QA, 복구 순찰, 자동 점검 | `orchestrator.py`, `delivery.py`, `auto_qa.py`, `recovery.py` 등. LLM 에이전트가 없고 수정이 필요할 때만 개발자를 부른다 |
 

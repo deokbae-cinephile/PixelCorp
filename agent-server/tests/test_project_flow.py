@@ -763,3 +763,21 @@ async def test_1단계가_끝나면_리뷰_없이_바로_2단계로_간다():
         await orch._finish_stage("o/r", 1)
     assert start.await_args.args[2] == 2
     gh.create_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준을_쓰는_동안은_현황에_디자이너의_일로_알린다():
+    # 새 프로젝트의 디자인 기준은 디자이너의 일이다 (2026-12-22 대표 요청: 화면이 기획자의 준비로 보였다)
+    orch = Orchestrator()
+    gh = _github([h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.BASE_DOCS_DONE)])
+    seen = {}
+
+    async def design(repo, form):
+        seen["during"] = orch.status()["designing"]
+        return "x"
+
+    with patch.object(orch, "github", gh), patch.object(orch, "_commit_design_doc", new=design), \
+         patch.object(orch, "create_onboarding_issue", new=AsyncMock(return_value={"number": 7})):
+        await orch._project_steps("o/r", 5)
+    assert seen["during"] == [orch.issue_key("o/r", 5)]
+    assert orch.status()["designing"] == []
