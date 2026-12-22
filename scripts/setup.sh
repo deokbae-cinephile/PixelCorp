@@ -31,15 +31,21 @@ if [ -x "$LMS" ]; then ok "lms (LM Studio 명령)"; else warn "LM Studio 명령(
 
 step "2/8 파이썬 환경 (agent-server/venv)"
 cd "$PROJECT_DIR/agent-server" || exit 1
+# 링크도 -d를 통과하므로 따로 본다: worktree 등에서 다른 폴더의 venv를 링크로 걸면 그 폴더를 고치게 된다
+if [ -L venv ]; then echo "  ⚠️  venv가 심볼릭 링크라 지우고 이 폴더에 다시 만듭니다"; rm venv; fi
 if [ ! -d venv ]; then python3 -m venv venv && ok "venv 만듦"; fi
 venv/bin/python -m pip install -q -r requirements.txt && ok "파이썬 패키지 설치 완료" || warn "파이썬 패키지 설치 실패"
 
 step "3/8 프런트 패키지 (frontend/node_modules)"
 cd "$PROJECT_DIR/frontend" || exit 1
-if [ ! -d node_modules ]; then
-  npm ci --silent && ok "npm 패키지 설치 완료" || warn "npm 패키지 설치 실패"
+if [ -L node_modules ]; then echo "  ⚠️  node_modules가 심볼릭 링크라 지우고 이 폴더에 다시 설치합니다"; rm node_modules; fi
+# package-lock.json이 바뀌었으면(받아 온 뒤 등) 다시 설치한다. 설치한 잠금 파일의 해시를 node_modules 안에 적어 둔다
+LOCK_HASH=$(shasum -a 256 package-lock.json | cut -d' ' -f1)
+LOCK_STAMP="node_modules/.pixelcorp-lock.sha256"
+if [ ! -d node_modules ] || [ "$(cat "$LOCK_STAMP" 2>/dev/null)" != "$LOCK_HASH" ]; then
+  npm ci --silent && echo "$LOCK_HASH" > "$LOCK_STAMP" && ok "npm 패키지 설치 완료" || warn "npm 패키지 설치 실패"
 else
-  ok "이미 설치됨"
+  ok "이미 설치됨 (package-lock.json 그대로)"
 fi
 # 앱 이름(폴더 이름 또는 APP_NAME)에 맞게 그림과 실행 앱을 만든다 (이름이 그대로면 아무것도 하지 않는다)
 "$PROJECT_DIR/scripts/rebrand.sh"
@@ -95,18 +101,21 @@ else
   printf '%s\n' "$MODELS" | sed 's/^/       - /'
 fi
 
-step "6/8 실행 이미지 (에이전트가 코드를 고치는 Docker 이미지, 처음 한 번만 몇 분 걸립니다)"
+step "6/8 실행 이미지 (에이전트가 코드를 고치는 Docker 이미지, 처음과 Dockerfile이 바뀌었을 때 몇 분 걸립니다)"
 if ! docker info >/dev/null 2>&1; then
   warn "Docker에 연결하지 못했습니다. Docker Desktop을 켜거나 'colima start'를 실행한 뒤 다시 실행하세요"
 else
   # 이미지 이름은 서버가 쓰는 기본값과 같다 (agent_runner.py)
   for spec in "pixelcorp-agent:2.5.1-jdk21|." "pixelcorp-designer:2.5.1-jdk21|designer"; do
     image="${spec%%|*}"; dir="${spec##*|}"
-    if docker image inspect "$image" >/dev/null 2>&1; then
-      ok "$image 있음"
+    # Dockerfile 내용 해시를 이미지 라벨로 넣어 두고, 지금 Dockerfile과 다르면 다시 만든다 (라벨이 없는 옛 이미지도 한 번 다시 만든다)
+    hash=$(shasum -a 256 "$PROJECT_DIR/agent-server/agent_runner/$dir/Dockerfile" | cut -d' ' -f1)
+    built=$(docker image inspect -f '{{ index .Config.Labels "pixelcorp.dockerfile-sha256" }}' "$image" 2>/dev/null)
+    if [ "$built" = "$hash" ]; then
+      ok "$image 있음 (Dockerfile 그대로)"
     else
       echo "  → $image 만드는 중..."
-      (cd "$PROJECT_DIR/agent-server/agent_runner" && docker build -q -t "$image" "$dir" >/dev/null 2>"$PROJECT_DIR/logs/image-build.log") \
+      (cd "$PROJECT_DIR/agent-server/agent_runner" && docker build -q --label "pixelcorp.dockerfile-sha256=$hash" -t "$image" "$dir" >/dev/null 2>"$PROJECT_DIR/logs/image-build.log") \
         && ok "$image 만듦" || warn "$image 를 만들지 못했습니다 (logs/image-build.log 확인)"
     fi
   done

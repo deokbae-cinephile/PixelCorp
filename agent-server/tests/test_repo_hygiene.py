@@ -27,3 +27,10 @@ def test_gitignore_blocks_links_too():
     # `venv/`처럼 슬래시가 붙은 패턴은 폴더만 막고 같은 이름의 링크는 막지 못한다
     lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert "venv" in lines and "node_modules" in lines
+
+
+def test_gitignore_keeps_each_pattern_on_its_own_line():
+    # `.env.*.localtest-results/`처럼 두 줄이 붙으면 둘 다 막지 못한다. 서버가 만드는 폴더도 링크까지 막는다
+    lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert ".env.*.local" in lines and "test-results/" in lines
+    assert {"__pycache__", "logs", "workspaces", "workspaces-designer", "/*.png"} <= set(lines)

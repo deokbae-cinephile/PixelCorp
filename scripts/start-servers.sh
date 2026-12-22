@@ -99,6 +99,12 @@ case "${1:-start}" in
     # 1. 백엔드 (FastAPI, 포트 8000)
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
+    # 가상환경이 없으면 띄워도 바로 죽으므로 여기서 멈춘다 (watchdog이 끝없이 다시 켜지 않게 0이 아닌 값으로 끝낸다)
+    if [ ! -x venv/bin/python ]; then
+      echo "❌ agent-server/venv/bin/python 이 없습니다. ./scripts/setup.sh 로 서버 환경을 먼저 준비하세요."
+      exit 1
+    fi
+    START_FAILED=""
     # 127.0.0.1로만 연다: 외부(같은 Wi-Fi 등)는 직접 못 들어오고 같은 맥의 Caddy만 연결한다
     nohup venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 >> "$LOG_DIR/backend.log" 2>&1 &
     echo $! > "$LOG_DIR/backend.pid"
@@ -108,7 +114,10 @@ case "${1:-start}" in
     "$PROJECT_DIR/scripts/rebrand.sh"
     echo "  → 프론트엔드 빌드 중..."
     cd "$PROJECT_DIR/frontend"
-    npm run build > "$LOG_DIR/build.log" 2>&1
+    # 빌드가 실패해도 set -e로 바로 끝나면 백엔드만 떠 있게 되므로, 기록해 두고 Caddy까지 띄운 뒤 실패로 끝낸다 (이전 빌드가 있으면 그것을 서빙)
+    if ! npm run build > "$LOG_DIR/build.log" 2>&1; then
+      START_FAILED="$START_FAILED 화면 빌드(logs/build.log)"
+    fi
 
     # 3. Caddy (리버스 프록시, 포트 8080)
     # Caddy가 /api/* 요청에 주입할 API Key를 .env에서 읽는다 (브라우저 미노출)
@@ -133,6 +142,18 @@ case "${1:-start}" in
       echo "  → Tailscale Serve 설정 중 (tailnet 전용)..."
       tailscale funnel reset > "$LOG_DIR/tailscale.log" 2>&1 || true
       tailscale serve --bg 8080 >> "$LOG_DIR/tailscale.log" 2>&1 || true
+    fi
+
+    # 백엔드가 실제로 응답하는지 최대 20초 기다린다 (/ 는 외부 서비스를 부르지 않는다)
+    _backend_ok=0
+    for _ in $(seq 1 20); do
+      if [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)" = "200" ]; then _backend_ok=1; break; fi
+      sleep 1
+    done
+    [ "$_backend_ok" = 1 ] || START_FAILED="$START_FAILED 백엔드 응답(logs/backend.log)"
+    if [ -n "$START_FAILED" ]; then
+      echo "❌ 서버 시작에 실패했습니다:$START_FAILED"
+      exit 1
     fi
 
     echo "✅ 모든 서버가 시작되었습니다."

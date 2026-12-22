@@ -13,7 +13,12 @@ SHIP = Path(__file__).resolve().parents[2] / "scripts" / "ship.sh"
 FAKE_GH = r"""#!/bin/bash
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
-  "pr checks") printf 'backend\tpass\t1s\thttps://x\t\n'; [ -n "$FAKE_CODERABBIT" ] && printf 'CodeRabbit\t%s\t2m\thttps://x\t\n' "$FAKE_CODERABBIT" ;;
+  "pr checks")
+    # FAKE_CHECKS가 있으면 그 내용(빈 값 포함)을, 없으면 backend 통과 한 줄을 낸다. FAKE_CHECKS_RC는 종료 코드
+    if [ -n "${FAKE_CHECKS+x}" ]; then printf '%b' "$FAKE_CHECKS"; else printf 'backend\tpass\t1s\thttps://x\t\n'; fi
+    [ -n "$FAKE_CODERABBIT" ] && printf 'CodeRabbit\t%s\t2m\thttps://x\t\n' "$FAKE_CODERABBIT"
+    exit "${FAKE_CHECKS_RC:-0}" ;;
+  "pr diff") printf '%b' "${FAKE_DIFF:-src/a.ts\n}" ;;
   "pr view")
     [ -n "$FAKE_FAIL" ] && exit 1
     q=""; while [ $# -gt 0 ]; do [ "$1" = "-q" ] && q="$2"; shift; done
@@ -25,6 +30,11 @@ exit 0
 
 FAKE_GIT = r"""#!/bin/bash
 real="${REAL_GIT:-/usr/bin/git}"
+# PR 내용 검사용: fetch는 성공으로 넘기고, ls-tree는 FAKE_TREE(모드·종류·해시·탭·경로 줄)를 낸다
+case "$1" in
+  fetch) exit 0 ;;
+  ls-tree) printf '%b' "${FAKE_TREE:-100644 blob 1111\tsrc/a.ts\n}"; exit 0 ;;
+esac
 if [ -n "$REAL_GIT" ]; then
   case "$1 $2" in
     "checkout -q"|"pull -q") exit 0 ;;
@@ -62,7 +72,7 @@ def _ship(tmp_path: Path, reviews=None, fail: bool = False, extra_env=None, env_
     log = tmp_path / "gh.log"
     log.touch()
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_LOG": str(log),
-           "FAKE_REVIEWS": json.dumps({"reviews": reviews or []})}
+           "FAKE_REVIEWS": json.dumps({"reviews": reviews or [], "headRefOid": "abc123"})}
     if fail:
         env["FAKE_FAIL"] = "1"
     env.update(extra_env or {})
@@ -148,4 +158,60 @@ def test_지적이_없어_리뷰_대신_검사만_통과해도_리뷰를_받은_
 def test_CodeRabbit_검사를_건너뛰었으면_리뷰가_없는_것이다(tmp_path):
     """리뷰를 요청하지 않아 건너뛴(skipping) 검사는 리뷰로 치지 않는다"""
     result, calls = _ship(tmp_path, [], extra_env={"FAKE_CODERABBIT": "skipping"})
+    assert result.returncode != 0 and "pr merge" not in calls
+
+
+REVIEWED = [{"author": {"login": "coderabbitai"}, "state": "COMMENTED"}]
+
+
+def test_검사_조회에_실패하면_병합하지_않는다(tmp_path):
+    """gh pr checks가 실패하면(출력 없음) CI 관문을 통과한 것으로 보지 않는다"""
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_CHECKS": "", "FAKE_CHECKS_RC": "1"})
+    assert result.returncode != 0 and "pr merge" not in calls
+
+
+def test_검사가_하나도_없으면_병합하지_않는다(tmp_path):
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_CHECKS": ""})
+    assert result.returncode != 0 and "pr merge" not in calls
+
+
+def test_CodeRabbit_검사만_통과했으면_병합하지_않는다(tmp_path):
+    """통과한 필수 검사(CodeRabbit 제외)가 하나도 없으면 막는다"""
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_CHECKS": "", "FAKE_CODERABBIT": "pass"})
+    assert result.returncode != 0 and "pr merge" not in calls
+
+
+def test_필수_검사가_실패하면_병합하지_않는다(tmp_path):
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_CHECKS": "backend\\tfail\\t1s\\thttps://x\\t\\n", "FAKE_CHECKS_RC": "1"})
+    assert result.returncode != 0 and "pr merge" not in calls
+
+
+def test_CodeRabbit_검사가_진행_중이어도_리뷰가_있으면_병합한다(tmp_path):
+    """종료 코드 8(진행 중)이 CodeRabbit 때문이면 필수 검사 통과로 본다"""
+    _result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_CODERABBIT": "pending", "FAKE_CHECKS_RC": "8"})
+    assert "pr merge fix/x" in calls
+
+
+def test_머리_커밋을_지정해_병합한다(tmp_path):
+    """검사한 커밋과 병합하는 커밋이 같아야 한다"""
+    _result, calls = _ship(tmp_path, REVIEWED)
+    assert "--match-head-commit abc123" in calls
+
+
+def test_심볼릭_링크가_있으면_병합하지_않는다(tmp_path):
+    tree = "100644 blob 1111\\tsrc/a.ts\\n120000 blob 2222\\tagent-server/venv\\n"
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_TREE": tree})
+    assert result.returncode != 0 and "심볼릭 링크" in result.stderr
+    assert "pr merge" not in calls
+
+
+def test_node_modules가_바뀐_파일에_있으면_병합하지_않는다(tmp_path):
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_DIFF": "frontend/node_modules/x/index.js\\n"})
+    assert result.returncode != 0 and "node_modules" in result.stderr
+    assert "pr merge" not in calls
+
+
+def test_venv_폴더가_머리_커밋에_있으면_병합하지_않는다(tmp_path):
+    tree = "100644 blob 1111\\tagent-server/venv/bin/activate\\n"
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_TREE": tree})
     assert result.returncode != 0 and "pr merge" not in calls
