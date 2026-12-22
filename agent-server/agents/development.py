@@ -291,8 +291,9 @@ class DevelopmentAgent(BaseAgent):
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
                        role: str = "developer", merge_default: bool = False,
                        allow_workflows: bool = False, docs_only: bool = False, decisions: tuple = (),
-                       time_limit: Optional[int] = None, design: tuple = ()) -> List[str]:
+                       time_limit: Optional[int] = None, design: tuple = (), discard_on_timeout: bool = False) -> List[str]:
         """design=(저장소, 이슈 번호, 제목)이면 화면 작업이라 PR 전에 레퍼런스와 비교한다.
+        discard_on_timeout=True(PR 수정)면 시간 초과로 끊긴 수정이 끝내 검사에 실패할 때 버리고 예외를 낸다.
         변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/WORKFLOW.md "개발 자세히")"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
@@ -308,15 +309,19 @@ class DevelopmentAgent(BaseAgent):
             elif conflicts:
                 # 옛 방식(에이전트 없음)은 충돌을 풀 주체가 없어 합치기를 취소한다 (충돌 표시가 커밋되지 않게)
                 await asyncio.to_thread(self.workspace.abort_merge, repo_path)
+        strict = False
         if agent_task:
+            self._last_timed_out = False
             changed = await self._run_agent(repo_path, agent_task, role, time_limit=time_limit)
+            # PR 수정이 시간 초과로 끊겼으면 덜 고친 것을 푸시하지 않는다 (첫 구현은 남겨 CI·PR 감시의 고치기로 넘긴다)
+            strict = discard_on_timeout and self._last_timed_out
             if roadmap_title:
                 changed = sorted(set(changed) | set(self._mark_roadmap(repo_path, roadmap_title)))
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
         # 범위 밖 변경은 검사 전에 되돌린다: 검사가 실제로 푸시할 코드를 봐야 한다 (wavve-copy-4 #9: 되돌리기 전에 검사해 통과했지만 CI는 실패)
         changed = await asyncio.to_thread(self._keep_in_scope, repo_path, changed, docs_only, allow_workflows)
-        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task, time_limit)
+        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task, strict)
         verdict = None
         if design and agent_task:
             # 화면 작업: PR 전에 레퍼런스와 비교해 최소 기준을 맞춰 온다 (디자인 QA는 같은 커밋을 다시 찍지 않는다)
@@ -448,6 +453,7 @@ class DevelopmentAgent(BaseAgent):
             raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
         # 검사 실패 고치기 회차에 앞 실행 요약으로 넘긴다 (처음 지시 전체를 다시 주지 않으려고)
         self._last_result = result.result if isinstance(result.result, str) else ""
+        self._last_timed_out = result.timed_out is True
         if result.timed_out is True:
             # 재테스트 #9: 여기서 검사 실패면 앞서 고친 것까지 전부 버렸다. 이제는 남겨 두고 검사는 _check_and_fix가 한 번만 돌린다
             logger.info(f"시간 초과로 끊겼지만 그때까지 고친 파일 {len(result.changed)}개를 남기고 푸시 전 검사로 넘깁니다")
@@ -527,11 +533,23 @@ class DevelopmentAgent(BaseAgent):
         return repo_path
 
     async def _check_and_fix(self, repo_path, changed: List[str], system: str, agent_task: str = "",
-                             time_limit: Optional[int] = None) -> List[str]:
+                             strict: bool = False) -> List[str]:
         """푸시 전 검사(Docker 안에서 설치·lint·typecheck·test·build): 실패하면 출력을 모델에게 보여 주고 고치게 한 뒤
-        다시 검사한다(최대 LOCAL_FIX_ROUNDS번). 끝내 실패해도 푸시는 한다: CI와 PR 감시가 이어받는다"""
+        다시 검사한다(최대 LOCAL_FIX_ROUNDS번). 끝내 실패해도 푸시는 한다: CI와 PR 감시가 이어받는다.
+        strict=True(시간 초과한 PR 수정)면 끝내 실패할 때 변경을 버리고 RuntimeError를 낸다"""
         if not local_check.enabled():
             return changed
+
+        async def give_up(why: str) -> List[str]:
+            if strict:
+                # 덜 고친 수정을 푸시하면 PR이 더 망가진다: 버리고 수정 실패로 돌려준다
+                await asyncio.to_thread(self._revert_paths, repo_path, [], lambda _p: True, "검사를 통과하지 못한 시간 초과 수정을")
+                raise RuntimeError(f"제한 시간 안에 끝내지 못했고, 그때까지 고친 것이 푸시 전 검사를 통과하지 못해 버렸어요 ({why})")
+            logger.warning(f"{why} 그대로 푸시합니다(CI·PR 감시가 이어받음)")
+            return changed
+
+        # 고치기 회차의 요약이 덮어쓰기 전에 원래 작업 요약을 잡아 둔다 (두 번째 회차도 원래 작업을 알게)
+        summary = getattr(self, "_last_result", "")
         # 설치가 frozen-lockfile이라 잠금 파일을 먼저 맞춘다
         await asyncio.to_thread(refresh_lockfile, repo_path)
         round_no, mechanical = 0, 0
@@ -551,21 +569,19 @@ class DevelopmentAgent(BaseAgent):
                     await asyncio.to_thread(refresh_lockfile, repo_path)
                     continue
             if round_no == LOCAL_FIX_ROUNDS:
-                logger.warning(f"푸시 전 검사가 {LOCAL_FIX_ROUNDS}번 고친 뒤에도 실패해 그대로 푸시합니다(CI·PR 감시가 이어받음)")
-                return changed
+                return await give_up(f"푸시 전 검사가 {LOCAL_FIX_ROUNDS}번 고친 뒤에도 실패해")
             if agent_task:
                 # 에이전트 방식: 처음 지시 대신 검사 출력·바뀐 파일·앞 실행 요약만 주는 짧은 지시로 다시 돌린다
                 stat = await asyncio.to_thread(subprocess.run, ["git", "diff", "--stat", "HEAD"], cwd=repo_path,
                                                capture_output=True, text=True)
                 # git diff는 새 파일을 보여 주지 않아 바뀐 파일 목록을 함께 준다
                 diff_stat = f"{stat.stdout}\n바뀐 파일: {', '.join(changed)}"
-                retry = self._agent_check_fix_task(report, diff_stat, getattr(self, "_last_result", ""))
+                retry = self._agent_check_fix_task(report, diff_stat, summary)
                 try:
                     # 고치기 회차는 20분 한도 (재테스트 #9: 처음 작업과 같은 40분 한도로 32분을 썼다)
                     changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, time_limit=FIX_TIME_LIMIT)))
                 except RuntimeError as e:
-                    logger.warning(f"최종 검사 실패를 에이전트가 고치지 못해 그대로 푸시합니다: {e}")
-                    return changed
+                    return await give_up(f"최종 검사 실패를 에이전트가 고치지 못해({e})")
                 await asyncio.to_thread(refresh_lockfile, repo_path)
                 round_no += 1
                 continue
@@ -578,8 +594,7 @@ class DevelopmentAgent(BaseAgent):
             )
             fixes = self._parse_changes(await self._ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}]))
             if not fixes or not policy.validate_changes(fixes)[0]:
-                logger.warning("푸시 전 검사 실패를 고칠 변경을 받지 못해 그대로 푸시합니다")
-                return changed
+                return await give_up("푸시 전 검사 실패를 고칠 변경을 받지 못해")
             changed = sorted(set(changed) | set(await asyncio.to_thread(self._apply_changes, repo_path, fixes)))
             await asyncio.to_thread(refresh_lockfile, repo_path)
             round_no += 1
@@ -618,7 +633,7 @@ class DevelopmentAgent(BaseAgent):
                 logger.warning(f"사전 비교 차이를 고치지 못했습니다 (디자인 QA가 이어받음): {e}")
                 return changed, verdict
             # 고친 뒤에도 검사(lint·타입·테스트·빌드)를 통과하게 한다
-            changed = await self._check_and_fix(repo_path, changed, system, agent_task, time_limit)
+            changed = await self._check_and_fix(repo_path, changed, system, agent_task)
         return changed, verdict
 
     async def _reference_values(self, repo: str) -> str:
@@ -671,7 +686,8 @@ class DevelopmentAgent(BaseAgent):
             try:
                 await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task,
                                     merge_default=conflict, allow_workflows=self._is_ci_task(issue["title"], failures),
-                                    docs_only=onboarding.step_of(issue.get("body")) != 0, time_limit=FIX_TIME_LIMIT)
+                                    docs_only=onboarding.step_of(issue.get("body")) != 0, time_limit=FIX_TIME_LIMIT,
+                                    discard_on_timeout=True)
             except Exception as e:
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 # 멈춤 코멘트만으로는 원인을 알 수 없어 이유를 이슈에 남긴다 (긴 git 출력은 앞부분만)
@@ -726,6 +742,31 @@ class DevelopmentAgent(BaseAgent):
             logger.warning(f"PR 수정 푸시 실패: {e}")
             return False
         return True
+
+    async def fix_main_ci(self, repo: str, issue_number: int, failures: List[str]) -> Dict[str, Any]:
+        """자동 QA 실패(병합 뒤 기본 브랜치 CI)를 고친다: 기본 브랜치에서 새 브랜치를 만들어 PR 수정 지시로 고치고 PR을 올린다.
+        execute와 같은 모양의 결과를 돌려준다 (성공이면 data에 pr_number·branch)"""
+        owner, name = repo.split('/', 1)
+        token = os.getenv("GITHUB_TOKEN", "")
+        issue = await self.gh("get_issue", repo, issue_number)
+        if not await asyncio.to_thread(agent_runner.enabled):
+            reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "실행 이미지를 쓸 수 없어요"
+            return {"status": "error", "message": f"개발 실행기를 쓸 수 없어 고치지 못했어요: {reasons}", "data": None}
+        # 기획부터 다시 하지 않고 PR 수정과 같은 지시(실패 내용만)로 고친다 (2026-12-22 대표 결정)
+        task = self._agent_fix_task(issue_number, issue, failures, [])
+        system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
+        branch = f"agent/issue-{issue_number}-{self._slug(issue['title'])}-{time.strftime('%m%d%H%M%S')}"
+        try:
+            changed = await self._publish(owner, name, token, branch, [], f"fix: 이슈 #{issue_number} 병합 뒤 기본 브랜치 CI 실패 수정",
+                                          False, system, task, allow_workflows=self._is_ci_task(issue["title"], failures),
+                                          time_limit=FIX_TIME_LIMIT, discard_on_timeout=True)
+            base = await self.gh("default_branch", repo)
+            pr = await self.gh("create_pr", repo, title=f"fix: 이슈 #{issue_number} 병합 뒤 CI 실패 수정",
+                               body=self._pr_body(issue_number, changed), head=branch, base=base)
+        except Exception as e:
+            return {"status": "error", "message": f"자동 QA 실패를 고치지 못했어요: {redact(str(e))[:500]}", "data": None}
+        return {"status": "success", "message": f"PR #{pr.get('number')}로 고쳤어요",
+                "data": {"branch": branch, "pr_url": pr.get("url", ""), "pr_number": pr.get("number")}}
 
     # 이슈 코멘트 머리말: 옛 기획·디자인 문서(v2.0.0 전 이슈에 남은 것), 대표의 재작업 사유
     # 옛 기획·디자인 단계(v2.0.0 전)가 남긴 문서 머리말. 지금 기획서는 task_types.PLAN_HEADER

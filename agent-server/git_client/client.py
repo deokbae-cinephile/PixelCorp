@@ -551,7 +551,7 @@ class GitHubClient:
     def get_ci_status(self, repo: str, sha: str, with_logs: bool = True) -> Dict[str, Any]:
         """커밋의 CI 결과 요약.
 
-        - ci: 일반 검사(테스트·빌드 등) 상태 success / failure / pending / none(검사 없음)
+        - ci: 일반 검사(테스트·빌드 등) 상태 success / failure / pending / cancelled(취소됨, 실패 없음) / none(검사 없음)
         - review: CodeRabbit 검사 상태 done / pending / none
         - failures: 실패한 검사 이름과 요약
         CodeRabbit는 코드 리뷰 도구라 CI 성공 여부와 분리해서 본다.
@@ -573,6 +573,9 @@ class GitHubClient:
                     state = "pending"
                 elif run.conclusion in ("success", "neutral", "skipped"):
                     state = "success"
+                elif run.conclusion == "cancelled":
+                    # 뒤이은 푸시가 취소한 실행(cancel-in-progress)은 실패가 아니다: 고칠 것이 없어 따로 구분한다
+                    state = "cancelled"
                 else:
                     state = "failure"
                     if not is_review:
@@ -601,12 +604,14 @@ class GitHubClient:
                     return "failure"
                 if "pending" in states:
                     return "pending"
+                if "cancelled" in states:
+                    return "cancelled"
                 return "success"
 
             review = summarize(review_states)
             return {
                 "ci": summarize(ci_states),
-                "review": {"success": "done", "failure": "done"}.get(review, review),
+                "review": {"success": "done", "failure": "done", "cancelled": "done"}.get(review, review),
                 "failures": failures,
             }
         except GithubException as e:

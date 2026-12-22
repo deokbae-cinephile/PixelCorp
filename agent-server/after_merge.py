@@ -105,11 +105,10 @@ class AfterMergeMixin:
             return
         # 중요도와 관계없이 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다. 보통 이슈를 병합으로 바로 끝내 main CI 실패를 놓치고
         # 다음 PR이 그 실패를 떠안았다 (wavve-copy #14 → #15, 2026-12-19 대표 결정. 그 전에는 높음만 확인).
-        # 실패해 대기로 돌아간 이슈는 먼저 등록돼 있어 다음 작업보다 앞에 선다
         await self._run_auto_qa(repo, issue_number, merge_sha)
 
     async def _run_auto_qa(self, repo: str, issue_number: int, merge_sha: str = ""):
-        """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 멈추고 대표에게"""
+        """자동 QA: 통과면 종료, 실패면 개발자가 고쳐 새 PR(한도 넘으면 대표에게), 판단할 수 없으면 멈추고 대표에게"""
         # 도는 동안 대시보드가 PR 감시(CI 대기)와 구분해 "병합 결과를 확인하는 중"으로 보인다
         key = self.issue_key(repo, issue_number)
         self._verifying.add(key)
@@ -135,18 +134,37 @@ class AfterMergeMixin:
         if passed is False:
             comments = await asyncio.to_thread(self.github.get_comments, repo, issue_number)
             if auto_qa.rework_count(comments) < auto_qa.MAX_REWORKS:
-                # 기획자와 개발자가 읽는 재작업 사유 형식(↩️ 대기로 돌려보냄 / **사유:**)으로 남겨 다시 착수할 때 반영되게 한다
+                # 기획부터 다시 하지 않고 실패 내용으로 개발자가 고치기만 한다 (2026-12-22 대표 결정). FAILED_NOTE는 한도를 세는 표식
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
-                    f"## ↩️ 대기로 돌려보냈어요\n\n{auto_qa.FAILED_NOTE}. 자동으로 대기로 돌려보내 다시 작업할게요.\n\n**사유:** 병합 뒤 기본 브랜치 CI 실패를 고쳐 주세요.\n{detail}",
+                    f"## 🔧 {auto_qa.FAILED_NOTE}\n\n개발자가 실패 내용으로 고쳐 새 PR을 올릴게요.\n{detail}",
                 )
-                await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/pending")
-                await self._broadcast_stage(issue_number, repo, "pending")
-                await self.process_stage("pending", issue_number, repo, chained=True)
+                # 확인은 끝났다: 고치고 감시하는 동안은 "병합 결과 확인"이 아니라 PR 수정·CI 대기로 보이게 한다
+                self._verifying.discard(self.issue_key(repo, issue_number))
+                await self._fix_after_qa(repo, issue_number, detail)
                 return
             detail = f"자동 QA 실패로 {auto_qa.MAX_REWORKS}번 재작업했지만 기본 브랜치 CI가 여전히 실패해요.\n{detail}"
         # 시간 초과·반복 실패: 멈추고 대표가 본다
         await self._stop_for_boss(repo, issue_number, detail)
+
+    async def _fix_after_qa(self, repo: str, issue_number: int, detail: str):
+        """자동 QA 실패를 개발자가 기본 브랜치에서 새 브랜치로 고쳐 PR을 올리고, 그 PR을 평소처럼 감시한다 (못 고치면 대표에게)"""
+        agent = self.get_agent(Stage.DEVELOPMENT)
+        # 고치는 동안 현황에 "PR 수정"으로 보이게 한다
+        result = await self.tracked_fixer(repo, issue_number, agent.fix_main_ci)(repo, issue_number, [detail])
+        data = result.get("data") or {}
+        if result.get("status") != "success" or not data.get("pr_number"):
+            await self._stop_for_boss(repo, issue_number, result.get("message") or "자동 QA 실패를 고치지 못했어요.")
+            return
+        # 고치는 사이 대표가 종료했으면 PR을 감시(병합)하지 않는다
+        if await self._issue_closed(repo, issue_number):
+            logger.info(f"이슈 #{issue_number}: 자동 QA 수정 중에 종료되어 PR #{data['pr_number']}을 감시하지 않습니다")
+            return
+        await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/qa")
+        await self._broadcast_stage(issue_number, repo, "qa")
+        owner, name = repo.split("/", 1)
+        # 지금 이 작업이 이슈의 감시 자리를 차지하고 있어 새로 띄우지 않고 이어서 감시한다 (병합되면 다시 자동 QA)
+        await self._deliver(Task(stage=Stage.DEVELOPMENT, issue_number=issue_number, repo_owner=owner, repo_name=name), repo, data)
 
     async def _handle_inspection_start(self, task: Task, repo: str) -> bool:
         """점검 이슈의 착수 전 처리 (처리를 끝냈으면 True, 평소처럼 착수·개발로 보낼 것이면 False)"""
