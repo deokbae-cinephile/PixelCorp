@@ -2,7 +2,8 @@
 .DS_Store
 
 # Python
-__pycache__/
+# 슬래시 없이 적어 같은 이름의 심볼릭 링크도 막는다 (venv·node_modules와 같은 이유)
+__pycache__
 *.py[cod]
 *$py.class
 *.so
@@ -15,7 +16,7 @@ pip-log.txt
 pip-delete-this-directory.txt
 
 # Logs
-logs/
+logs
 *.log
 
 # Node
@@ -39,7 +40,8 @@ htmlcov/
 
 # Environment variables (secrets)
 .env.local
-.env.*.localtest-results/
+.env.*.local
+test-results/
 frontend/test-results/
 
 # SQLite
@@ -58,8 +60,11 @@ agent-server/settings.json
 agent-server/security_updates_enabled.json
 
 # 에이전트가 대상 저장소를 받아 두는 작업 공간 (다른 저장소의 git 사본이라 추적하지 않는다)
-workspaces/
-workspaces-designer/
+workspaces
+workspaces-designer
 
 # 더블클릭 실행 앱 (scripts/rebrand.sh가 앱 이름으로 기기마다 만든다)
 /* on.app/
+
+# 루트에 둔 개인 이미지(배경화면 등, 예: PixelCorp_2160x4680.png)
+/*.png

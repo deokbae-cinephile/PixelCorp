@@ -133,7 +133,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 
 ### 이름 바꾸기 (회사명·서비스명)
 
-화면에 보이는 이름은 **프로젝트 폴더 이름**을 따라요. 폴더 이름을 바꾸고 다시 켜면(`./scripts/pixelcorp on`, 더블클릭 앱, `./scripts/setup.sh` 중 아무거나) 나머지는 자동으로 바뀌어요.
+화면에 보이는 이름은 **프로젝트 폴더 이름**을 따라요. 서버를 끈 채 폴더 이름을 바꾸고 다시 켜면(`./scripts/pixelcorp on`, 더블클릭 앱, `./scripts/setup.sh` 중 아무거나) 나머지는 자동으로 바뀌어요. 이미 켜져 있으면 `pixelcorp on`은 아무것도 하지 않으니 `pixelcorp restart`로 다시 켜요.
 
 1. 서버를 끄고(`pixelcorp off`) Finder에서 프로젝트 폴더 이름을 바꿔요(예: `PixelCorp` → `AcmeAI`).
 2. 터미널에서 바뀐 폴더로 들어가 켜요: `cd ~/Documents/AcmeAI && ./scripts/pixelcorp on`
@@ -142,7 +142,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 - **바뀌는 것**: 화면 헤더 로고·탭 제목·공유 정보·앱 설치 이름, 파비콘·로고·공유 이미지(같은 글꼴로 새로 그림), 더블클릭 앱 이름(`<이름> on.app`), 맥 알림 제목, 서버 이름, 새 프로젝트에 남기는 "○○가 만듦" 문구
 - **함께 바로잡는 것**: 실행 명령 연결(`~/.local/bin/pixelcorp`)과 자동 시작 등록이 옛 폴더를 가리키면 새 폴더로 다시 걸어요
 - **바뀌지 않는 것**: 실행 명령 `pixelcorp`, Docker 이미지, 환경변수 이름(`PIXELCORP_API_KEY` 등) 같은 기술 이름. 바꾸면 기존 설정이 깨져요
-- **폴더 이름과 다르게 하려면**: `agent-server/.env`에 `APP_NAME=원하는 이름`(띄어쓰기·한글 가능)을 적고 다시 켜요. 이 값이 폴더 이름보다 먼저예요
+- **폴더 이름과 다르게 하려면**: `agent-server/.env`에 `APP_NAME=원하는 이름`(띄어쓰기·한글 가능)을 적고 `pixelcorp restart`로 다시 켜요. 이 값이 폴더 이름보다 먼저예요
 - 그림을 처음 그릴 때 브라우저(Chromium)를 한 번 받아요(몇 분). 이름이 같으면 다시 그리지 않아요(`frontend/public/.brand-name`에 마지막 이름을 남김). 직접 다시 그리려면 `cd frontend && node scripts/brand-images.mjs --force`
 
 ### 그 밖에

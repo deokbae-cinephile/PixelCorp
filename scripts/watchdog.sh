@@ -1,6 +1,6 @@
 #!/bin/bash
 # 감시: launchd가 로그인할 때와 2분마다 실행한다 (scripts/install-autostart.sh가 등록)
-# 백엔드(8000)나 대시보드(8080)가 응답하지 않으면 서버를 다시 켜고, LM Studio 서버가 꺼져 있으면 켠다.
+# 백엔드(8000)가 응답하지 않으면 서버를 다시 켜고, 대시보드(8080)만 응답하지 않으면 Caddy만 다시 켠다(진행 중 작업을 끊지 않게). LM Studio 서버가 꺼져 있으면 켠다.
 # 재부팅 뒤 자동 시작과, 서버 프로세스가 죽었을 때의 재시작을 함께 맡는다.
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,14 +48,50 @@ models_note=$("$PROJECT_DIR/scripts/ensure-models.sh" 2>&1)
 # 모델이 느릴 때마다 진행 중인 작업을 끊는다 (2026-12-22). / 는 외부 서비스를 부르지 않는다
 backend=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/)
 dashboard=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/)
+# 연속 실패 횟수 (3번째 실패에 맥 알림을 한 번 띄우고, 정상으로 돌아오면 0으로 되돌린다)
+FAILS_FILE="$PROJECT_DIR/logs/watchdog.failures"
+fails=$(cat "$FAILS_FILE" 2>/dev/null); [[ "$fails" =~ ^[0-9]+$ ]] || fails=0
+failed() {
+  log "$1"
+  fails=$((fails + 1))
+  echo "$fails" > "$FAILS_FILE"
+  # 맥 알림은 mac_notify.py와 같은 osascript 방식, .env의 MAC_NOTIFY=0이면 끈다
+  if [ "$fails" -eq 3 ] && ! grep -qE '^MAC_NOTIFY=["'"'"']?0' "$PROJECT_DIR/agent-server/.env" 2>/dev/null; then
+    osascript -e "display notification \"서버를 3번 연속 다시 켜지 못했습니다. logs/watchdog.log를 확인하세요\" with title \"$(basename "$PROJECT_DIR")\" subtitle \"감시 실패\"" >/dev/null 2>&1 || true
+  fi
+  exit 1
+}
+
 if [ "$backend" = "200" ] && [ "$dashboard" = "200" ]; then
+  rm -f "$FAILS_FILE"
   exit 0
 fi
 
-log "응답 없음(백엔드 $backend, 대시보드 $dashboard): 서버를 다시 켭니다"
-# 서버가 죽은 상태라 작업 중 보호는 의미가 없으므로 --force로 정리하고 켠다 (끊긴 작업은 복구 순찰이 이어 간다)
+# 백엔드가 살아 있으면 진행 중인 에이전트 작업을 끊지 않게 대시보드(Caddy)만 다시 켠다
+if [ "$backend" = "200" ]; then
+  log "대시보드만 응답 없음($dashboard): Caddy만 다시 켭니다"
+  key=$(grep '^PIXELCORP_API_KEY=' "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'")
+  caddy stop >/dev/null 2>&1
+  if PIXELCORP_API_KEY="$key" PIXELCORP_DIST="$PROJECT_DIR/frontend/dist" \
+      caddy start --config "$PROJECT_DIR/scripts/Caddyfile" >> "$PROJECT_DIR/logs/caddy.log" 2>&1; then
+    log "Caddy를 다시 켰습니다"
+    rm -f "$FAILS_FILE"
+  else
+    failed "Caddy를 다시 켜지 못했습니다 (logs/caddy.log 확인)"
+  fi
+  exit 0
+fi
+
+# 가상환경이 없으면 다시 켜도 바로 죽으므로 재시작하지 않는다 (2분마다 끝없이 재시작하지 않게)
+if [ ! -x "$PROJECT_DIR/agent-server/venv/bin/python" ]; then
+  failed "agent-server/venv가 없어 서버를 켜지 않았습니다 (./scripts/setup.sh 실행 필요)"
+fi
+
+log "백엔드 응답 없음(백엔드 $backend, 대시보드 $dashboard): 서버를 다시 켭니다"
+# 백엔드가 죽은 상태라 작업 중 보호는 의미가 없으므로 --force로 정리하고 켠다 (끊긴 작업은 복구 순찰이 이어 간다)
 if "$PROJECT_DIR/scripts/start-servers.sh" restart --force >> "$LOG" 2>&1; then
   log "서버를 다시 켰습니다"
+  rm -f "$FAILS_FILE"
 else
-  log "서버를 다시 켜지 못했습니다 (logs/backend.log 확인)"
+  failed "서버를 다시 켜지 못했습니다 (logs/backend.log 확인)"
 fi

@@ -2,7 +2,7 @@
 # 실행 앱 만들기: scripts/pixelcorp-on.applescript 로 "<앱 이름> on.app"을 만들고 아이콘을 프로젝트 로고로 넣는다.
 # 앱 이름은 .env의 APP_NAME, 없으면 프로젝트 폴더 이름 (frontend/appName.ts)
 # 사용법: ./scripts/install-launcher.sh [만들 폴더]
-#   폴더를 주지 않으면 프로젝트 맨 위에 만든다 (저장소에 들어 있는 앱을 다시 만들 때).
+#   폴더를 주지 않으면 프로젝트 맨 위에 만든다 (앱은 저장소에 넣지 않고 기기마다 만든다, rebrand.sh도 이 스크립트를 부른다).
 #   응용 프로그램에 두려면: ./scripts/install-launcher.sh ~/Applications  (Launchpad·Spotlight에서 "<앱 이름> on")
 # 앱은 자기 위치에서 프로젝트를 찾고, 다른 폴더로 옮겼으면 setup.sh가 등록한 ~/.local/bin/pixelcorp 를 쓴다.
 
