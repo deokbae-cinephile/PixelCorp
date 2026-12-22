@@ -19,7 +19,7 @@ AI 개발 에이전트가 PixelCorp를 개발·테스트·배포할 때 지키�
 - **커밋**: 기능·화면 단위로 쪼갠다.
 - **버전**: `package.json`과 `CHANGELOG.md`의 버전을 PR에 함께 올린다. 기능 추가는 부 버전, 버그 수정·접근성 개선은 수 버전.
 - **리뷰(필수)**: PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시하고, 리뷰를 받은 뒤에만 병합한다.
-- **릴리스(필수)**: `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → `v<버전>` 태그와 GitHub 릴리스(본문은 CHANGELOG의 그 버전 절)까지 한다.
+- **릴리스(필수)**: `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → `v<버전>` 태그와 GitHub 릴리스(본문은 CHANGELOG의 그 버전 절) → 버전 백업(`.env`의 `RELEASE_BACKUP_SCRIPT`)까지 한다.
 
 ---
 

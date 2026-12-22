@@ -1,106 +1,143 @@
 # 설치 안내
 
-PixelCorp를 처음 받아 내 맥에서 돌리는 방법이에요. **macOS(Apple Silicon)에서만** 돌아가요. 위에서부터 차례로 따라 하면 돼요.
+PixelCorp를 내 맥에 설치해서 처음 켜기까지의 안내예요. 개발을 몰라도 **위에서부터 한 단계씩** 따라 하면 돼요. 단계마다 끝에 **"이렇게 되면 성공"**이 있으니, 확인하고 다음 단계로 넘어가세요.
 
-## 0. 준비물
+- **걸리는 시간**: 처음에는 1시간쯤(모델과 프로그램을 내려받는 시간이 대부분이에요)
+- **필요한 것**: Apple Silicon 맥(M1 이상, 메모리 32GB 이상 권장), 인터넷, GitHub 계정
+- 윈도우·리눅스에서는 돌아가지 않아요.
 
-| 준비물 | 용도 |
-|---|---|
-| 맥 (Apple Silicon) | AI 모델을 내 컴퓨터에서 돌려요(메모리는 모델 크기보다 넉넉하게) |
-| [Homebrew](https://brew.sh) | 프로그램 설치 |
-| [LM Studio](https://lmstudio.ai) | 모델을 받아 돌리는 앱. **모델을 하나 받아 두세요**(도구 호출을 지원하는 코딩 모델, 확인한 모델은 `qwen4-35b-a3b`) |
-| Docker | AI가 코드를 고치는 안전한 작업 공간(Docker Desktop 또는 Colima) |
-| GitHub 계정과 토큰 | 저장소를 만들고 코드를 올려요 |
-| [CodeRabbit](https://github.com/apps/coderabbitai) | 코드 리뷰 GitHub 앱. 내 계정의 모든 저장소에 설치해 주세요(공개 저장소는 무료) |
+## 0. 먼저 알아 둘 것
 
-## 1. 프로그램 설치
+- **터미널**: 글자로 명령을 입력하는 맥 기본 앱이에요. `⌘ + 스페이스` → "터미널" 입력 → 엔터로 열어요. 이 문서의 회색 상자 안 글자를 **그대로 복사해 터미널에 붙여 넣고 엔터**를 누르면 돼요.
+- **비밀번호를 물으면**: 맥 로그인 비밀번호를 입력해요. 입력해도 화면에 글자가 안 보이는 게 정상이에요.
+- **토큰**: 이 프로그램이 내 GitHub 계정으로 일하게 해 주는 열쇠예요. 비밀번호처럼 남에게 보여 주지 마세요.
 
+## 1. 기본 프로그램 설치 (약 15분)
+
+터미널에서 아래를 차례로 붙여 넣어요.
+
+**① Homebrew**(맥 프로그램 설치 도구). 이미 있으면 건너뛰어요.
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+끝에 "Next steps"로 시작하는 안내가 나오면, 그 아래 적힌 명령 두 줄을 그대로 붙여 넣어요.
+
+**② 필요한 프로그램들**
 ```bash
 brew install python node caddy git docker colima
-colima start
 ```
 
-- Docker Desktop을 쓰면 `docker colima`는 빼고 Docker Desktop만 켜 두면 돼요.
-- Node.js 24 이상, Python 3.11 이상이 필요해요.
-- LM Studio 앱을 한 번 실행해 두세요(`lms` 명령이 생겨요).
-- **(선택) 추론 preset 만들기**: LM Studio에서 preset을 새로 만들어 이름을 `Qwen4 35B A3B`로 저장하면 그 값으로 돌아요. 권장 값은 temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰이에요. 만들지 않아도 돌아요(그 이름의 preset이 없으면 서버가 preset 없이 모델 기본 설정과 temperature 0.7로 보내요). 다른 이름으로 만들었다면 대시보드 설정 창에서 고르면 돼요.
-
-## 2. GitHub 토큰 만들기
-
-<https://github.com/settings/tokens>에서 **Generate new token (classic)** → 범위 **`repo`**, **`workflow`**(리허설 저장소를 지우려면 `delete_repo`도) → 만든 토큰을 복사해요. 토큰은 비밀번호와 같아요.
-
-## 3. 받고 설정하기
-
+**③ Docker 켜기**(AI가 코드를 고치는 안전한 작업 공간이에요)
 ```bash
+colima start --memory 8 --disk 60
+```
+
+✅ **이렇게 되면 성공**: `docker ps`를 입력했을 때 오류 없이 표의 제목 줄(`CONTAINER ID …`)이 보여요.
+
+## 2. LM Studio와 AI 모델 (약 20분)
+
+AI 모델은 인터넷이 아니라 **내 맥에서** 돌아가요. 그 모델을 받아 돌리는 앱이 LM Studio예요.
+
+1. <https://lmstudio.ai>에서 LM Studio를 받아 설치하고 한 번 실행해요.
+2. 왼쪽의 **돋보기(Discover)**를 눌러 모델을 찾아 내려받아요. 검증한 모델은 **Qwen4 35B A3B**예요(검색창에 `qwen4`). 맥 메모리가 작으면 더 작은 코딩 모델을 골라요.
+3. 다 받으면 LM Studio는 켜 둔 채로 다음 단계로 가요. 서버는 PixelCorp가 알아서 켜요.
+
+(선택) **추론 preset**: LM Studio에서 preset을 새로 만들어 이름을 `Qwen4 35B A3B`로 저장하면, 검증한 값으로 돌아요. 권장 값은 temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰이에요. 만들지 않아도 돌아가요(모델 기본 설정으로).
+
+✅ **이렇게 되면 성공**: 터미널에서 `lms ls`를 입력하면 받은 모델 이름이 보여요. 이 이름을 4단계에서 써요.
+
+## 3. GitHub 준비 (약 5분)
+
+PixelCorp는 GitHub에 저장소를 만들고 코드를 올려요.
+
+1. GitHub 계정이 없으면 <https://github.com>에서 만들어요.
+2. **토큰 만들기**: <https://github.com/settings/tokens> → **Generate new token** → **Generate new token (classic)** → Note(이름)는 아무거나(예: `pixelcorp`) → Expiration(만료)은 원하는 기간 → 아래 목록에서 **`repo`**, **`workflow`**에 체크(테스트로 만든 저장소를 지우게 하려면 `delete_repo`도) → 맨 아래 **Generate token** → 나온 `ghp_…` 글자를 복사해 둬요. **이 화면을 벗어나면 다시 볼 수 없어요.**
+3. **코드 리뷰 앱 설치**: <https://github.com/apps/coderabbitai> → **Install** → **All repositories** 선택 → 설치. AI가 만든 코드를 다른 AI가 검토해 줘요(공개 저장소는 무료).
+
+✅ **이렇게 되면 성공**: `ghp_`로 시작하는 토큰을 메모장 등에 복사해 뒀어요.
+
+## 4. PixelCorp 받고 설정하기 (약 15분)
+
+**① 받기**: 원하는 위치에서 아래를 붙여 넣어요. 폴더 이름이 곧 화면에 보이는 서비스 이름이 돼요(나중에 바꿔도 돼요, [이름 바꾸기](#이름-바꾸기-회사명서비스명)).
+```bash
+cd ~/Documents
 git clone https://github.com/deokbae-cinephile/PixelCorp.git
 cd PixelCorp
 ./scripts/setup.sh
 ```
+처음 실행하면 설정 파일(`agent-server/.env`)이 만들어지고 "GITHUB_TOKEN이 비어 있습니다" 같은 안내가 나와요. 정상이에요.
 
-처음에는 `agent-server/.env`가 만들어지고 "GITHUB_TOKEN이 비어 있습니다" 같은 안내가 나와요. `open -e agent-server/.env`로 열어 맨 위 두 줄을 적어요.
-
+**② 설정 파일에 두 줄 적기**: 아래 명령으로 설정 파일이 텍스트 편집기로 열려요.
 ```bash
-GITHUB_TOKEN=ghp_복사한_토큰
-DEVELOPMENT_MODEL=LM_Studio의_모델_이름
+open -e agent-server/.env
+```
+맨 위 두 줄의 `=` 뒤를 바꾸고 저장(`⌘ + S`)해요.
+```bash
+GITHUB_TOKEN=ghp_3단계에서_복사한_토큰
+DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
+```
+`PIXELCORP_API_KEY`는 비워 두면 설치 스크립트가 알아서 만들어요.
+
+**③ 설치 마저 하기**: 다시 실행해요. 처음에는 작업 공간(Docker 이미지)을 만드느라 몇 분 걸려요.
+```bash
+./scripts/setup.sh
 ```
 
-- 모델 이름은 설정 스크립트가 보여 주는 목록의 이름을 **그대로** 적어요. 이 한 줄이 기획자·디자이너·개발자 모두의 기본 모델이에요.
-- `PIXELCORP_API_KEY`는 설정 스크립트가 만들어 넣어요.
+✅ **이렇게 되면 성공**: 마지막에 **"🎉 설정 완료"**가 보여요. 중간에 ❌가 보이면 [6. 잘 안 될 때](#6-잘-안-될-때)를 보세요.
 
-저장한 뒤 `./scripts/setup.sh`를 한 번 더 돌려 **"🎉 설정 완료"**가 나오면 끝이에요. 처음에는 Docker 이미지를 만드느라 몇 분 걸려요.
+## 5. 켜고 쓰기
 
-## 4. 켜고 쓰기
+**켜기**: 터미널에서 `pixelcorp on`을 입력하거나, 프로젝트 폴더의 **`<이름> on`** 앱을 더블클릭해요(처음 한 번 "터미널 제어"를 허용). 켜지면 브라우저에서 <http://127.0.0.1:8080>을 열어요(`pixelcorp open`).
 
 | 명령 | 하는 일 |
 |---|---|
-| `pixelcorp on` | Docker·LM Studio 서버·백엔드·화면·Caddy(·Tailscale)를 모두 켜요. 켜져 있으면 상태만 보여요 |
-| `pixelcorp off` / `restart` | 끄기 / 다시 켜기(에이전트가 작업 중이면 멈추지 않아요, 그래도 하려면 `--force`) |
-| `pixelcorp status` | 상태 보기(전부 ✅면 정상) |
-| `pixelcorp open` | 대시보드 열기(<http://127.0.0.1:8080>) |
-| `pixelcorp logs` | 서버 로그 |
+| `pixelcorp on` | 모두 켜기(이미 켜져 있으면 상태만 보여요) |
+| `pixelcorp status` | 상태 보기(모두 ✅면 정상) |
+| `pixelcorp open` | 대시보드 열기 |
+| `pixelcorp off` / `restart` | 끄기 / 다시 켜기(AI가 작업 중이면 멈추지 않아요. 그래도 하려면 뒤에 `--force`) |
+| `pixelcorp logs` | 서버 기록 보기 |
 
-명령을 못 찾으면 `./scripts/pixelcorp on`처럼 쓰거나, 설정 스크립트가 알려 준 `PATH` 줄을 `~/.zshrc`에 넣어요. 터미널 없이 켜려면 프로젝트 폴더의 **<이름> on** 앱(처음 켤 때 자동으로 생겨요)을 더블클릭해요(처음에 "터미널 제어"를 허용).
+`pixelcorp`를 못 찾는다고 나오면 프로젝트 폴더에서 `./scripts/pixelcorp on`처럼 쓰거나, 설치 스크립트가 알려 준 `PATH` 줄을 `~/.zshrc`에 넣고 터미널을 새로 열어요.
 
-### 첫 프로젝트 만들기
+**첫 프로젝트 만들기**
+1. 대시보드 오른쪽 아래 **+** → **레파지토리** 탭을 눌러요.
+2. 저장소 이름, 프로젝트 유형·화면 대상·기술 스택, 서비스 설명, 주요 기능, 디자인 레퍼런스(닮고 싶은 사이트 주소)를 넣고 **레파지토리 만들기**를 눌러요.
+3. 기다리면 AI가 저장소를 만들고 계획을 세워 작업을 하나씩 진행해요. 화면 위쪽에 **착수 질문**이 뜨면 보기를 골라 답해요.
 
-1. 오른쪽 아래 **+** → **레파지토리** 탭을 눌러요.
-2. 저장소 이름, 프로젝트 유형·화면 대상·기술 스택, 서비스 설명, 주요 기능, 디자인 레퍼런스 주소를 넣고 **레파지토리 만들기**를 눌러요.
-3. 기다리면 서버가 저장소를 만들고 계획을 세워 작업을 하나씩 진행해요. 위쪽에 **착수 질문**이 뜨면 보기를 골라 답해요.
-
-이미 있는 저장소에 일을 맡기려면 **이슈** 탭에서 저장소를 고르고 할 일을 적어요. 작업 하나에 보통 20~50분 걸려요.
-
-## 5. 모델 바꾸기
-
-- **모두 바꾸기**: LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
-- **역할마다 다르게**: 대시보드 왼쪽 아래 비서 밑의 **설정**(톱니바퀴)에서 기획자·디자이너·개발자의 모델과 preset을 LM Studio에 설치된 목록 중 골라요. 다음 작업부터 적용되고, 설정 창에서 저장한 값이 `.env`보다 먼저예요(그래서 저장한 뒤에는 `.env`를 바꿔도 그 역할은 그대로예요).
-- **문맥 길이**: LM Studio에서 그 모델의 문맥 길이를 넉넉하게(권장 131072) 잡아 주세요. 부족하면 `.env`의 `AGENT_CONTEXT_TOKENS`를 모델 문맥보다 작게 적어요.
+이미 있는 저장소에 일을 맡기려면 **이슈** 탭에서 저장소를 고르고 할 일을 적어요. 작업 하나에 보통 20~50분 걸려요. 화면 쓰는 법은 [사용 가이드(USER-GUIDE.md)](USER-GUIDE.md)에 있어요.
 
 ## 6. 잘 안 될 때
 
-먼저 `pixelcorp status`에서 ❌·⚠️ 줄을 보세요.
+먼저 터미널에서 `pixelcorp status`를 입력해 ❌·⚠️가 붙은 줄을 찾아요.
 
-| 증상 | 해결 |
+| 보이는 것 | 이렇게 해요 |
 |---|---|
-| `❌ Docker: 연결 안 됨` | `colima start`(또는 Docker Desktop 켜기) |
-| `❌ 실행 이미지 … 없음` | `./scripts/setup.sh` 다시 실행 |
-| `❌ 모델 …: LM Studio에 없음` | 함께 나온 목록의 이름으로 `DEVELOPMENT_MODEL`을 고치고 `pixelcorp restart` |
-| `ℹ️ preset …: LM Studio에 없음` | 문제는 아니에요(모델 기본 설정으로 돌아요). 권장 값으로 돌리려면 1절의 preset을 만들어요 |
-| `⚠️ LM Studio 서버가 꺼져 있어…` | `pixelcorp on`. 안 되면 LM Studio 앱을 한 번 실행 |
+| `❌ Docker: 연결 안 됨` | `colima start`(Docker Desktop을 쓰면 그 앱을 켜요) |
+| `❌ 실행 이미지 … 없음` | `./scripts/setup.sh`를 다시 실행 |
+| `❌ 모델 …: LM Studio에 없음` | 함께 나온 목록의 이름으로 `.env`의 `DEVELOPMENT_MODEL`을 고치고 `pixelcorp restart` |
+| `ℹ️ preset …: LM Studio에 없음` | 문제 아니에요(모델 기본 설정으로 돌아요). 검증한 값으로 돌리려면 2단계의 preset을 만들어요 |
+| `⚠️ LM Studio 서버가 꺼져 있어…` | `pixelcorp on`. 그래도 안 되면 LM Studio 앱을 한 번 실행 |
 | 화면이 안 열려요 | `pixelcorp on` 후 `pixelcorp status` |
-| 카드에 빨간 **멈춤** | 상세보기에서 사유를 읽고 해결한 뒤 **다시 진행** |
-| PR 감시가 리뷰를 기다리다 멈춤 | 계정에 CodeRabbit 앱이 이 저장소까지 설치됐는지 확인 후 **다시 진행** |
-| 이슈에 "실행하지 못했어요" | 코멘트의 사유 확인. 토큰 범위(`repo`, `workflow`) 확인 |
-| 맥 알림이 안 떠요 | 시스템 설정 → 알림 → "스크립트 편집기" 허용 |
+| 카드에 빨간 **멈춤** | 카드의 **상세보기**에서 이유를 읽고 해결한 뒤 **다시 진행** |
+| 리뷰를 기다리다 멈춤 | 3단계의 CodeRabbit이 그 저장소에도 설치됐는지 확인 후 **다시 진행** |
+| 이슈에 "실행하지 못했어요" | 코멘트의 이유 확인. 토큰에 `repo`, `workflow`가 체크됐는지 확인 |
+| 맥 알림이 안 떠요 | 시스템 설정 → 알림 → "스크립트 편집기"를 허용 |
 
-## 7. 선택 설정
+## 7. 더 하기 (선택)
 
-- **다른 기기에서 접속**: [Tailscale](https://tailscale.com)에 로그인하면 `pixelcorp on`이 tailnet 주소도 알려 줘요(인터넷에 공개되지 않아요).
-- **자동 시작**: `./scripts/install-autostart.sh`를 한 번 실행하면 로그인할 때와 2분마다 꺼진 서버·LM Studio를 다시 켜요([DEVELOPMENT.md](DEVELOPMENT.md#자동-시작재시작)).
-- **모델 미리 올려 두기**: `.env`에 `KEEP_MODELS_LOADED=1`(첫 작업 대기가 줄고 메모리를 계속 써요).
+### 모델 바꾸기
+
+- **모두 바꾸기**: LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
+- **역할마다 다르게**: 대시보드 왼쪽 아래 비서 밑의 **설정**(톱니바퀴)에서 기획자·디자이너·개발자의 모델과 preset을 목록에서 골라요. 다음 작업부터 적용되고, 여기서 저장한 값이 `.env`보다 먼저예요.
+- **문맥 길이**: LM Studio에서 그 모델의 문맥 길이를 넉넉하게(권장 131072) 잡아요. 부족하면 `.env`의 `AGENT_CONTEXT_TOKENS`를 모델 문맥보다 작게 적어요.
 
 ### 이름 바꾸기 (회사명·서비스명)
 
 화면에 보이는 이름은 **프로젝트 폴더 이름**을 따라요. 폴더 이름을 바꾸고 다시 켜면(`./scripts/pixelcorp on`, 더블클릭 앱, `./scripts/setup.sh` 중 아무거나) 나머지는 자동으로 바뀌어요.
+
+1. 서버를 끄고(`pixelcorp off`) Finder에서 프로젝트 폴더 이름을 바꿔요(예: `PixelCorp` → `AcmeAI`).
+2. 터미널에서 바뀐 폴더로 들어가 켜요: `cd ~/Documents/AcmeAI && ./scripts/pixelcorp on`
+3. 대시보드를 새로고침하면 새 이름이 보여요.
 
 - **바뀌는 것**: 화면 헤더 로고·탭 제목·공유 정보·앱 설치 이름, 파비콘·로고·공유 이미지(같은 글꼴로 새로 그림), 더블클릭 앱 이름(`<이름> on.app`), 맥 알림 제목, 서버 이름, 새 프로젝트에 남기는 "○○가 만듦" 문구
 - **함께 바로잡는 것**: 실행 명령 연결(`~/.local/bin/pixelcorp`)과 자동 시작 등록이 옛 폴더를 가리키면 새 폴더로 다시 걸어요
@@ -108,11 +145,20 @@ DEVELOPMENT_MODEL=LM_Studio의_모델_이름
 - **폴더 이름과 다르게 하려면**: `agent-server/.env`에 `APP_NAME=원하는 이름`(띄어쓰기·한글 가능)을 적고 다시 켜요. 이 값이 폴더 이름보다 먼저예요
 - 그림을 처음 그릴 때 브라우저(Chromium)를 한 번 받아요(몇 분). 이름이 같으면 다시 그리지 않아요(`frontend/public/.brand-name`에 마지막 이름을 남김). 직접 다시 그리려면 `cd frontend && node scripts/brand-images.mjs --force`
 
+### 그 밖에
+
+- **다른 기기(휴대폰 등)에서 보기**: [Tailscale](https://tailscale.com)을 맥과 그 기기에 설치하고 같은 계정으로 로그인하면 `pixelcorp on`이 접속 주소를 알려 줘요(인터넷에 공개되지 않아요).
+- **맥을 켜면 자동으로 켜기**: `./scripts/install-autostart.sh`를 한 번 실행하면 로그인할 때와 2분마다 꺼진 서버·LM Studio를 다시 켜요. 먼저 시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한에 `/bin/bash`를 추가해요([DEVELOPMENT.md](DEVELOPMENT.md#자동-시작재시작)).
+- **모델 미리 올려 두기**: `.env`에 `KEEP_MODELS_LOADED=1`(첫 작업 대기가 줄고 메모리를 계속 써요).
+
 ## 8. 한 장 요약
 
+이미 해 본 사람을 위한 순서예요.
 ```bash
-brew install python node caddy git docker colima && colima start
-# LM Studio 설치 → 한 번 실행 → 모델 받기
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # 없을 때만
+brew install python node caddy git docker colima && colima start --memory 8 --disk 60
+# LM Studio 설치 → 모델 받기 → lms ls로 이름 확인
+# GitHub 토큰(repo, workflow) 만들기, CodeRabbit 앱 설치
 git clone https://github.com/deokbae-cinephile/PixelCorp.git && cd PixelCorp
 ./scripts/setup.sh
 open -e agent-server/.env      # GITHUB_TOKEN, DEVELOPMENT_MODEL 적기
