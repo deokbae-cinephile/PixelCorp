@@ -1,0 +1,110 @@
+"""
+착수 질문 API: 기획자가 대표에게 한 객관식 질문 목록과 답변
+"""
+
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+import common
+import kickoff
+from auth import verify_api_key
+from common import logger
+from orchestrator import orchestrator
+from websocket import manager
+
+router = APIRouter()
+
+STAGE = "kickoff"
+# 답변 하나의 최대 글자 수 (직접 입력)
+MAX_ANSWER_CHARS = 500
+# 요청별 질문 목록 ((저장소, 번호, 요청 시각) → 질문들). 같은 요청은 GitHub에서 다시 읽지 않는다
+_question_cache: dict = {}
+
+
+async def _questions_of(repo: str, issue_number: int, requested_at) -> list:
+    """이 이슈에서 답을 기다리는 질문들 (없으면 빈 목록)"""
+    key = (repo, issue_number, requested_at)
+    if key in _question_cache:
+        return _question_cache[key]
+    comments = await asyncio.to_thread(orchestrator.github.get_comments, repo, issue_number)
+    questions = kickoff.pending_from(kickoff.state(comments)["question"])
+    # 오래된 요청이 계속 쌓이지 않도록 일정 크기를 넘으면 비운다
+    if len(_question_cache) > 200:
+        _question_cache.clear()
+    _question_cache[key] = questions
+    return questions
+
+
+@router.get("/api/kickoff/questions")
+async def get_questions(api_key: str = Depends(verify_api_key)):
+    """대표의 답을 기다리는 착수 질문 목록 (먼저 물은 것부터)"""
+    from approval import get_approval_queue
+
+    pending = [a for a in get_approval_queue().get_pending_approvals() if a.get("stage") == STAGE and a.get("repo")]
+
+    async def with_questions(item: dict):
+        try:
+            questions = await _questions_of(item["repo"], item["issue_number"], item.get("requested_at"))
+        except Exception as e:
+            logger.warning("착수 질문 조회 실패", repo=item["repo"], error=str(e))
+            return None
+        # 질문 코멘트가 사라졌거나 이미 답한 요청은 보여 주지 않는다
+        if not questions:
+            return None
+        return {"repo": item["repo"], "issue_number": item["issue_number"], "requested_at": item.get("requested_at"), "questions": questions}
+
+    items = [i for i in await asyncio.gather(*(with_questions(a) for a in pending)) if i]
+    return JSONResponse({"questions": items})
+
+
+@router.post("/api/kickoff/answer")
+async def answer_questions(request: Request, api_key: str = Depends(verify_api_key)):
+    """대표의 답변: 질문마다 고른 보기(또는 직접 적은 답)를 이슈 코멘트로 남기고 착수를 이어 간다"""
+    from approval import get_approval_queue
+
+    body = await common.read_json(request)
+    repo, issue_number, answers = body.get("repo"), body.get("issue_number"), body.get("answers")
+    if not repo or "/" not in str(repo) or not isinstance(issue_number, int):
+        raise HTTPException(status_code=400, detail="repo와 issue_number는 필수입니다")
+    if not isinstance(answers, list) or not all(isinstance(a, str) and a.strip() for a in answers):
+        raise HTTPException(status_code=400, detail="질문마다 답을 하나씩 골라 주세요")
+
+    queue = get_approval_queue()
+    pending = queue.get_approval_status(issue_number, STAGE, repo)
+    # 이미 답했거나 취소된 요청이면 착수를 또 시작하지 않는다
+    if not pending or pending.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="답을 기다리는 질문이 없어요")
+
+    try:
+        comments = await asyncio.to_thread(orchestrator.github.get_comments, repo, issue_number)
+        questions = kickoff.pending_from(kickoff.state(comments)["question"])
+        if not questions:
+            raise HTTPException(status_code=409, detail="답을 기다리는 질문이 없어요")
+        if len(answers) != len(questions):
+            raise HTTPException(status_code=400, detail=f"질문 {len(questions)}개에 모두 답해 주세요")
+        answers = [a.strip()[:MAX_ANSWER_CHARS] for a in answers]
+        await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_number, kickoff.render_answer_comment(questions, answers))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("착수 답변 처리 실패", repo=repo, issue_number=issue_number, error=str(e))
+        raise HTTPException(status_code=502, detail=f"답변을 남기지 못했어요: {e}")
+
+    queue.respond_to_approval(issue_number, STAGE, approved=True, comment="\n".join(answers), repo=repo)
+    await manager.broadcast({"type": "question_updated", "issue": issue_number, "repo": repo, "status": "answered"})
+    # 답을 받았으니 기획자가 기획서를 쓰도록 착수를 이어 간다
+    common.start_agent(STAGE, issue_number, repo)
+    logger.info("착수 답변 처리", repo=repo, issue_number=issue_number, count=len(answers))
+    return JSONResponse({"status": "success"})
+
+
+def cancel_question(repo: str, issue_number: int) -> None:
+    """대표가 카드를 다른 칸으로 옮기면 답을 기다리던 질문은 거둔다 (목록에 남지 않도록)"""
+    from approval import get_approval_queue
+
+    get_approval_queue().cancel_approval(issue_number, STAGE, repo)
+
+
+

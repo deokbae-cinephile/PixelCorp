@@ -1,0 +1,37 @@
+{
+  "name": "PixelCorp",
+  "short_name": "PixelCorp",
+  "description": "이슈 등록부터 개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 대시보드",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020802",
+  "theme_color": "#020802",
+  "icons": [
+    {
+      "src": "/pixelcorp_teko_512x512_dark.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pixelcorp_teko_512x512_light.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "display_override": [
+    "standalone",
+    "fullscreen",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "lang": "ko",
+  "dir": "ltr",
+  "scope": "/"
+}

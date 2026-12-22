@@ -1,0 +1,41 @@
+#!/bin/bash
+# PR 병합과 릴리스를 한 번에 한다 (AGENTS.md 릴리스 규칙)
+# 사용법: ./scripts/ship.sh <브랜치> <버전>   예: ./scripts/ship.sh fix/foo 0.38.0
+# 순서: CI 통과 확인 → squash 병합(브랜치 삭제) → main 최신화 → CHANGELOG의 그 버전 절로 v<버전> 릴리스
+
+set -e
+
+if [ $# -ne 2 ]; then
+  echo "사용법: $0 <브랜치> <버전>" >&2
+  exit 1
+fi
+BRANCH="$1"
+VERSION="$2"
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$PROJECT_DIR"
+# 저장소는 origin 주소에서 읽는다 (계정 이름을 박아 두지 않는다)
+REPO="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
+
+# CHANGELOG에 그 버전 절이 없으면 릴리스 본문이 비므로 병합 전에 멈춘다
+NOTES=$(mktemp)
+trap 'rm -f "$NOTES"' EXIT
+awk -v v="$VERSION" '$0 ~ "^## \\[?"v"\\]? " {f=1; next} /^## / {if (f) exit} f' CHANGELOG.md > "$NOTES"
+if [ ! -s "$NOTES" ]; then
+  echo "CHANGELOG.md에 ## $VERSION 절이 없습니다. 병합하지 않았습니다." >&2
+  exit 1
+fi
+
+# 필수 검사가 하나라도 실패했으면 병합하지 않는다 (CodeRabbit은 리뷰 도구라 제외)
+if gh pr checks "$BRANCH" --repo "$REPO" 2>/dev/null | grep -v -i coderabbit | grep -q -E $'\t(fail|pending)\t'; then
+  echo "CI가 통과하지 않았거나 진행 중입니다. 병합하지 않았습니다." >&2
+  exit 1
+fi
+
+gh pr merge "$BRANCH" --repo "$REPO" --squash --delete-branch >/dev/null
+git checkout -q main
+git pull -q --ff-only origin main
+git branch -D -q "$BRANCH" 2>/dev/null || true
+
+printf '\n전체 변경 기록: [CHANGELOG.md](https://github.com/%s/blob/main/CHANGELOG.md)\n' "$REPO" >> "$NOTES"
+gh release create "v$VERSION" --repo "$REPO" --target "$(git rev-parse HEAD)" --title "v$VERSION" --notes-file "$NOTES" >/dev/null
+echo "병합·릴리스 완료: $(git log --oneline -1) / v$VERSION"

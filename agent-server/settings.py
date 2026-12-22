@@ -1,0 +1,97 @@
+"""
+역할별 모델·preset 설정 (v4.0.0). 대시보드 설정 창(GET/PUT /api/settings)에서 고른 값을 settings.json에 저장하고,
+에이전트를 만들 때마다 읽는다(서버를 다시 켜지 않아도 다음 작업부터 바뀐다).
+고른 값이 없으면 환경변수(역할 모델 → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL, LLM_REQUIRED_PRESET)를 쓴다.
+"""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Dict, List
+
+ROLES = ("planner", "designer", "developer")
+ROLE_ENV = {"planner": "PLANNER_MODEL", "designer": "DESIGNER_MODEL", "developer": "DEVELOPMENT_MODEL"}
+DEFAULT_MODEL = "qwen4-35b-a3b-mlx"
+DEFAULT_PRESET = "Qwen4 35B A3B"
+# 이름 하나의 최대 길이 (외부 입력)
+MAX_NAME = 200
+
+
+def _path() -> Path:
+    return Path(os.getenv("SETTINGS_FILE", str(Path(__file__).resolve().parent / "settings.json")))
+
+
+def _load() -> Dict[str, Dict[str, str]]:
+    try:
+        data = json.loads(_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def env_model(role: str) -> str:
+    """환경변수로 정한 모델 (역할 모델을 따로 정하지 않으면 개발자와 같은 모델)"""
+    return (os.getenv(ROLE_ENV.get(role, "")) or os.getenv("DEVELOPMENT_MODEL") or os.getenv("AGENT_MODEL")
+            or os.getenv("DEFAULT_MODEL") or DEFAULT_MODEL)
+
+
+def model_for(role: str) -> str:
+    return (_load().get(role) or {}).get("model") or env_model(role)
+
+
+def preset_for(role: str) -> str:
+    """요청 본문에 실을 preset (설정 창 값 → LLM_REQUIRED_PRESET → 기본 preset)"""
+    return (_load().get(role) or {}).get("preset") or os.getenv("LLM_REQUIRED_PRESET", "").strip() or DEFAULT_PRESET
+
+
+def roles() -> Dict[str, Dict[str, str]]:
+    return {r: {"model": model_for(r), "preset": preset_for(r)} for r in ROLES}
+
+
+def save(changes: object) -> None:
+    """설정 창에서 보낸 값을 저장한다 (모르는 역할·빈 값·너무 긴 이름은 버린다)"""
+    data = _load()
+    if isinstance(changes, dict):
+        for role, values in changes.items():
+            if role not in ROLES or not isinstance(values, dict):
+                continue
+            current = data.get(role) or {}
+            for key in ("model", "preset"):
+                value = values.get(key)
+                if isinstance(value, str) and value.strip() and len(value) <= MAX_NAME:
+                    current[key] = value.strip()
+            data[role] = current
+    _path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def presets() -> List[str]:
+    """LM Studio에 있는 preset 이름 (새로 만들면 바로 보이게 매번 폴더를 읽는다)"""
+    folder = Path(os.getenv("LMSTUDIO_PRESETS_DIR", str(Path.home() / ".lmstudio" / "config-presets")))
+    names = []
+    for path in sorted(folder.glob("*.preset.json")):
+        try:
+            name = json.loads(path.read_text(encoding="utf-8")).get("name")
+        except (OSError, ValueError):
+            name = None
+        names.append(str(name or path.name[: -len(".preset.json")]))
+    return sorted(set(names))
+
+
+def models(base_url: str) -> List[str]:
+    """LM Studio에 설치된 모델 (OpenAI 호환 /models, 안 되면 lms ls). LM Studio가 꺼져 있으면 빈 목록"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{base_url.rstrip('/')}/models", timeout=3) as res:
+            data = json.loads(res.read().decode("utf-8"))
+        names = [str(m.get("id")) for m in data.get("data", []) if m.get("id")]
+        if names:
+            return sorted(set(names))
+    except Exception:
+        pass
+    try:
+        out = subprocess.run(["lms", "ls", "--json"], capture_output=True, text=True, timeout=10).stdout
+        items = json.loads(out) if out.strip() else []
+        return sorted({str(m.get("modelKey") or m.get("path")) for m in items if isinstance(m, dict) and (m.get("modelKey") or m.get("path"))})
+    except Exception:
+        return []

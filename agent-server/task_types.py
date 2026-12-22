@@ -1,0 +1,170 @@
+"""
+오케스트레이터가 다루는 작업 단위와, 서버가 이슈 코멘트에 남기는 머리말(복구 순찰이 상태를 알아보는 표식) 상수
+"""
+
+import os
+from dataclasses import dataclass
+from enum import Enum
+
+
+class Stage(str, Enum):
+    """서버가 실행하는 단계 (종료는 서버가 할 일이 없어 제외)"""
+    PENDING = "pending"          # 대기: 차례를 기다리는 줄 (등록순, 중요도 높음만 맨 앞). 대표가 직접 옮긴 것은 보류
+    KICKOFF = "kickoff"          # 기획: 기획자가 이슈를 확인하고 필요하면 대표에게 객관식으로 묻고 기획서를 쓴다 (라벨 이름은 호환을 위해 kickoff)
+    DESIGN = "design"            # 디자인: 화면 작업만, 디자이너가 디자인 명세를 쓴다 (v4.0.0)
+    DEVELOPMENT = "development"  # 개발: 개발자가 기획서·디자인 명세를 받아 구현·검사 → PR
+    QA = "qa"                    # 개발 안의 PR 감시: CI·CodeRabbit 리뷰 반영 → 병합·릴리스 (화면에서는 개발 칸, v4.0.0)
+
+
+# 없앤 단계 라벨이 남은 이슈를 옮길 곳 (다시 열린 옛 이슈 등): 옛 기획 및 디자인 → 착수, 옛 배포 → QA (v3.0.0)
+LEGACY_STAGES = {"planning": "kickoff", "deploy": "qa"}
+# 줄 서는 차례 (작을수록 먼저). 높음만 맨 앞이고 보통·낮음은 구분 없이 등록순이다 (v3.0.0 대표 결정)
+PRIORITY_ORDER = {"높음": 0, "보통": 1, "낮음": 1}
+HIGH_PRIORITY = "높음"
+# 서버가 스스로 넘기지 못해 대표가 봐야 하는 이슈에 붙이는 라벨 (카드에 "멈춤"으로 보이고, 복구 순찰이 다시 시작하지 않는다).
+# 대표가 카드를 옮기면 지운다
+STOPPED_LABEL = "status/stopped"
+# 기획 단계 코멘트: 시작 표시(소요 시간 계산의 기준), 기획자의 객관식 질문, 대표 답변, 기획서
+KICKOFF_STARTED = "▶️ **기획**"
+# v4.0.0 전의 기획 시작 표시 (옛 이슈의 소요 시간을 계산하려고 함께 알아본다)
+LEGACY_KICKOFF_STARTED = "▶️ **착수**"
+# 디자인 단계 코멘트: 시작 표시와 디자이너의 디자인 명세 (v4.0.0)
+DESIGN_STARTED = "🎨 **디자인**"
+DESIGN_SPEC_HEADER = "## 🎨 디자인 명세"
+# 개발자가 실제로 구현을 시작할 때 남기는 표식: 기획서 뒤 앞 작업을 기다린 시간을 개발과 나눠 센다 (wavve-copy #11)
+DEV_STARTED = "🛠️ **개발**"
+QUESTION_HEADER = "## ❓ 착수 질문"
+ANSWER_HEADER = "## 💬 대표 답변"
+PLAN_HEADER = "## 📋 기획서"
+# 대표가 봐야 해서 멈췄다는 코멘트 머리말
+BOSS_STOP_HEADER = "## ⚠️ 대표 확인이 필요해 멈췄어요"
+
+
+# 복구 순찰: 끊긴 작업을 찾아 다시 시작하는 주기(초)와, 한 이슈·단계를 자동으로 다시 시작하는 최대 횟수
+RECOVERY_INTERVAL_SECONDS = float(os.getenv("RECOVERY_INTERVAL_SECONDS", "600"))
+RECOVERY_START_DELAY_SECONDS = float(os.getenv("RECOVERY_START_DELAY_SECONDS", "20"))
+MAX_RECOVERY_ATTEMPTS = 3
+# 복구 순찰이 남기는 코멘트 머리말
+RECOVERY_GIVE_UP_HEADER = "## ⚠️ 자동 재시도를 멈췄어요"
+# PR 병합·릴리스가 끝났다는 코멘트 머리말 (복구 순찰이 "개발은 끝났고 다음 칸으로만 못 넘긴 이슈"를 알아보는 표식)
+DEPLOYED_HEADER = "## ✅ 배포를 마쳤어요"
+# 봇 PR 자동 수정: 감시 목록 키 머리말과, 수정을 포기했다는 PR 코멘트 머리말 (다시 고치지 않는 표식)
+BOT_FIX_PREFIX = "bot:"
+BOT_FIX_STOPPED_HEADER = "## ⚠️ 봇 PR 자동 수정을 멈췄어요"
+# 병합 뒤 자동 QA(기본 브랜치 CI 확인)를 하는 중요도 라벨과, 그 밖의 이슈를 병합 뒤 자동 종료할 때의 코멘트 머리말
+QA_PRIORITY_LABEL = "priority/높음"
+AUTO_CLOSED_HEADER = "## ✅ 자동으로 종료했어요"
+# 대표가 카드를 개발 칸으로 다시 옮겼다는 코멘트: PR 수정 횟수를 여기서부터 새로 센다 (한도를 다 쓴 PR도 다시 진행할 수 있게)
+MANUAL_RESTART_PREFIX = "🔁 **다시 진행**"
+MANUAL_RESTART_NOTE = f"{MANUAL_RESTART_PREFIX}: 대표가 다시 진행했어요. PR 수정 횟수를 새로 셀게요."
+# 대표가 카드를 직접 대기로 옮겼다는 코멘트 (복구 순찰이 보류 중인 이슈를 다시 시작하지 않는 표식)
+HOLD_NOTE = "⏸️ **보류**: 대표가 카드를 대기로 옮겼어요. 기획·디자인·개발로 옮기면 다시 시작해요."
+# 자동 QA 시작 코멘트 머리말 (복구 순찰이 "자동 QA를 기다리다 끊긴 이슈"를 알아보는 표식)
+AUTO_QA_STARTED = "🔎 **자동 QA**"
+
+# 같은 이슈가 같은 단계를 연쇄로 다시 도는 최대 횟수 (자동 QA 실패 → 재작업 무한 반복 방지)
+MAX_CHAIN_PER_STAGE = 3
+
+
+@dataclass
+class Task:
+    """에이전트 작업"""
+    stage: Stage
+    issue_number: int
+    repo_owner: str
+    repo_name: str
+    # 차례: 중요도(PRIORITY_ORDER 값)가 작은 것부터, 같으면 먼저 등록된 순번(seq)부터.
+    # seq는 이슈마다 하나라 단계가 바뀌어도 그대로다 (먼저 등록한 이슈가 착수·개발을 먼저 끝낸다)
+    priority: int = 1
+    seq: int = 0
+
+    def key(self) -> str:
+        """작업 식별 키 (중복 제거용)"""
+        # 저장소가 다르면 이슈 번호가 같아도 다른 작업이므로 저장소를 키에 포함
+        return f"{self.repo_owner}/{self.repo_name}:{self.stage.value}:{self.issue_number}"
+
+
+class PriorityTaskQueue:
+    """중요도 순 작업 큐 (asyncio.Queue와 같은 put·get·task_done·join).
+    중요도가 높은 것(PRIORITY_ORDER 값이 작은 것)부터, 같으면 먼저 들어온 것부터 꺼낸다"""
+
+    def __init__(self):
+        import asyncio
+        self._items: list = []
+        self._unfinished = 0
+        self._seq = 0
+        self._changed = asyncio.Event()
+        self._done = asyncio.Event()
+        self._done.set()
+
+    def next_seq(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    async def put(self, task: "Task") -> None:
+        if not task.seq:
+            task.seq = self.next_seq()
+        self._items.append(task)
+        self._unfinished += 1
+        self._done.clear()
+        self._changed.set()
+
+    async def get(self, ready=None) -> "Task":
+        """차례가 가장 앞선 작업. ready(작업)가 거짓인 작업은 건너뛴다(앞 PR을 기다리는 개발 등):
+        그 작업 때문에 다른 저장소의 작업이나 중요도 높은 이슈까지 줄 전체가 멈추지 않게 한다"""
+        while True:
+            candidates = [t for t in self._items if ready is None or ready(t)]
+            if candidates:
+                best = min(candidates, key=lambda t: (t.priority, t.seq))
+                self._items.remove(best)
+                return best
+            # 넣을 때 깨어난다. 준비 조건은 시간이 지나 바뀌므로 부르는 쪽(워커)이 시간 제한을 두고 다시 부른다
+            self._changed.clear()
+            await self._changed.wait()
+
+    def task_done(self) -> None:
+        self._unfinished = max(0, self._unfinished - 1)
+        if self._unfinished == 0:
+            self._done.set()
+
+    async def join(self) -> None:
+        await self._done.wait()
+
+    def qsize(self) -> int:
+        return len(self._items)
+
+    def reprioritize(self, repo: str, issue_number: int, priority: int) -> bool:
+        """줄 서 있는 그 이슈의 작업 중요도를 바꾼다 (바꾼 게 있으면 True)"""
+        owner, name = repo.split("/", 1)
+        hit = False
+        for t in self._items:
+            if (t.repo_owner, t.repo_name, t.issue_number) == (owner, name, issue_number):
+                t.priority, hit = priority, True
+        return hit
+
+
+# 코멘트 제목을 해요체로 바꾸기 전(2026-12-15)의 옛 제목. 이미 달린 코멘트도 같은 표식으로 알아본다 (새 제목 → 옛 제목)
+LEGACY_HEADERS = {
+    RECOVERY_GIVE_UP_HEADER: "## ⚠️ 자동 재시도 중단",
+    DEPLOYED_HEADER: "## ✅ 배포 완료",
+    BOT_FIX_STOPPED_HEADER: "## ⚠️ 봇 PR 자동 수정 중단",
+    AUTO_CLOSED_HEADER: "## ✅ 자동 종료",
+    "## ↩️ 대기로 돌려보냈어요": "## ↩️ 대기로 이동",
+    "## 🏗️ 저장소 설정을 마쳤어요": "## 🏗️ 저장소 설정 완료",
+    "## 🏗️ 개발 뼈대를 병합했어요": "## 🏗️ 개발 뼈대 병합",
+    "## 🏗️ AGENTS.md를 준비했어요": "## 🏗️ AGENTS.md 준비",
+    "## 🏗️ 기본 문서를 준비했어요": "## 🏗️ 기본 문서 준비",
+    "## 🏗️ 프로젝트 문서를 작성하고 있어요": "## 🏗️ 문서 작성 시작",
+    "## 🗺️ 로드맵 작업을 등록했어요": "## 🗺️ 로드맵 작업 등록",
+}
+
+
+def has_header(body: str, header: str) -> bool:
+    """코멘트가 이 제목으로 시작하는지 (옛 제목으로 달린 코멘트도 같은 것으로 본다)"""
+    old = LEGACY_HEADERS.get(header)
+    return body.startswith(header) or bool(old and body.startswith(old))
+
+
+def normalize_header(line: str) -> str:
+    """옛 제목이면 지금 제목으로 바꿔 돌려준다 (진행 단계 판단용)"""
+    return next((new for new, old in LEGACY_HEADERS.items() if line == old), line)

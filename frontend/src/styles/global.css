@@ -1,0 +1,402 @@
+/**
+ * @file 전역 스타일 (frontend/src/styles/global.css, main.tsx가 불러옴)
+ *
+ * 대시보드 전체의 색, 글꼴, "형광 초록 CRT 단말기" 느낌을 정합니다.
+ *   - 검은 화면에 형광 초록 글자, 글자 둘레가 살짝 번지는 빛(glow)
+ *   - 화면을 가로지르는 가는 줄무늬(주사선)와 둥근 화면 모서리, 어두운 가장자리
+ *
+ * 이 파일의 순서
+ *   1. Tailwind 불러오기와 글꼴(@font-face, 모두 public/fonts에 둠: 외부 요청 없음)
+ *   2. 색 변수(:root)
+ *   3. Tailwind 테마에 우리 색·글꼴 등록(@theme)
+ *   4. 기본 요소 스타일(@layer base)
+ *   5. CRT 화면 효과(주사선, 모서리, 그늘)
+ *   6. 우리만의 유틸리티 클래스(@utility glow)
+ *   7. 모달 리사이즈 방지, 8. 화면 높이·안전 영역
+ *
+ * 화면 부품 스타일은 컴포넌트의 Tailwind 클래스로 쓰고, 여기에는 Tailwind로 안 되는 것만 둡니다.
+ */
+
+/* 1. Tailwind의 기본 스타일과 모든 유틸리티 클래스를 불러와요. */
+@import "tailwindcss";
+
+/* 글꼴 정의: 모두 public/fonts에 두고 불러온다 (대시보드를 열 때 외부 글꼴 서버에 요청하지 않도록) */
+/* Teko 700(라틴 글자만): 헤더 로고. 라이선스 public/fonts/Teko-OFL.txt */
+@font-face {
+  font-family: 'Teko';
+  src: url('/fonts/teko-700-latin.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Galmuri11';
+  src: url('/fonts/galmuri11-ko.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'GalmuriMono11';
+  src: url('/fonts/galmuri-mono11-ascii.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  --font-galmuri: 'Galmuri11';
+  --font-galmuri-mono: 'GalmuriMono11';
+  --font-teko: 'Teko', sans-serif;
+}
+
+
+/*
+ * 2. 색 변수
+ *
+ * CSS 변수(--이름: 값)는 한 번 정해 두고 var(--이름)으로 꺼내 쓰는 값이에요.
+ * 색을 변수로 두면 색을 바꿀 때 여기만 고치면 되고, 특정 영역 안에서만 다른 값으로 바꿀 수도 있어요(반전 영역처럼).
+ *
+ * 인광(phosphor) 색
+ *   옛 모니터는 화면에 바른 형광 물질(인광체)에 따라 글자색이 정해졌어요. 이 블로그는 형광 초록 하나만 써요.
+ *
+ * 명도 대비(글자가 배경에서 얼마나 잘 보이는지, 접근성 기준은 4.5:1 이상)
+ *   - 글자 / 화면: 14.9
+ *   - 보조 글자 / 화면: 10.1 (검색창 안내 글자도 이 색이에요)
+ *   - 선 / 화면: 4.5
+ *   - 반전 글자 / 인광 바탕: 14.4 (오류 문구도 반전으로 보여요)
+ */
+:root {
+  /* 인광 색 묶음(기본: 형광 초록) */
+  --phosphor: #39ff14; /* 글자 */
+  --phosphor-dim: #2ad40e; /* 조금 어두운 글자(보조 글자) */
+  --phosphor-line: #178a0a; /* 어두운 색(선, 빈 별) */
+  --screen: #020802; /* 화면 바탕(인광 빛이 아주 살짝 도는 검정) */
+  --ink: #021002; /* 반전 영역의 글자색 */
+  --pixel-secondary-inverse: #158a0b; /* 반전 영역의 빈 별 */
+  --glow-rgb: 57 255 20; /* 빛 번짐 색(빨강 초록 파랑). rgb(var(--glow-rgb) / 0.35)처럼 투명도를 붙여 써요. */
+
+  /*
+   * 쓰임에 따라 붙인 이름(역할 변수)이에요. 컴포넌트는 이 이름을 써요.
+   * 반전 영역(.inverse)에서는 이 값들을 바꿔서, 그 안의 글자·선·별이 한꺼번에 뒤집히게 합니다.
+   */
+  --crt-bg: var(--screen); /* 바탕 */
+  --crt-fg: var(--phosphor); /* 글자 */
+  --crt-dim: var(--phosphor-dim); /* 보조 글자 */
+  --crt-line: var(--phosphor-line); /* 선 */
+  --pixel-secondary: var(--phosphor-line); /* 픽셀 그림의 보조색(빈 별) */
+
+  /* 글자 둘레 빛 번짐(text-shadow). 약한 것은 본문, 강한 것은 제목에 써요. */
+  --glow-soft: 0 0 4px rgb(var(--glow-rgb) / 0.35);
+  --glow-strong: 0 0 2px rgb(var(--glow-rgb) / 0.7), 0 0 12px rgb(var(--glow-rgb) / 0.45);
+
+  /* 이 사이트는 어두운 화면이라고 브라우저에 알려요. 스크롤바 등 기본 요소도 어둡게 그려져요. */
+  color-scheme: dark;
+}
+
+/*
+ * 3. Tailwind 테마에 우리 값 등록하기
+ *
+ * 여기에 --color-crt-fg를 등록하면 Tailwind가 text-crt-fg, bg-crt-fg, border-crt-fg 같은 클래스를 만들어 줘요.
+ * inline을 붙이면 클래스가 var(--crt-fg)를 그대로 가리켜서, 반전 영역에서 변수를 바꾸면 클래스 색도 따라 바뀌어요.
+ */
+@theme inline {
+  --color-crt-bg: var(--crt-bg);
+  --color-crt-fg: var(--crt-fg);
+  --color-crt-dim: var(--crt-dim);
+  --color-crt-line: var(--crt-line);
+  /* bg-screen 클래스: 창·토스트·드래그 미리보기 바탕. 등록하지 않으면 클래스가 아무 색도 만들지 않아 바탕이 투명해져요. */
+  --color-screen: var(--screen);
+  /* font-pixel 클래스: 갈무리11을 먼저 쓰고, 없으면 고정폭 글꼴을 써요. --font-galmuri는 위 :root에서 정해요. */
+  --font-pixel: var(--font-galmuri), ui-monospace, monospace;
+  /* font-pixel-mono 클래스: 글자 폭이 모두 같은 갈무리모노11(ASCII만). 칸을 맞춰 그린 ASCII 그림(404·오프라인)에 써요. */
+  --font-pixel-mono: var(--font-galmuri-mono), ui-monospace, monospace;
+  /* font-teko 클래스: Teko 폰트. 헤더 로고 텍스트에 사용 */
+  --font-teko: var(--font-teko);
+  /*
+   * text-big 클래스: 24px 글자. 픽셀 글꼴(갈무리11)은 12px의 정수배(12, 24)에서만 또렷해서,
+   * 이 블로그는 글자 크기를 12px(기본)과 24px(text-big) 두 가지만 써요.
+   * (여백·칸 크기는 rem(16px 기준) 그대로라, 글자만 작아지고 누르는 크기(44px)는 그대로예요.)
+   */
+  --text-big: 1.5rem;
+  --text-big--line-height: 1.25;
+  /*
+   * text-list 클래스: 16px 글자(처음 화면의 자료 목록). 목록은 제목·주제를 훑어보는 곳이라 본문(12px)보다 조금 키웠어요.
+   * 16px은 화소가 촘촘한 휴대폰(3배)과 150% 화면에서 또렷해요(그 밖의 화면에서는 픽셀이 조금 고르지 않을 수 있어요).
+   * 줄 간격은 본문과 같은 1.75배(28px)예요.
+   */
+  --text-list: 1rem;
+  --text-list--line-height: 1.75;
+  /*
+   * text-head 클래스: 18px 글자(머리글의 블로그 이름). 머리글 이름만 본문(12px)보다 크게 보이게 해요.
+   * 줄 간격은 로고(24px)와 누르는 높이(44px) 안에 들어가도록 1.5배(27px)예요.
+   */
+  --text-head: 1.125rem;
+  --text-head--line-height: 1.5;
+}
+
+/*
+ * 4. 기본 요소 스타일
+ *
+ * @layer base에 넣은 스타일은 Tailwind 클래스보다 우선순위가 낮아요.
+ * 그래서 기본값을 정해 두고, 필요한 곳에서는 클래스로 쉽게 바꿀 수 있어요.
+ */
+@layer base {
+  html {
+    background: var(--screen);
+    color: var(--crt-fg);
+    font-family: var(--font-pixel);
+    /* 휴대폰을 가로로 돌렸을 때 브라우저가 글자 크기를 멋대로 키우지 않게 해요. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* 픽셀 글꼴에는 굵게·기울임 모양이 없어요. 브라우저가 억지로 흉내 내면 글자가 뭉개져서 막아요.
+       대신 강조는 반전(초록 바탕)과 밑줄로 보여 줘요. */
+    font-synthesis: none;
+    /* 스크롤바 색(손잡이, 바탕) */
+    scrollbar-color: var(--phosphor-line) var(--screen);
+    /* 화면 아래 구석에 떠 있는 단추(키보드 조작, 맨 위로)만큼 아래쪽에 여유를 둬요.
+       Tab이나 방향키로 고른 항목을 화면 안으로 스크롤할 때 이 여유를 빼고 맞춰서, 고른 항목이 단추 뒤에 숨지 않아요. */
+    scroll-padding-block-end: 5rem;
+  }
+
+  body {
+    /* 화면 높이만큼은 늘 차지해요(svh: 휴대폰 주소창을 뺀 화면 높이). */
+    min-height: 100svh;
+    /* 노치·홈바가 있는 기기에서 콘텐츠가 잘리지 않게 safe area 패딩을 적용 */
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    background: var(--screen);
+    /* 12px 글자(갈무리11이 또렷한 크기), 줄 간격 1.75배(21px). 한글 긴 글을 읽기 편한 간격이에요. */
+    font-size: 0.75rem;
+    line-height: 1.75;
+    /* 모든 글자에 약한 빛 번짐 */
+    text-shadow: var(--glow-soft);
+    /* macOS에서 글자 가장자리를 부드럽게 다듬지 않아 픽셀이 또렷하게 보여요. */
+    -webkit-font-smoothing: none;
+    /* keep-all: 한글 낱말 중간에서 줄을 바꾸지 않아요(읽기 편해요).
+       overflow-wrap: anywhere: 그래도 너무 긴 낱말(띄어쓰기 없는 긴 제목, 주소)은 어디서든 끊어 화면 밖으로 넘치지 않게 해요. */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* 글자를 드래그해 고르면(선택) 반전 색으로 보여요. */
+  ::selection {
+    background: var(--phosphor);
+    color: var(--ink);
+    text-shadow: none;
+  }
+
+  /* 키보드 초점 표시. Tab으로 옮겨 다닐 때 지금 어디에 있는지 점선 테두리로 또렷하게 보여 줘요(접근성 필수!). */
+  :focus-visible {
+    outline: 2px dashed var(--phosphor);
+    outline-offset: 3px;
+  }
+
+  /* 링크: 글자색은 주변을 따르고, 두꺼운 밑줄로 링크임을 알려요. */
+  a {
+    color: inherit;
+    text-decoration-line: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+
+  /* 입력란·고르기 칸·글상자와 단추는 브라우저 기본 글꼴 대신 주변 글꼴(픽셀 글꼴)을 그대로 써요. */
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    text-shadow: inherit;
+  }
+
+  /*
+   * 손가락으로 쓰는 기기(휴대폰·태블릿)의 입력 칸은 16px 글자로 써요.
+   * iOS 사파리는 16px보다 작은 입력 칸을 누르면 화면을 저절로 확대해서, 12px 그대로 두면 검색창을 누를 때마다 화면이 커져요.
+   * (휴대폰은 화소가 촘촘해서(3배) 16px도 픽셀 하나가 기기 화소 4개로 또렷하게 그려져요.)
+   */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 1rem;
+    }
+  }
+
+  /* <kbd>(누르는 키): 옛 키보드 자판처럼 테두리 상자로 그려요. 예: [Enter] */
+  kbd {
+    display: inline-block;
+    min-width: 1.75rem;
+    padding-inline: 0.375rem;
+    border: 2px solid currentColor;
+    font-family: inherit; /* 브라우저 기본값(고정폭 글꼴) 대신 픽셀 글꼴 */
+    line-height: 1.5;
+    text-align: center;
+  }
+
+  /* 검색란 오른쪽의 기본 ✕ 단추는 화면과 어울리지 않아 숨겨요. 대신 "검색 조건 지우기" 단추를 따로 둬요. */
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  /* 입력 칸의 안내 글자(placeholder)는 보조 글자색으로 또렷하게(명도 대비 10:1). 브라우저 기본값은 흐려서 읽기 어려워요. */
+  ::placeholder {
+    color: var(--crt-dim);
+    opacity: 1;
+    /* 안내 글자는 본문과 같은 12px. 터치 기기에서 입력 칸을 16px로 키워도(iOS 확대 방지) 안내 글자만 커 보이지 않게 해요. */
+    font-size: 0.75rem;
+  }
+}
+
+/*
+ * 5. CRT 화면 효과
+ *
+ * body::before와 body::after는 body 안에 CSS로 만드는 가짜 요소예요(HTML에는 없어요).
+ * 화면 전체를 덮는 투명한 막 두 장을 깔고 효과를 그려요.
+ *   - ::before: 가로 줄무늬(주사선)
+ *   - ::after : 둥근 화면 모서리, 가장자리 그늘, 은은한 초록빛
+ *
+ * pointer-events: none — 막이 화면을 덮고 있어도 클릭·글자 선택은 아래 내용으로 그대로 전달돼요.
+ */
+body::before,
+body::after {
+  content: ""; /* 가짜 요소는 content가 있어야 그려져요(빈 글자). */
+  position: fixed; /* 스크롤해도 화면에 고정 */
+  inset: 0; /* 위·오른쪽·아래·왼쪽 0 = 화면 전체를 덮음 */
+  pointer-events: none;
+}
+
+body::before {
+  z-index: 50; /* 내용보다 위에 */
+  /* 4px마다 1px짜리 반투명 검은 줄을 반복해 그려요(repeating-linear-gradient). 0~3px은 투명, 3~4px은 검은 줄. */
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgb(0 0 0 / 0.22) 3px 4px);
+}
+
+body::after {
+  z-index: 51; /* 주사선보다도 위에 */
+  /* 막의 모서리를 둥글게 깎고, 바깥쪽에 아주 두꺼운 검은 그림자(4rem)를 그려요.
+     그러면 화면 네 모서리만 검게 채워져 옛 모니터처럼 둥근 화면이 돼요. */
+  border-radius: 1.5rem;
+  box-shadow:
+    0 0 0 4rem #000,
+    /* inset(안쪽 그림자): 가장자리를 살짝 어둡게 */ inset 0 0 1.5rem rgb(0 0 0 / 0.45),
+    /* 안쪽에 은은한 초록빛 */ inset 0 0 6rem rgb(var(--glow-rgb) / 0.05);
+  /* 가운데는 투명하고 바깥으로 갈수록 조금 어두워지는 그늘(비네트) */
+  background: radial-gradient(ellipse at center, transparent 62%, rgb(0 0 0 / 0.3) 100%);
+}
+
+/* 좁은 화면(40rem = 640px 미만)에서는 모서리를 덜 둥글게 해서 글자가 가리지 않게 해요. */
+@media (width < 40rem) {
+  body::after {
+    border-radius: 0.875rem;
+  }
+}
+
+/*
+ * 사용자가 "대비 높이기"를 켰거나(prefers-contrast: more) 윈도우 고대비 모드(forced-colors)일 때는
+ * 효과가 글자를 가릴 수 있으니 모두 꺼요. 꾸밈보다 읽기가 먼저예요.
+ */
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --glow-soft: none;
+    --glow-strong: none;
+  }
+
+  body::before,
+  body::after {
+    display: none;
+  }
+}
+
+/* 인쇄할 때도 효과를 꺼요. */
+@media print {
+  body::before,
+  body::after {
+    display: none;
+  }
+}
+
+/*
+ * 6. 우리만의 유틸리티 클래스
+ *
+ * @utility로 만든 클래스는 Tailwind 클래스처럼 sm:glow처럼 앞에 조건(변형)을 붙여 쓸 수 있어요.
+ */
+
+/* glow: 강한 빛 번짐. 제목처럼 눈에 띄어야 하는 글자에 써요. */
+@utility glow {
+  text-shadow: var(--glow-strong);
+}
+
+/* 비서 알림으로 이동한 카드를 잠깐 강조한다 (2초 뒤 App이 클래스를 뗀다) */
+.nav-target {
+  outline: 3px solid var(--phosphor);
+  outline-offset: 4px;
+  box-shadow: 0 0 1.5rem rgb(var(--glow-rgb) / 0.45);
+}
+
+/*
+ * 7. 모달 리사이즈 방지
+ *
+ * 이슈 등록 모달은 사용자가 크기를 조절하지 못하도록 고정합니다.
+ */
+[role="dialog"] {
+  resize: none; /* 리사이즈 핸들 제거 */
+  overflow: hidden; /* 내용 오버플로 방지 */
+}
+
+/* 모달 내 textarea는 리사이즈 불가 (고정 크기) */
+[role="dialog"] textarea {
+  resize: none;
+}
+
+/* 모달 내 input은 리사이즈 불가 (고정 크기) */
+[role="dialog"] input,
+[role="dialog"] select {
+  resize: none;
+}
+
+/*
+ * 8. 모바일 뷰포트 하단 배경색 문제 해결
+ *
+ * 일부 모바일 브라우저에서 safe area 영역에 기본 배경색(하늘색)이 보일 수 있음.
+ * html, body에 min-height: 100%를 적용하여 배경이 전체 화면을 덮도록 함.
+ */
+@supports (height: 100dvh) {
+  html, body {
+    min-height: 100dvh;
+  }
+}
+
+/* safe area를 포함한 전체 화면에 배경색 적용 */
+html {
+  background-color: var(--screen);
+  min-height: 100%;
+}
+
+body {
+  background-color: var(--screen);
+  min-height: 100%;
+}
+
+/* 모바일에서 하단 메뉴/뒤로가기 영역의 배경색을 CRT 테마에 맞춤 */
+@media (max-width: 768px) {
+  html, body {
+    background-color: var(--screen);
+  }
+}
+
+/*
+ * 10. Pull-to-refresh 및 overscroll 동작 제어
+ *
+ * 모바일에서 아래로 드래그해서 새로고침할 때 나타나는 시스템 UI의 색상을
+ * 페이지 배경색과 일치시키기 위해 overscroll-behavior를 설정합니다.
+ */
+html {
+  /* Android, iOS에서 pull-to-refresh 동작 제어 */
+  overscroll-behavior-y: contain;
+}
+
+body {
+  /* 스크롤 가능 영역 밖으로 드래그할 때의 동작 제어 */
+  overscroll-behavior-y: contain;
+}

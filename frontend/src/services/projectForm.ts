@@ -1,0 +1,112 @@
+import type { ProjectForm, ProjectType, ScreenTarget } from './api';
+
+// 레파지토리 양식 (v4.0.0, 2026-12-22 대표 결정): 유형을 고르면 그 유형에 맞는 스택 칸만 보인다.
+// 보이는 조건과 호환 도구 규칙은 서버(project_setup.py)와 같다. 서버도 유형에 맞지 않는 값은 버린다
+export const PROJECT_TYPES: { id: ProjectType; label: string }[] = [
+  { id: 'frontend', label: '프론트엔드' },
+  { id: 'backend', label: '백엔드' },
+  { id: 'fullstack', label: '풀스택' },
+  { id: 'monorepo', label: '모노레포' }
+];
+
+export const TARGETS: { id: ScreenTarget; label: string }[] = [
+  { id: 'responsive', label: '반응형 웹' },
+  { id: 'pc', label: 'PC Only' },
+  { id: 'mobile', label: 'Mobile Only' }
+];
+
+type ChoiceKey = 'monorepo_tool' | 'frontend' | 'style' | 'state' | 'backend_framework' | 'baas' | 'db' | 'orm' | 'build_tool';
+
+const hasFront = (t: ProjectType) => t !== 'backend';
+const hasBack = (t: ProjectType) => t !== 'frontend';
+const usesJava = (f: ProjectForm) => hasBack(f.project_type) && f.backend_framework === 'Spring Boot';
+// 앞에서 고른 값에 따라 다음 칸을 보인다 (대표 요청): 모노레포는 도구를 고른 뒤 프론트엔드, 화면 스택은 프레임워크를 고른 뒤
+const frontReady = (f: ProjectForm) => hasFront(f.project_type) && (f.project_type !== 'monorepo' || !!f.monorepo_tool);
+const frontChosen = (f: ProjectForm) => frontReady(f) && !!f.frontend;
+// 백엔드 프레임워크: 백엔드 유형은 바로, 풀스택·모노레포는 프론트엔드 프레임워크를 고른 뒤
+const backReady = (f: ProjectForm) => hasBack(f.project_type) && (f.project_type === 'backend' || frontChosen(f));
+
+/** 백엔드 프레임워크·DB에 맞는 ORM (MongoDB는 JPA·MyBatis·Drizzle가 지원하지 않는다) */
+function ormOptions(f: ProjectForm): string[] {
+  if (f.backend_framework === 'Spring Boot') return f.db === 'MongoDB' ? [] : ['Spring Data JPA', 'MyBatis'];
+  return f.db === 'MongoDB' ? ['Prisma'] : ['Prisma', 'Drizzle ORM'];
+}
+
+/** 고르는 칸: 라벨, 선택지, 보이는 조건 */
+export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: ProjectForm) => string[]; show: (form: ProjectForm) => boolean }[] = [
+  { key: 'monorepo_tool', label: '모노레포 도구', options: () => ['Turborepo', 'Nx'], show: f => f.project_type === 'monorepo' },
+  { key: 'frontend', label: '프론트엔드 프레임워크', options: () => ['React', 'Next.js', 'Vue'], show: frontReady },
+  { key: 'style', label: '스타일', options: () => ['Tailwind CSS', 'vanilla-extract', 'Sass'], show: frontChosen },
+  // Zustand·Jotai는 React 전용, Pinia는 Vue 전용 (서버 project_setup과 같은 규칙)
+  {
+    key: 'state',
+    label: '상태 관리',
+    options: f => (f.frontend === 'Vue' ? ['TanStack Query', 'Pinia'] : ['TanStack Query', 'Zustand', 'Jotai']),
+    show: frontChosen
+  },
+  { key: 'backend_framework', label: '백엔드 프레임워크', options: () => ['Spring Boot', 'NestJS'], show: backReady },
+  { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: frontChosen },
+  { key: 'db', label: 'DB', options: () => ['PostgreSQL', 'MySQL', 'MongoDB'], show: f => backReady(f) && !!f.backend_framework },
+  // ORM은 백엔드 프레임워크 언어에 맞는 것만
+  {
+    key: 'orm',
+    label: 'ORM / 데이터 접근',
+    options: ormOptions,
+    // ORM은 DB를 고른 뒤에, 고를 것이 있을 때만 (Spring Boot + MongoDB는 서버가 Spring Data MongoDB를 넣는다)
+    show: f => backReady(f) && !!f.backend_framework && !!f.db && ormOptions(f).length > 0
+  },
+  // Java 빌드 도구는 Spring Boot일 때만 (패키지 매니저와 따로, v4.1.0)
+  { key: 'build_tool', label: 'Java 빌드 도구', options: () => ['Gradle', 'Maven'], show: f => backReady(f) && usesJava(f) }
+];
+
+/** JS/TS 패키지 매니저 */
+export const PACKAGE_MANAGERS = ['pnpm', 'npm', 'bun', 'yarn'];
+
+/** 패키지 매니저 칸을 보일지: JS/TS 프레임워크(화면 프레임워크나 NestJS)를 고른 뒤에만 묻는다 (Spring Boot 백엔드만이면 묻지 않음) */
+export function showPackageManager(form: ProjectForm): boolean {
+  return frontChosen(form) || (backReady(form) && form.backend_framework === 'NestJS');
+}
+
+/** 고르지 않아도 함께 넣는 호환 도구 (서버 auto_tools와 같은 규칙) */
+export function autoTools(form: ProjectForm): string[] {
+  const tools: string[] = [];
+  const front = hasFront(form.project_type) ? form.frontend : undefined;
+  const back = hasBack(form.project_type) ? form.backend_framework : undefined;
+  if (front) {
+    tools.push('Vitest', 'Playwright', 'Storybook');
+    if (form.baas === '목 데이터(MSW)') tools.push('MSW');
+  }
+  if (back === 'Spring Boot') tools.push('Spring Security', 'JUnit 5', 'Spring Web');
+  else if ((form.project_type === 'fullstack' || form.project_type === 'monorepo') && (front === 'Next.js' || back === 'NestJS')) tools.push('Auth.js');
+  return tools;
+}
+
+/** 유형이 바뀌어 보이지 않게 된 칸의 값을 지운다 (보내는 값과 화면을 맞춘다) */
+export function visibleOnly(form: ProjectForm): ProjectForm {
+  const next: ProjectForm = { ...form };
+  for (const field of CHOICE_FIELDS) {
+    const value = next[field.key];
+    if (!field.show(next) || (value && !field.options(next).includes(value))) delete next[field.key];
+  }
+  // 백엔드 프레임워크 칸이 보이면 Spring Boot를 기본으로 고른다 (대표 결정), 빌드 도구는 Gradle (서버 기본값과 같다)
+  if (backReady(next) && !next.backend_framework) next.backend_framework = 'Spring Boot';
+  if (backReady(next) && usesJava(next) && !next.build_tool) next.build_tool = 'Gradle';
+  if (!PACKAGE_MANAGERS.includes(next.package_manager)) next.package_manager = 'npm';
+  // 백엔드는 화면이 없어 화면 대상·디자인 레퍼런스를 쓰지 않는다
+  if (next.project_type === 'backend') {
+    next.target = 'responsive';
+    next.design_refs = '';
+  }
+  return next;
+}
+
+export const EMPTY_PROJECT: ProjectForm = {
+  overview: '',
+  stack: [],
+  package_manager: 'npm',
+  features: '',
+  design_refs: '',
+  apis: '',
+  project_type: 'frontend',
+  target: 'responsive'
+};

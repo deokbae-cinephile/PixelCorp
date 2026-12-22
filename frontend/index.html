@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/pixelcorp_teko_512x512_light.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#020802" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="PixelCorp" />
+    <meta name="description" content="이슈 등록부터 개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 대시보드" />
+    
+    <!-- Open Graph / Social Media -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="PixelCorp" />
+    <meta property="og:description" content="이슈 등록부터 개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 대시보드" />
+    <meta property="og:image" content="/og-image.png" />
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PixelCorp" />
+    <meta name="twitter:description" content="이슈 등록부터 개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 대시보드" />
+    <meta name="twitter:image" content="/og-image.png" />
+    
+    <title>PixelCorp</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Android 시스템 UI(상태바, 내비게이션 바) 배경색을 CRT 테마에 맞춤
+      // 설치형 PWA에서도 동일하게 적용되도록 초기화에 추가
+      (function() {
+        const themeColor = '#020802';
+        
+        // theme-color 메타태그 초기값 설정
+        let meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) {
+          meta = document.createElement('meta');
+          meta.name = 'theme-color';
+          document.head.appendChild(meta);
+        }
+        meta.content = themeColor;
+        
+        // color-scheme을 dark로 설정 (시스템 UI가 어두운 테마를 따르도록)
+        document.documentElement.style.colorScheme = 'dark';
+        
+        // Android 시스템바 색상 강제 적용 (일부 브라우저)
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', function() {
+            // 뷰포트 변경 시에도 색상 유지
+            meta.content = themeColor;
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

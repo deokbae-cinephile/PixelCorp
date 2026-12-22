@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit 설정. 공식 스키마에 없는 키를 넣으면 설정 전체가 무시되므로 새 항목은 위 스키마로 확인한다.
+
+language: ko-KR # 리뷰 코멘트를 한국어로
+
+tone_instructions: "간결하고 근거 있게. 사소한 취향 차이는 말하지 말고 버그, 보안, 접근성, 타입 문제만 짚는다."
+
+reviews:
+  # chill: 꼭 필요한 지적 위주. 서버(delivery.py)가 인라인 지적을 자동으로 고치므로 지적이 많을수록 수정 라운드(최대 3회)만 늘어난다
+  profile: chill
+  request_changes_workflow: false # 자동 병합 흐름을 막지 않도록 '변경 요청' 상태를 쓰지 않는다
+  high_level_summary: true
+  poem: false
+
+  auto_review:
+    enabled: true
+    drafts: false # 초안 PR은 건너뛴다
+    base_branches:
+      - main
+
+  # 리뷰 가치가 낮은 파일은 제외한다 (잠금 파일, 빌드 결과, 가상환경, 에이전트 작업 공간, 문서)
+  path_filters:
+    - "!**/package-lock.json"
+    - "!**/dist/**"
+    - "!**/node_modules/**"
+    - "!**/venv/**"
+    - "!workspaces/**"
+    - "!logs/**"
+    - "!**/*.md"
+
+  path_instructions:
+    - path: "agent-server/**/*.py"
+      instructions: |
+        - `async` 코드에서 동기 라이브러리(PyGithub, subprocess, 파일 입출력)를 직접 부르면 이벤트 루프가 막혀 WebSocket이 멈추므로 `asyncio.to_thread`를 쓰는지 본다.
+        - 비밀값(토큰, API 키)을 로그나 응답에 내보내지 않는지 본다. 키 비교는 `secrets.compare_digest`를 쓴다.
+        - 로거에 넘기는 키워드 인자 이름이 `message`, `level` 등 로거 자체 인자와 겹치지 않는지 본다.
+        - 버그를 고치는 변경에는 실패하던 테스트가 함께 있는지 본다.
+    - path: "frontend/src/**/*.{ts,tsx}"
+      instructions: |
+        - TypeScript는 `any`와 `as` 단언을 쓰지 않는다. API 응답은 Zod로 검증한다.
+        - 로딩, 오류, 빈 데이터 상태를 모두 처리하는지 본다.
+        - 접근성(KWCAG 2.2): 클릭 요소는 `<button>`·`<a>`를 쓰고 `<div onClick>`은 지적한다. 입력칸 레이블, 키보드 조작, 포커스 표시, 모달의 초점 가두기와 `Escape` 닫기를 본다.
+    - path: "scripts/**"
+      instructions: |
+        - 셸 스크립트는 여러 번 실행해도 안전한지, 서버를 껐다 켜는 동작이 작업 중인 에이전트를 끊을 수 있는지 본다. 서버는 `127.0.0.1`로만 열어야 한다.
+    - path: "**/*.{test,spec}.{ts,tsx,py}"
+      instructions: |
+        - 구현 세부가 아니라 사용자가 보는 동작을 검사하는지 본다. 테스트가 실제 GitHub 이슈나 실제 승인 DB를 건드리지 않는지 본다.

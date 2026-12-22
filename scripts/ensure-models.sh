@@ -1,0 +1,34 @@
+#!/bin/bash
+# 모델 상시 적재 (선택): agent-server/.env에 KEEP_MODELS_LOADED=1이면 개발자 모델(DEVELOPMENT_MODEL)을 문맥 길이 MODEL_CONTEXT_LENGTH(기본 131072)로 올려 둔다.
+# 처음 부를 때의 자동(JIT) 적재 시간(30초~1분)이 없어진다. 대신 모델 메모리(약 32GB)를 계속 쓴다.
+# 추론 preset은 lms load로 고를 수 없어, 쓰려면 LM Studio에서 모델 기본 preset으로 지정해 둔다(LLM_REQUIRED_PRESET을 정하면 서버가 쓰기 전에 확인).
+# start-servers.sh start와 watchdog.sh가 부른다. 꺼져 있으면(기본) 아무것도 하지 않는다.
+
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ENV_FILE="$PROJECT_DIR/agent-server/.env"
+LMS="$HOME/.lmstudio/bin/lms"
+
+env_value() { grep "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'"; }
+
+[ "$(env_value KEEP_MODELS_LOADED)" = "1" ] || exit 0
+[ -x "$LMS" ] || exit 0
+# 모델이 받는 문맥 길이: 메모리가 작거나 모델 한도가 낮으면 줄인다
+CONTEXT=$(env_value MODEL_CONTEXT_LENGTH); [ -n "$CONTEXT" ] || CONTEXT=131072
+
+loaded=$("$LMS" ps --json 2>/dev/null | python3 -c 'import json,sys
+try:
+    print("\n".join(m.get("identifier", "") for m in json.load(sys.stdin)))
+except Exception:
+    pass')
+
+for model in "$(env_value DEVELOPMENT_MODEL)"; do
+  [ -n "$model" ] || continue
+  if ! printf '%s\n' "$loaded" | grep -qxF "$model"; then
+    # 식별자를 서버가 부르는 이름과 같게 둔다 (API 요청의 model 값과 맞아야 그 인스턴스를 쓴다)
+    if "$LMS" load "$model" --identifier "$model" -c "$CONTEXT" -y >/dev/null 2>&1; then
+      echo "모델 상시 적재: $model"
+    else
+      echo "모델 상시 적재 실패: $model (메모리가 부족하면 KEEP_MODELS_LOADED=0으로 끄세요)"
+    fi
+  fi
+done

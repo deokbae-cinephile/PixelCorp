@@ -1,0 +1,61 @@
+#!/bin/bash
+# 감시: launchd가 로그인할 때와 2분마다 실행한다 (scripts/install-autostart.sh가 등록)
+# 백엔드(8000)나 대시보드(8080)가 응답하지 않으면 서버를 다시 켜고, LM Studio 서버가 꺼져 있으면 켠다.
+# 재부팅 뒤 자동 시작과, 서버 프로세스가 죽었을 때의 재시작을 함께 맡는다.
+
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+LOG="$PROJECT_DIR/logs/watchdog.log"
+mkdir -p "$PROJECT_DIR/logs"
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
+
+# launchd는 로그인 셸 설정을 읽지 않으므로 필요한 명령 경로를 직접 잡는다 (node는 nvm, caddy는 Homebrew)
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export NVM_DIR="$HOME/.nvm"
+# shellcheck disable=SC1091
+[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
+
+# 앞선 실행이 아직 서버를 켜는 중이면(빌드에 수십 초) 겹쳐 실행하지 않는다. 10분 넘은 잠금은 죽은 것으로 보고 지운다
+LOCK="/tmp/pixelcorp-watchdog.lock"
+if [ -d "$LOCK" ] && [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+  rmdir "$LOCK" 2>/dev/null
+fi
+mkdir "$LOCK" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
+# 누가 서버를 켜거나 끄는 중이면(start-servers.sh의 잠금) 이번에는 건너뛴다
+if [ -d /tmp/pixelcorp-servers.lock ] && [ -z "$(find /tmp/pixelcorp-servers.lock -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+  exit 0
+fi
+
+# LM Studio 서버: 꺼져 있으면 켠다 (모델은 에이전트가 부를 때 JIT로 올라간다)
+LMS="$HOME/.lmstudio/bin/lms"
+# 꺼져 있으면 "The server is not running."이라고 나오므로 "running"만 찾으면 켜진 것으로 잘못 본다 (2026-12-18 발견)
+if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running on port"; then
+  if "$LMS" server start --port 1234 >/dev/null 2>&1; then log "LM Studio 서버를 켰습니다"; else log "LM Studio 서버를 켜지 못했습니다"; fi
+fi
+
+# Docker(Colima): 꺼져 있으면 켠다. 개발 실행기가 Docker 안에서 돌아 꺼지면 모든 개발이 멈춘다
+# (2026-12-17: Colima 가상 머신이 비정상 종료된 채 1시간 넘게 아무도 켜지 않았다)
+if command -v colima >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
+  if colima start >/dev/null 2>&1; then log "Docker(Colima)를 켰습니다"; else log "Docker(Colima)를 켜지 못했습니다 (colima status 확인)"; fi
+fi
+
+# 모델 상시 적재(KEEP_MODELS_LOADED=1일 때만): 내려간 모델이 있으면 다시 올린다
+models_note=$("$PROJECT_DIR/scripts/ensure-models.sh" 2>&1)
+[ -n "$models_note" ] && log "$models_note"
+
+# 살아 있는지만 본다: /health는 GitHub·LM Studio가 비정상이면 503이라, 그것으로 재시작하면 한도에 걸리거나
+# 모델이 느릴 때마다 진행 중인 작업을 끊는다 (2026-12-22). / 는 외부 서비스를 부르지 않는다
+backend=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/)
+dashboard=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/)
+if [ "$backend" = "200" ] && [ "$dashboard" = "200" ]; then
+  exit 0
+fi
+
+log "응답 없음(백엔드 $backend, 대시보드 $dashboard): 서버를 다시 켭니다"
+# 서버가 죽은 상태라 작업 중 보호는 의미가 없으므로 --force로 정리하고 켠다 (끊긴 작업은 복구 순찰이 이어 간다)
+if "$PROJECT_DIR/scripts/start-servers.sh" restart --force >> "$LOG" 2>&1; then
+  log "서버를 다시 켰습니다"
+else
+  log "서버를 다시 켜지 못했습니다 (logs/backend.log 확인)"
+fi
