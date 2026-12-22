@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.5.1 - 2026-12-22
+
+### 변경
+- 한 단계에서 만드는 작업 이슈 상한을 12개에서 15개로 늘렸다(ROADMAP 지시도 단계마다 15개). 풀스택은 작업이 더 많다
+
 ## 1.5.0 - 2026-12-22
 
 ### 추가

@@ -96,8 +96,10 @@ def test_순찰이_계획_단계_복구를_부른다():
     stages.assert_awaited_once_with("o/r")
 
 
-# --- 4. 1단계 작업이 12개를 넘으면 넘친 작업을 미뤄 두었다가 2단계 전에 만든다 ---
-OVER = "## 1단계\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, 15))
+# --- 4. 1단계 작업이 상한(15개)을 넘으면 넘친 작업을 미뤄 두었다가 2단계 전에 만든다 ---
+# 디자인 토큰 작업(1) + 화면 작업 (상한 + 2)개 = 상한보다 3개 많다
+LAST = pf.MAX_STAGE_ITEMS + 2
+OVER = "## 1단계\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, LAST + 1))
 
 
 @pytest.mark.asyncio
@@ -114,17 +116,16 @@ async def test_넘친_1단계_작업은_목록을_알리고_나중에_만든다(
             patch.object(orch, "_close_without_qa", new=AsyncMock()) as close:
         await orch._create_plan_items("o/r", 1)
         assert gh.create_issue.call_count == pf.MAX_STAGE_ITEMS
-        # 디자인 토큰 작업(1) + 화면 작업 14 = 15개: 3개가 넘친다
-        assert "화면 작업 14" in comments[0]["body"] and "화면 작업 12" in comments[0]["body"]
-        assert "화면 작업 11" not in comments[0]["body"]
+        assert f"화면 작업 {LAST}" in comments[0]["body"] and f"화면 작업 {LAST - 2}" in comments[0]["body"]
+        assert f"화면 작업 {LAST - 3}" not in comments[0]["body"]
         assert "3개" in close.await_args.args[3]
         # 만든 작업이 모두 끝나면 2단계보다 남은 1단계 작업을 먼저 만든다
-        gh.get_issues.return_value = [_item(100 + i, i + 1) for i in range(12)]
+        gh.get_issues.return_value = [_item(100 + i, i + 1) for i in range(pf.MAX_STAGE_ITEMS)]
         comments.insert(0, {"body": pf.PLAN_DONE})
         await orch._finish_stage("o/r", 1, merged=True)
     titles = [c.args[1] for c in gh.create_issue.call_args_list[pf.MAX_STAGE_ITEMS:]]
-    assert titles == ["화면 작업 12", "화면 작업 13", "화면 작업 14"]
-    assert "plan-item: parent=1 order=13" in gh.create_issue.call_args_list[pf.MAX_STAGE_ITEMS].args[2]
+    assert titles == [f"화면 작업 {LAST - 2}", f"화면 작업 {LAST - 1}", f"화면 작업 {LAST}"]
+    assert f"plan-item: parent=1 order={pf.MAX_STAGE_ITEMS + 1}" in gh.create_issue.call_args_list[pf.MAX_STAGE_ITEMS].args[2]
     assert any(c["body"].startswith(pf.DEFERRED_STARTED) for c in comments)
 
 

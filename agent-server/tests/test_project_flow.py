@@ -338,7 +338,7 @@ def test_1단계_작업은_모두_돌려주고_디자인_작업이_맨_앞이다
     assert items[0][0] == pf.DESIGN_ITEM[0]
 
 
-def test_12개로_자를_때_뒤에_있던_디자인_작업을_빼지_않는다():
+def test_상한으로_자를_때_뒤에_있던_디자인_작업을_빼지_않는다():
     """ROADMAP의 13번째가 디자인 토큰 작업이면 잘려서 디자인 작업 없이 화면을 만들게 된다 (CodeRabbit 지적)"""
     md = "## Phase 1\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, 13)) + "- [ ] 디자인 토큰 구현\n"
     titles = [t for t, _ in pf.plan_items(md)][:pf.MAX_STAGE_ITEMS]
@@ -435,12 +435,12 @@ async def test_setup_records_when_security_updates_were_enabled():
 
 
 def test_roadmap_asks_for_bundled_tasks():
-    """ROADMAP 지시는 설정을 하나로 묶고, 화면은 영역 단위(약 20~30분)로 나누며, 고도화는 Phase 2 이후로 쓰게 한다.
+    """ROADMAP 지시는 단계마다 15개(2026-12-22 대표 결정: 풀스택은 작업이 더 많다)까지, 설정을 묶고, 화면은 영역 단위(약 20~30분)로 나누며, 고도화는 Phase 2 이후로 쓰게 한다.
     wavve-copy: 화면 하나 작업이 38분~1시간 45분 걸려 영역 단위로 나누기로 했다 (2026-12-19 대표 결정)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
     assert "프로젝트 기반 설정" in body and "2단계" in body
-    assert "영역" in body and "20~30분" in body and "12개" in body
+    assert "영역" in body and "20~30분" in body and "15개" in body
     # 헤더 같은 공통 영역은 첫 화면 작업에 (wavve-copy: 헤더가 마지막 작업에 들어가 끝내 화면에 없었다)
     assert "공통 영역" in body
     # 디자인 기준은 준비 단계에서 정했으니 ROADMAP에 다시 넣지 않는다

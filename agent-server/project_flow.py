@@ -47,8 +47,8 @@ PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
 ALL_DONE = "## 🎉 고도화까지 모든 단계를 마쳤어요"
 # 대표가 대시보드에서 다음 단계(2단계 MVP·3단계 고도화)를 시작하면 계획 이슈에 남기는 표식
 _STAGE_STARTED = re.compile(r"^## 🚀 (\d)단계 작업을 등록했어요")
-# 한 단계에서 만드는 작업 이슈 최대 수 (1단계와 같은 기준)
-MAX_STAGE_ITEMS = 12
+# 한 단계에서 만드는 작업 이슈 최대 수 (모든 단계 같은 기준. 2026-12-22 대표 결정: 풀스택은 작업이 더 많아 12 → 15)
+MAX_STAGE_ITEMS = 15
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 
 # 한 번에 만드는 작업 이슈 최대 수 (너무 큰 ROADMAP은 앞부분부터)
@@ -260,7 +260,7 @@ def plan_items(md: str, backend: bool = False) -> List[Tuple[str, str]]:
     items = [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
     if not backend and not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
-    # 1단계도 12개씩 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다).
+    # 1단계도 상한까지만 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다).
     # 미룰 자리 뒤에 디자인 작업이 있으면 맨 앞으로 옮긴다 (밀리면 디자인 토큰 없이 화면을 만들게 된다)
     design = next((i for i, (t, _) in enumerate(items) if _DESIGN_TASK.search(t)), None)
     if design is not None and design >= MAX_STAGE_ITEMS:
@@ -584,7 +584,7 @@ class ProjectMixin:
         plan = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
         form = form_of(plan.get("body"))
         everything = plan_items(roadmap, backend=bool(form and form.project_type == "backend"))
-        # 12개만 먼저 만들고 넘친 작업은 목록을 알려 둔 뒤 나중 차례로 미룬다 (서버가 넣은 디자인 토큰 작업 때문에 넘쳐도 같다)
+        # 상한까지만 먼저 만들고 넘친 작업은 목록을 알려 둔 뒤 나중 차례로 미룬다 (서버가 넣은 디자인 토큰 작업 때문에 넘쳐도 같다)
         items, rest = everything[:MAX_STAGE_ITEMS], everything[MAX_STAGE_ITEMS:]
         if rest:
             await asyncio.to_thread(self.github.add_comment, repo, issue_number, deferred_comment(rest))
