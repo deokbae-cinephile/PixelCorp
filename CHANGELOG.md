@@ -6,7 +6,7 @@
 ## 1.1.1 - 2026-12-22
 
 ### 변경
-- PR은 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 받은 뒤에만 병합한다. `scripts/ship.sh`가 리뷰가 없으면 병합을 거부하고, AGENTS.md·DEVELOPMENT에 절차를 적었다(별 10개 미만 공개 저장소라 자동 리뷰가 없다)
+- PR은 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 받은 뒤에만 병합한다. `scripts/ship.sh`가 CodeRabbit 봇 계정(`coderabbitai`)의 리뷰가 없거나 조회에 실패하면 병합을 거부하고(동작 테스트 `tests/test_ship_script.py`), AGENTS.md·DEVELOPMENT에 절차를 적었다(별 10개 미만 공개 저장소라 자동 리뷰가 없다)
 - 문서 전체 검수: README의 프로젝트 구조는 최상위 폴더만 두고 ARCHITECTURE로 링크, 지원하지 않는 Ollama 표기 삭제, USER-GUIDE의 스택 나열을 WORKFLOW 링크로 줄임
 
 ### 수정
