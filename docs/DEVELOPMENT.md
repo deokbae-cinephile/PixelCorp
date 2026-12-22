@@ -71,7 +71,8 @@ pixelcorp open
 ```
 - `stop`·`restart`·`setup.sh`는 에이전트가 작업 중이면 멈추지 않고 그 작업을 알려 준다. 그래도 하려면 `--force`(끊긴 작업은 복구 순찰이 이어 간다). `stop`은 10초 안에 꺼지지 않는 서버를 강제로 끈다.
 - 화면만 바꿨으면 `cd frontend && npm run build`만 하면 된다(Caddy가 `frontend/dist`를 바로 서빙).
-- 더블클릭 앱 `PixelCorp on.app`은 원본 `scripts/pixelcorp-on.applescript`를 고친 뒤 `scripts/install-launcher.sh`로 다시 만든다.
+- 더블클릭 앱 `<앱 이름> on.app`은 저장소에 넣지 않고 `scripts/rebrand.sh`가 기기마다 만든다(서버 시작·`setup.sh` 때). 원본 `scripts/pixelcorp-on.applescript`(안내 창 이름 자리는 `__APP_NAME__`)를 고쳤으면 `scripts/install-launcher.sh`로 다시 만든다.
+- 앱 이름은 `APP_NAME` → 프로젝트 폴더 이름 순서로 서버(`app_name.py`)·화면 빌드(`appName.ts`)·스크립트가 같은 규칙으로 읽는다. 테스트는 `APP_NAME=PixelCorp`로 고정한다(작업용 worktree는 폴더 이름이 달라서). 그림은 `frontend/scripts/brand-images.mjs`가 Playwright로 그린다.
 
 ### 노출
 Tailscale **Serve(tailnet 전용)**만 쓰고 Funnel(인터넷 공개)은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 열린다. Caddy는 `/api/*`에 `X-API-Key`를 붙여 백엔드로, `/ws`는 백엔드로, 나머지는 `frontend/dist`로 보낸다.

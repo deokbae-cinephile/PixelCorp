@@ -58,7 +58,7 @@ DEVELOPMENT_MODEL=LM_Studio의_모델_이름
 | `pixelcorp open` | 대시보드 열기(<http://127.0.0.1:8080>) |
 | `pixelcorp logs` | 서버 로그 |
 
-명령을 못 찾으면 `./scripts/pixelcorp on`처럼 쓰거나, 설정 스크립트가 알려 준 `PATH` 줄을 `~/.zshrc`에 넣어요. 터미널 없이 켜려면 프로젝트 폴더의 **PixelCorp on** 앱을 더블클릭해요(처음에 "터미널 제어"를 허용).
+명령을 못 찾으면 `./scripts/pixelcorp on`처럼 쓰거나, 설정 스크립트가 알려 준 `PATH` 줄을 `~/.zshrc`에 넣어요. 터미널 없이 켜려면 프로젝트 폴더의 **<이름> on** 앱(처음 켤 때 자동으로 생겨요)을 더블클릭해요(처음에 "터미널 제어"를 허용).
 
 ### 첫 프로젝트 만들기
 
@@ -95,6 +95,16 @@ DEVELOPMENT_MODEL=LM_Studio의_모델_이름
 - **다른 기기에서 접속**: [Tailscale](https://tailscale.com)에 로그인하면 `pixelcorp on`이 tailnet 주소도 알려 줘요(인터넷에 공개되지 않아요).
 - **자동 시작**: `./scripts/install-autostart.sh`를 한 번 실행하면 로그인할 때와 2분마다 꺼진 서버·LM Studio를 다시 켜요([DEVELOPMENT.md](DEVELOPMENT.md#자동-시작재시작)).
 - **모델 미리 올려 두기**: `.env`에 `KEEP_MODELS_LOADED=1`(첫 작업 대기가 줄고 메모리를 계속 써요).
+
+### 이름 바꾸기 (회사명·서비스명)
+
+화면에 보이는 이름은 **프로젝트 폴더 이름**을 따라요. 폴더 이름을 바꾸고 다시 켜면(`./scripts/pixelcorp on`, 더블클릭 앱, `./scripts/setup.sh` 중 아무거나) 나머지는 자동으로 바뀌어요.
+
+- **바뀌는 것**: 화면 헤더 로고·탭 제목·공유 정보·앱 설치 이름, 파비콘·로고·공유 이미지(같은 글꼴로 새로 그림), 더블클릭 앱 이름(`<이름> on.app`), 맥 알림 제목, 서버 이름, 새 프로젝트에 남기는 "○○가 만듦" 문구
+- **함께 바로잡는 것**: 실행 명령 연결(`~/.local/bin/pixelcorp`)과 자동 시작 등록이 옛 폴더를 가리키면 새 폴더로 다시 걸어요
+- **바뀌지 않는 것**: 실행 명령 `pixelcorp`, Docker 이미지, 환경변수 이름(`PIXELCORP_API_KEY` 등) 같은 기술 이름. 바꾸면 기존 설정이 깨져요
+- **폴더 이름과 다르게 하려면**: `agent-server/.env`에 `APP_NAME=원하는 이름`(띄어쓰기·한글 가능)을 적고 다시 켜요. 이 값이 폴더 이름보다 먼저예요
+- 그림을 처음 그릴 때 브라우저(Chromium)를 한 번 받아요(몇 분). 이름이 같으면 다시 그리지 않아요(`frontend/public/.brand-name`에 마지막 이름을 남김). 직접 다시 그리려면 `cd frontend && node scripts/brand-images.mjs --force`
 
 ## 8. 한 장 요약
 
@@ -149,6 +159,7 @@ pixelcorp on && pixelcorp open
 
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
+| `APP_NAME` | 화면·알림에 보이는 회사명·서비스명([이름 바꾸기](#이름-바꾸기-회사명서비스명)) | 프로젝트 폴더 이름 |
 | `GITHUB_REPO`, `GITHUB_REPOS` | 항상 보일 저장소(`owner/repo`, 여러 개면 쉼표). 이슈를 등록한 저장소는 자동으로 기억 | 빈 값 |
 | `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL` | 에이전트 커밋 작성자 | 토큰 계정과 그 noreply 주소 |
 | `AGENTS_MD_MAX_CHARS` | 대상 저장소 `AGENTS.md`를 프롬프트에 넣을 최대 글자 수 | `12000` |
@@ -158,7 +169,7 @@ pixelcorp on && pixelcorp open
 | `DELIVERY_MAX_FIX_ROUNDS` | PR 감시 중 수정 최대 횟수 | `3` |
 | `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES`, `DESIGN_SELF_CHECK_ROUNDS` | 디자인 QA 최소 점수, 미달 시 수정 횟수, PR 전 사전 비교 수정 횟수 | `80`, `2`, `2` |
 | `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 첫 순찰 | `600`, `20` |
-| `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소 | `1800`, `PixelCorp` |
+| `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소 | `1800`, 앱 이름 |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `20` |
 | `QUESTION_NOTIFY_DELAY_SECONDS` | 착수 질문 뒤 이 시간이 지나도 답이 없을 때만 맥 알림 | `90` |
 | `MAC_NOTIFY` | 맥 알림(0이면 끔, 같은 알림은 10분에 한 번) | `1` |

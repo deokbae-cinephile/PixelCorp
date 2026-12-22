@@ -63,7 +63,7 @@ docs/           설치·사용·흐름·구조·API·개발 문서
 #    GITHUB_TOKEN=...        GitHub 토큰 (범위: repo, workflow)
 #    DEVELOPMENT_MODEL=...   LM Studio에 받아 둔 모델 이름 (세 역할의 기본 모델, 역할별로는 설정 창에서)
 
-# 3) 켜기·끄기·상태·화면 열기 (프로젝트 폴더의 "PixelCorp on" 앱을 더블클릭해도 켜져요)
+# 3) 켜기·끄기·상태·화면 열기 (프로젝트 폴더의 "<이름> on" 앱을 더블클릭해도 켜져요. 이름은 폴더 이름을 따라요)
 pixelcorp on
 pixelcorp status
 pixelcorp open
