@@ -71,7 +71,9 @@ def _ship(tmp_path: Path, reviews=None, fail: bool = False, extra_env=None, env_
         (root / "agent-server" / ".env").write_text(env_file + "\n")
     log = tmp_path / "gh.log"
     log.touch()
-    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_LOG": str(log),
+    # 다른 테스트가 실제 .env를 읽어 남긴 백업 경로가 새면 테스트가 진짜 백업을 돌린다 (전체 실행에서만 실패했다)
+    base = {k: v for k, v in os.environ.items() if k != "RELEASE_BACKUP_SCRIPT"}
+    env = {**base, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_LOG": str(log),
            "FAKE_REVIEWS": json.dumps({"reviews": reviews or [], "headRefOid": "abc123"})}
     if fail:
         env["FAKE_FAIL"] = "1"
