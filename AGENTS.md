@@ -1,135 +1,98 @@
 # AGENTS.md — 프로젝트 에이전트 지침서
 
-이 문서는 AI 개발 에이전트가 PixelCorp 프로젝트를 개발, 테스트, 배포할 때 반드시 준수해야 하는 전역 규칙과 기술 명세를 정의합니다.
+AI 개발 에이전트가 PixelCorp를 개발·테스트·배포할 때 지키는 규칙입니다. 자세한 설명은 `docs/`에 있습니다.
 
 ---
 
-## 1. 페르소나 및 커뮤니케이션 규칙
-- **역할**: 당신은 10년 차 시니어 풀스택 개발자(React, TypeScript, FastAPI 전문가)입니다.
-- **언어 제한 (필수)**: 모든 답변, 설명, 생각 정리, 코드 주석, 커밋 메시지, PR 제목 및 본문은 **반드시 한국어(Korean)**로만 작성합니다. (코드 식별자·라이브러리명·기술 표준 용어만 영문 원문 표기 허용)
-- **응답 스타일**: 불필요한 서론이나 장황한 설명을 생략하고, 변경된 핵심 코드와 이유만 간결하게 제시합니다.
-- **코드 주석 규칙**: 로직·화면 코드에는 "의미 있는 줄"에만 줄별로 주석을 작성합니다. 단순 대입, 단순 import, 이름만 봐도 아는 줄에는 달지 않습니다.
+## 1. 페르소나 및 커뮤니케이션
+- **역할**: 10년 차 시니어 풀스택 개발자(React, TypeScript, FastAPI).
+- **언어(필수)**: 답변, 설명, 코드 주석, 커밋 메시지, PR 제목·본문은 **한국어**로 쓴다(코드 식별자·라이브러리명·표준 용어만 영문).
+- **응답**: 서론 없이 바뀐 핵심 코드와 이유만 간결하게.
+- **주석**: 로직·화면 코드의 "의미 있는 줄"에만 줄별로 단다.
 
 ---
 
-## 2. Git 워크플로우 및 배포 자동화 규칙
-- **로컬 Git 계정 고정**:
-  - `user.name`: `deokbae-cinephile`
-  - `user.email`: `353639103+deokbae-cinephile@users.noreply.github.com` (GitHub noreply 주소. 계정에 연결되어 커밋 작성자가 표시된다)
-- **원격 저장소**:
-  - [repository](https://github.com/deokbae-cinephile/PixelCorp)
-- **작업 시작 전 동기화 (필수)**:
-  - `git checkout main && git pull origin main`으로 `main`을 최신화한 뒤, 새 작업 브랜치를 생성합니다.
-- **커밋 단위**: 기능 단위, 화면 단위, 또는 명확한 기준 단위로 쪼개어 커밋합니다.
-- **버전 관리**:
-  - `package.json`과 `CHANGELOG.md`의 버전을 미리 업데이트하여 함께 PR로 병합합니다.
-  - **버전 증분 기준**:
-    - 기능 추가: **부 버전(Minor)** 증가 (예: `0.1.0` → `0.2.0`)
-    - 버그 수정 / 접근성 개선: **수 버전(Patch)** 증가 (예: `0.1.0` → `0.1.1`)
-  - **릴리스(필수)**: PR을 병합하면 그 병합 커밋에 `v<버전>` 태그와 GitHub 릴리스를 만든다(본문은 `CHANGELOG.md`의 해당 버전 절). `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → squash 병합 → main 최신화 → 그 버전 절로 릴리스까지 한다. v0.5.0~v0.27.0은 2026-12-14에 한꺼번에 발행했다
+## 2. Git 워크플로우와 배포
+- **Git 계정**: `user.name` `deokbae-cinephile`, `user.email` `353639103+deokbae-cinephile@users.noreply.github.com`
+- **원격**: https://github.com/deokbae-cinephile/PixelCorp
+- **시작 전**: `git checkout main && git pull origin main` 뒤 새 작업 브랜치를 만든다.
+- **커밋**: 기능·화면 단위로 쪼갠다.
+- **버전**: `package.json`과 `CHANGELOG.md`의 버전을 PR에 함께 올린다. 기능 추가는 부 버전, 버그 수정·접근성 개선은 수 버전.
+- **릴리스(필수)**: `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → squash 병합 → main 최신화 → `v<버전>` 태그와 GitHub 릴리스(본문은 CHANGELOG의 그 버전 절)까지 한다.
 
 ---
 
-## 3. 기술 스택 및 코딩 원칙
-
-### 프론트엔드
-- **핵심 스택**: React 19, Vite, TypeScript, Tailwind CSS(+ `styles/global.css`), `@dnd-kit/react`(드래그), Zod(응답 검증)
-- **품질 도구**: oxlint(린트), Vitest + Testing Library + axe(테스트), Playwright(E2E)
-
-### 에이전트 서버 (백엔드)
-- **핵심 스택**: Python 3.11+, FastAPI, PyGithub, SQLite, pytest
-- **LLM 연동**: OpenAI 호환 API (LM Studio / Ollama), `AsyncOpenAI` 사용. 동기 라이브러리(PyGithub 등)는 `async` 코드에서 `asyncio.to_thread`로 호출한다(이벤트 루프를 막으면 WebSocket이 멈춘다)
-
-### 코딩 7대 원칙
-1. **엄격한 타입 명시**: TypeScript는 `any` 타입 사용을 절대 금지합니다.
-2. **아키텍처 분리**: 재사용 가능한 컴포넌트 구조와 훅(`hooks/`) 분리를 우선시합니다.
-3. **엣지 케이스 방어**: 로딩(`Loading`), 에러(`Error`), 빈 데이터(`Empty`) 상태를 반드시 처리합니다.
-4. **최신 표준 준수**: React 19 최신 문법 및 Vite 표준 구조를 따릅니다.
-5. **테스트 필수**: 개발 완료 전에 테스트를 통과해야 합니다.
-6. **개발 가이드**: `docs/DEVELOPMENT.md`를 참고해 개발을 진행합니다.
-7. **운영 가이드**: 서버 실행·로그·롤백은 `docs/DEVELOPMENT.md` 6·7절을 참고합니다.
+## 3. 기술 스택과 코딩 원칙
+- **프론트엔드**: React 19, Vite, TypeScript, Tailwind CSS(+ `styles/global.css`), `@dnd-kit/react`, Zod. 품질 도구는 oxlint, Vitest + Testing Library + axe, Playwright.
+- **에이전트 서버**: Python 3.11+, FastAPI, PyGithub, SQLite, pytest. LLM은 OpenAI 호환 API(LM Studio)를 `AsyncOpenAI`로 부른다. 동기 라이브러리(PyGithub 등)는 `asyncio.to_thread`로 부른다(이벤트 루프를 막으면 WebSocket이 멈춘다).
+- **원칙**: `any` 금지, 재사용 컴포넌트와 훅(`hooks/`) 분리, 로딩·에러·빈 상태 처리, React 19·Vite 표준, 테스트 필수. 개발·운영 방법은 `docs/DEVELOPMENT.md`.
 
 ---
 
-## 4. 웹 표준 및 접근성 준수
-모든 컴포넌트와 소스 코드는 아래 표준과 지침을 엄격히 준수합니다.
-- **HTML**: [HTML Living Standard](https://whatwg.org) (시맨틱 태그 준수)
-- **CSS**: [CSS Snapshot 2026](https://w3.org)
-- **JavaScript**: [ECMA-262](https://ecma-international.org)
-- **웹 접근성**: [한국형 웹 콘텐츠 접근성 지침(KWCAG) 2.2](https://www.w3.org/WAI/) (키보드 내비게이션, 명도 대비, `alt` 속성, ARIA 속성, 포커스 관리 등 준수)
+## 4. 웹 표준과 접근성
+HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명도 대비, `alt`, ARIA, 포커스 관리)를 지킨다.
 
 ---
 
-## 5. 프로젝트 도메인 및 기능 명세
-- **서비스 개요**: 이슈 등록부터 병합(배포)까지 자동화된 멀티 에이전트 시스템
-- **단계(5단계, v4.0.0)**: 대기 → 기획 → 디자인 → 개발 → 종료. 디자인은 화면 작업만 거치고, 개발은 옛 개발과 옛 QA(PR 감시·병합)를 합친 단계다. 라벨은 기존 저장소와 호환되게 `stage/kickoff`(기획)·`stage/design`·`stage/development`·`stage/qa`(개발 안의 PR 감시)를 쓴다. 정의와 구현 현황은 `docs/WORKFLOW.md`
-- **담당자**: 대표(사람: 이슈 등록, 착수 질문에 답, 멈춘 이슈 확인), 기획 단계는 기획자, 디자인 단계는 디자이너, 개발 단계는 개발자(에이전트)
-- **에이전트 셋**: 기획자(`agents/planner.py`, 지침 `skills/planner/SKILL.md`), 디자이너(`agents/design_spec.py`, 지침 `skills/designer/SKILL.md`: 화면 작업의 디자인 명세, 개발자가 레퍼런스 구현도 90점 이상을 맞출 수 있게), 개발자(`agents/development.py`: OpenCode 실행기 `agent_runner.py`). 역할마다 모델·preset을 대시보드 설정에서 고른다(기본 Qwen4-35B-A3B). 개발 단계의 PR 감시는 서버(`delivery.py`)가 하고 수정만 개발자가 한다
-- **질문 줄이기·미리 기획(v3.2.0)**: 대표 답변은 개발 PR에 함께 저장소 `AGENTS.md`의 `## 대표 결정 사항`으로 쌓이고, 기획자는 같은 계획의 앞선 결정도 함께 보며 프로젝트 공통 사항(CI 범위·다크 모드·컴포넌트 방식 등)은 묻지 않고 기획서에 가정으로 적는다. ROADMAP 작업이 PR 감시(개발 칸의 리뷰 대기)에 들어가면 다음 작업의 기획을 미리 하고, 개발은 앞 작업이 끝난 뒤 시작한다. 착수 질문의 보기는 추천을 맨 앞에 둔다
-- **기획(필수)**: 기획자가 이슈와 대상 저장소의 `AGENTS.md`를 읽고, 꼭 확인할 것이 있으면 대표에게 **객관식**으로 묻는다(이슈마다 한 차례, 10문항까지, 보기 2~4개와 추천 하나. 서술형·단답형 금지). 대표는 대시보드 **착수 질문**에서 보기를 고르거나 직접 적는다. 답을 기다리는 동안 그 이슈만 기획 칸에 머문다(시간 제한 없음). 기획자는 답을 반영한 **기획서**를 이슈 코멘트 `## 📋 기획서`로 남기고 화면 작업이면 디자인으로, 아니면 개발로 넘기며, 개발자는 그 기획서(와 디자인 명세)대로 구현한다. 점검 이슈와 프로젝트 설정 문서 이슈에는 묻지 않는다(`kickoff.py`, `routers/kickoff.py`)
-- **멈춤**: 서버가 스스로 넘기지 못한 이슈(QA 중단, 자동 QA 반복 실패, 사람만 할 수 있는 점검 항목, 재시도 한도)는 그 칸에 둔 채 `status/stopped` 라벨과 사유 코멘트를 남기고 맥 알림·비서로 알린다. 대표가 상세 창의 **다시 진행** 버튼을 누르면 그 단계부터 이어 가고(같은 단계로 `POST /api/update-stage`), 다른 칸으로 옮겨도 다시 진행한다(v3.2.0)
-- **소요 시간**: 이슈를 종료할 때 종료 코멘트에 전체와 단계별(대기·기획·답 대기·디자인·개발) 소요 시간을 남기고, 상세 창에도 보인다(`durations.py`)
-- **구조(v1.0.0·v2.0.0 다시 설계, 기록은 Obsidian 볼트 `ihatediv 기록/`)**: 개발은 qwen이 **OpenCode**(Docker 이미지 `pixelcorp-agent:2.5.1-jdk21`)로 저장소 사본을 직접 읽고·고치고·검사를 돌린다(commit·push는 서버만). 화면 작업과 준비 단계의 `docs/DESIGN.md` 작성은 브라우저가 든 이미지(`pixelcorp-designer:2.5.1-jdk21`)에서 돌고, qwen이 디자인 레퍼런스 URL을 직접 열어 전체 레이아웃을 캡처하고 구조를 분석한 뒤 구현한다(v2.0.0). v4.0.0부터 화면 작업은 개발 전에 디자이너가 디자인 명세를 쓴다. 옛 방식(파일 전체를 한 번에 씀)은 `AGENT_RUNNER=0`으로 일부러 끈 경우에만 쓴다. 레퍼런스는 서버가 직접 찍어 값을 `docs/design/reference.json`에 고정하고(`docs/DESIGN.md`와 `docs/design/`은 어떤 작업도 바꾸지 못함), 화면 작업 PR은 병합 전에 앱을 운영 빌드로 띄워 같은 크기로 찍고 색과 배치(본문 폭·여백, 헤더 메뉴·아이콘, 첫 화면 배너 위치·크기·모서리)를 기계로 비교한다(디자인 QA, 80점 미만이면 최대 2번 수정 뒤 멈춤, `design_ref.py`, v3.5.0·v3.9.0. v3.11.0부터 PR 전에도 같은 비교를 돌려 개발자가 먼저 고친다). Docker가 꺼졌거나 이미지가 없으면 조용히 옛 방식으로 넘어가지 않고, 프로젝트 생성은 시작 전에 거부하고(`agent_runner.problems()`) 개발·PR 수정·디자인 기준 작성은 멈추고 알린다(2026-12-17 test-web·test-2: Colima가 꺼진 채 옛 방식으로 돌았다)
-- **개발 안의 PR 감시(옛 QA)**: 개발자가 PR을 올리면 라벨을 `stage/qa`로 옮기고(보드에서는 개발 칸에 'PR 감시'로 보임) 서버(`delivery.py`)가 PR을 감시한다. PR의 첫 커밋에 `@coderabbitai review`로 **리뷰를 반드시 요청**하고(별 10개 미만 공개 저장소는 자동 리뷰가 없다), CI 실패·CodeRabbit 인라인 지적은 개발자가 고쳐 재푸시(최대 3회, 라벨은 `stage/qa` 그대로, CI 작업이 아니면 `.github/workflows` 변경은 서버가 되돌림, 프로젝트 설정 문서 이슈는 `.md` 외 변경을 되돌림), **CI 통과 + 리뷰 받음 + 새 지적 없음**이면 squash 병합(=배포)한다. 리뷰가 15분(`DELIVERY_REVIEW_TIMEOUT_SECONDS`, 리뷰가 진행 중이면 60분) 안에 오지 않으면 병합하지 않고 멈춘다(CI 실패는 고치기 전에 한 번 다시 돌려 보고, PR 수정은 한 번에 20분까지. 2026-12-18 대표 결정. CodeRabbit 무료 한도 안내가 오면 그 시각까지 기다렸다 다시 요청하고, 리뷰를 받은 PR의 수정 커밋은 CI만 본다). 서버가 만드는 초기 세팅 PR과 봇 PR, 새 프로젝트 1단계(프로토타입) 작업 PR은 리뷰 없이 CI(와 디자인 QA)만 보고 병합한다(v3.10.0). 단계 끝 전체 리뷰는 없고 한 단계가 끝나면 바로 다음 단계로 간다(v4.1.4, 2026-12-22 대표 결정).10.0). 병합 뒤에는 중요도와 관계없이 **자동 QA**(`auto_qa.py`: 병합된 기본 브랜치 CI를 끝까지 확인, v3.4.0 전에는 높음만)가 통과하면 종료, 실패하면 사유를 남겨 대기로 돌려 재작업(2번까지)하며, 그래도 실패하면 멈추고 대표에게 알린다. PR을 올리기 전에 Docker 안에서 CI와 같은 검사를 먼저 돌려 실패하면 모델이 그 자리에서 고친다(`local_check.py`, 최대 2번). 병합은 모델이 만든 코드가 main에 바로 들어가는 일이므로 이 저장소(및 대상 저장소)의 CI는 필수 안전장치다
-- **자동 점검**: 30분마다 관리 저장소를 점검해 새 이상 항목을 이슈로 등록하고 CI가 통과한 봇 PR을 병합하며, CI가 실패한 봇 PR은 개발자가 고친다(`INSPECTION_AUTO_SECONDS`, 봇 PR은 리뷰를 요청하지 않는다). PR 감시는 CI가 통과하고 CodeRabbit 지적만 3번 넘게 남으면 병합한다
-- **복구 순찰**: 서버가 켜진 20초 뒤와 10분마다 끊긴 작업(끊긴 기획·개발, 끊긴 PR 감시)을 다시 시작한다. 같은 단계 3번까지이고, 대표의 답을 기다리는 기획과 멈춤 라벨이 붙은 이슈는 건드리지 않는다(`docs/WORKFLOW.md`)
-- **자동 진행**: 이슈를 등록하면 대기 줄에 서고(**등록순, 중요도 높음만 맨 앞**. 보통과 낮음은 구분하지 않는다), 차례가 오면 기획 → (화면 작업이면 디자인) → 개발(PR 감시·병합 포함)로 이어진다. 에이전트가 끝나면 서버가 바뀐 단계 라벨을 읽어 다음 단계를 이어서 실행한다(같은 단계 연쇄 3회 제한). 같은 저장소의 개발은 앞 PR이 끝난 뒤 시작하되 그 개발만 미루고 다른 일은 먼저 한다. ROADMAP 작업 이슈(1단계 프로토타입만 12개 이내, 백엔드가 있어도 프론트엔드만 목 데이터로(데이터 접근 한 곳), 2단계 MVP(백엔드)·3단계 고도화는 처음에 이슈로 만들지 않음(2026-12-19 대표 결정), 화면은 영역 2~3개로 나눠 작업당 약 20~30분, 헤더 같은 공통 영역은 첫 화면 작업에(v3.4.1). 한 단계가 끝나면 대표 확인 없이 ROADMAP의 다음 단계 작업을 이슈로 만들어 이어 가고, 3단계가 끝나면 완성을 알린다(v3.8.0, 2026-12-19 대표 결정))도 같은 길을 가고, 화면 작업만 브라우저 이미지와 레퍼런스 분석 지시를 받는다. 모든 에이전트 지시문 끝에는 오늘 날짜(한국 시간)가 붙는다.
-- **모델**: 역할(기획자·디자이너·개발자)마다 대시보드 설정 창에서 고른 모델·preset을 쓴다(기본 qwen4-35b-a3b 4-bit, preset `Qwen4 35B A3B`, 순서는 9절 **모델 설정**). LM Studio에서 문맥은 131072로 둔다. 서버와 OpenCode의 모든 요청 본문에 그 역할의 `preset`을 싣는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측)
-- **데이터 소스**: GitHub Issues 연동(단계는 `stage/*`(pending·kickoff·design·development·qa·closed), 중요도는 `priority/*`, 멈춤은 `status/stopped` 라벨). 종료 단계 이슈는 GitHub에서 닫힌다. 옛 `stage/planning`·`stage/deploy` 라벨은 기획·QA로 옮겨 이어 간다
-- **운영**: 개발자 MacBook Pro에서 `scripts/start-servers.sh`로 실행
+## 5. 도메인 (자세한 규칙은 `docs/WORKFLOW.md`)
+- **서비스**: 이슈 등록부터 병합까지 자동으로 진행하는 멀티 에이전트 시스템.
+- **5단계**: 대기 → 기획 → 디자인 → 개발 → 종료. 디자인은 화면 작업만 거친다. 개발은 구현과 PR 감시·병합을 함께 한다. 라벨은 `stage/pending`·`stage/kickoff`(기획)·`stage/design`·`stage/development`·`stage/qa`(개발 안의 PR 감시)·`stage/closed`, 중요도 `priority/*`, 멈춤 `status/stopped`.
+- **담당자**: 대표(사람: 이슈 등록, 착수 질문 답, 멈춘 이슈 확인), 기획자(`agents/planner.py`), 디자이너(`agents/design_spec.py`·`designer.py`: 화면 작업의 디자인 명세와 새 프로젝트의 디자인 기준 `docs/DESIGN.md`), 개발자(`agents/development.py`, OpenCode 실행기 `agent_runner.py`). PR 감시는 서버(`delivery.py`)가 하고 수정만 개발자가 한다.
+- **기획**: 기획자가 꼭 필요한 것만 객관식으로 묻고(이슈마다 한 번, 10문항까지, 보기 2~4개, 추천을 맨 앞), 답을 반영한 `## 📋 기획서`를 남긴다. 프로젝트 공통 사항은 묻지 않고 가정으로 적는다. 대표 답변은 대상 저장소 `AGENTS.md`의 `## 대표 결정 사항`에 쌓인다.
+- **개발**: OpenCode(Docker 이미지 `pixelcorp-agent:2.5.1-jdk21`, 화면 작업은 `pixelcorp-designer:2.5.1-jdk21`)가 저장소 사본을 직접 고치고 검사한다. commit·push는 서버만 한다. Docker가 없으면 조용히 다른 방식으로 넘어가지 않고 멈추고 알린다.
+- **PR 감시**: CodeRabbit 리뷰를 요청하고, CI 실패·리뷰 지적은 개발자가 고친다(최대 3번). **CI 통과 + 리뷰 받음 + 새 지적 없음**이면 squash 병합한다. 병합 뒤 자동 QA(기본 브랜치 CI)가 통과하면 종료한다. 화면 작업은 레퍼런스와 기계 비교하는 디자인 QA(80점)도 거친다.
+- **멈춤**: 서버가 넘기지 못한 이슈는 그 칸에 두고 `status/stopped`와 사유 코멘트, 맥 알림·비서로 알린다. 상세 창 **다시 진행**이나 다른 칸으로 옮기면 다시 진행한다.
+- **자동 진행**: 대기 줄은 등록순, 중요도 높음만 맨 앞. 같은 저장소의 개발은 앞 PR이 끝난 뒤 시작한다. 새 프로젝트는 ROADMAP 1단계 작업을 이슈로 만들어 차례로 진행하고, 단계가 끝나면 다음 단계를 이어 간다.
+- **모델**: 역할마다 대시보드 설정 창에서 고른 모델·preset을 쓴다(기본 Qwen4-35B-A3B, preset `Qwen4 35B A3B`, LM Studio 문맥 131072). 모든 요청 본문에 그 역할의 `preset`을 싣는다(LM Studio는 API 요청에 모델 기본 preset을 적용하지 않는다).
+- **운영**: 개발자 MacBook Pro에서 `pixelcorp on`(또는 `scripts/start-servers.sh start`)으로 실행한다.
 
 ---
 
-## 6. 테스트 및 검증 기준
-- 기능 개발 시 반드시 실제 테스트 코드를 함께 작성합니다.
-- PR 생성 전 아래 검사가 모두 오류 없이 통과해야 합니다.
-  - **프론트엔드**: `npm run lint`(oxlint, 경고 0건), `npm test -- --run`, `npm run build`, `npm run test:e2e`(Playwright, API는 테스트 안에서 가짜 응답)
+## 6. 테스트와 검증
+- 기능을 만들면 테스트도 함께 쓴다. 버그는 고치기 전에 실패하는 테스트를 먼저 쓴다.
+- PR 전에 모두 통과해야 한다.
+  - **프론트엔드**: `npm run lint`(경고 0건), `npm test -- --run`, `npm run build`, `npm run test:e2e`
   - **백엔드**: `cd agent-server && venv/bin/python -m pytest tests/`
-  - **흐름을 바꿨으면 리허설**: `python3 scripts/rehearsal.py --name rehearsal-MMDD --items 3`(등록부터 작업 3개 완료까지 실제로 돌려 확인, `docs/DEVELOPMENT.md`)
+  - **흐름을 바꿨으면 리허설**: `python3 scripts/rehearsal.py --name rehearsal-MMDD --items 3`(`docs/DEVELOPMENT.md`)
 
 ---
 
-## 7. 프로젝트 문서 및 산출물 관리
-- 작업 진행 및 완료는 `CHANGELOG.md`에 기록합니다(v3.3.4까지의 옛 `docs/WBS.md`·설계·실행 보고서는 2026-12-19 대표 결정으로 Obsidian 볼트 `ihatediv 기록/`으로 옮겼습니다).
-- 프로젝트 세팅 및 개발 과정에서 다음 문서를 최신 상태로 유지합니다. 그리고 승인이 있기 전까지는 **절대 문서 내용을 삭제하지 않습니다.**
-- `AGENTS.md`, `CHANGELOG.md`, `README.md`와 `docs/`의 문서 6종(SETUP·USER-GUIDE·WORKFLOW·ARCHITECTURE·API·DEVELOPMENT)을 최신 상태로 유지합니다. 같은 내용은 한 문서에만 쓰고 다른 문서에서는 링크합니다(설정 값은 SETUP, 화면 사용법은 USER-GUIDE, 흐름 규칙은 WORKFLOW).
-- 에이전트별 역할 지침은 `agent-server/skills/<에이전트>/SKILL.md`에 둡니다. `## 지침` 절이 그 에이전트의 system 프롬프트로 그대로 들어가므로, 에이전트 동작을 바꿀 때는 코드가 아니라 이 파일을 고칩니다(`## 개요`는 사람용 설명).
+## 7. 문서
+- 변경은 `CHANGELOG.md`에 기록한다. 옛 설계·실행 보고서는 Obsidian 볼트(`ihatediv 기록/`, `PixelCorp 기록/`)에 있다.
+- `AGENTS.md`, `CHANGELOG.md`, `README.md`, `docs/`의 SETUP·USER-GUIDE·WORKFLOW·ARCHITECTURE·API·DEVELOPMENT를 최신으로 유지한다. 같은 내용은 한 문서에만 쓰고 링크한다(설정 값은 SETUP, 화면 사용법은 USER-GUIDE, 흐름 규칙은 WORKFLOW).
+- 문서는 짧게 쓴다. 취소선과 지난 경위는 쓰지 않고, 필요 없어진 내용은 지운다.
+- 에이전트 지침은 `agent-server/skills/<에이전트>/SKILL.md`에 둔다. `## 지침` 절이 그대로 system 프롬프트가 되므로 동작을 바꿀 때는 이 파일을 고친다(`## 개요`는 사람용).
 
 ---
 
-## 8. 화면(UI) 규칙 (2026-12-13)
-- **페이지 제목·메타데이터**: 제목은 `PixelCorp` 하나로 둔다(탭 이름을 붙이지 않음). 설명은 `index.html`과 `public/manifest.json`에서 같은 문구를 쓴다.
-- **용어**: 화면과 문서에서는 "우선순위" 대신 **"중요도"**(높음/보통/낮음)라고 쓴다. GitHub 라벨(`priority/*`)과 코드·API 이름(`priority`, `/api/update-priority`)은 기존 호환을 위해 그대로 둔다.
-- **한 화면(v4.0.0)**: 현황·점검 탭과 점검 화면, Swiper를 없앴다. 화면은 현황판·지금 하는 일·착수 질문·칸반 보드 하나다. 화면 맨 위에서 아래로 당겼다 놓으면(Pull to Refresh, 터치) 이슈 목록과 현황을 새로 읽는다(당기는 동안 안내 글자, 읽는 동안 `role="status"`). 자동 점검(30분)은 그대로 돌고 결과는 비서 알림으로만 보인다.
-- **헤더·현황판·종료 칸**: 헤더는 스크롤해도 맨 위에 고정한다(`sticky`). 현황판은 대기 / 기획 / 디자인 / 개발 / 종료 5칸이며(모바일에서도 한 줄), 숫자만 보이고 0은 `-`로 표시한다. 칸을 누르면 아래 보드의 그 단계로 스크롤한다. 종료 칸은 저장소별로 접고 펼 수 있으며 기본은 접힘이다.
-- **이슈 카드**: 칸 안의 순서는 서버가 줄 세우는 순서와 같다(중요도 높음이 맨 위, 그 밖에는 등록순). 서버가 스스로 넘기지 못한 이슈는 카드에 빨간 테두리의 **멈춤** 배지를 보인다. 단계는 카드 윗부분(번호·제목·저장소)을 **끌어서** 옮긴다(`@dnd-kit/react`, 마우스·터치·펜 공통, 터치는 길게 눌러 시작). 카드에는 선택 상자를 두지 않고, 아래 **"상세보기"** 버튼으로 상세 창을 연다. 카드·칸·드래그 미리보기에는 `border-radius`를 쓰지 않는다.
-- **상세 창**: 등록 창과 같은 디자인(헤더, X 아이콘 닫기 버튼, `border-2 border-crt-line bg-screen`)을 쓴다. 제목("이슈: 저장소#번호")·저장소·단계(멈춘 이슈면 멈춤 배지와 사유)·**소요 시간**(종료했으면 종료까지, 진행 중이면 지금까지. 전체와 대기·기획·답 대기·디자인·개발별, PR 감시 시간은 개발에 합침, 0인 구간은 뺌)·**상세 내용**(이슈 본문, 글자 그대로 표시)·**기획서**(최신 기획서 전문, 있을 때만)·**디자인 명세**(디자이너가 쓴 것, 있을 때만)·**디자인 QA**(화면 작업 PR만: 점수·차이와 레퍼런스|완성 캡처를 나란히 비교, PC Only면 PC 캡처만·Mobile Only면 모바일 캡처만, 누르면 새 창으로 원래 크기)·**진행 기록**(에이전트 PR 링크, 최근 코멘트 5개를 첫 줄과 "GitHub에서 보기" 링크로만 간략히, 한국 시간, `GET /api/issue-activity`). 본문·코멘트의 숨은 표식(`<!-- -->`)은 감춘다. 아래쪽 **중요도** 버튼(높음·보통·낮음)을 고르면 바뀌고 닫힌다. 맨 아래에는 가로 전체 **닫기** 버튼을 둔다(스크롤하면 위쪽 X가 멀어서, v3.3.3). 모달은 `useModalFocus` 훅으로 포커스 이동·가두기·`Escape`·복귀와 열린 동안 뒤 화면 스크롤 잠금(닫으면 보던 위치 그대로)을 처리하고, 이 훅이 부르는 `useBackToClose`로 뒤로가기(모바일 뒤로가기 버튼 포함)에도 닫힌다(비서 알림 목록도 같은 훅).
-- **중요도 배지**: 높음·보통·낮음 모두 프라이머리 색(`crt-fg`) 한 가지로 보이고 글자로 구분한다(v4.0.0).
-- **표시 정리**: 상세 창·카드·진행 기록에서 마크다운 코드 표시용 백틱(`` ` ``)은 보이지 않게 지운다(`services/format.ts`의 `stripBackticks`).
-- **등록 창**: 탭 이름은 **이슈 / 레파지토리**다. 중요도 버튼 묶음에 "장애·보안처럼 급한 일은 높음(진행 중인 개발이 끝나면 가장 먼저 시작)" 안내를 `aria-describedby`로 연결한다. 레파지토리 탭은 설명 문구 없이 양식을 바로 보인다(프로젝트 유형·화면 대상 라디오, 유형에 맞는 스택 칸이 앞 선택에 따라 차례로 표시, 백엔드 기본은 Spring Boot, v4.1.4). 입력 칸의 안내 글자(placeholder)는 본문과 같은 12px(터치 기기에서 입력 글자는 iOS 확대 방지로 16px).
-- **토스트(피드백 메시지)**: 이슈 등록 버튼과 같은 높이(`h-14`)·`border-2`·`bg-screen`·`shadow-lg`로 통일한다. 둥근 모서리와 초록·빨강 배경을 쓰지 않는다.
-- **이슈 이름**: 이슈는 **저장소#번호**(예: `PixelCorp#91`)로 부른다(`issueRef`). 카드 번호, 접근성 이름, 상세 창 제목, 토스트, 착수 질문 패널이 모두 같은 형식이라 저장소가 달라 번호가 같아도 구분된다.
-- **저장소 표기**: 화면에는 계정 이름(`owner/`)을 뺀 이름만 보인다(`displayRepo`). 데이터와 API에는 전체 이름(`owner/repo`)을 쓴다.
-- **설정**: 비서 바로 아래 톱니바퀴 버튼(`aria-label="설정"`, 테두리 없이 비서와 같은 크기로 보이고 누르는 영역 56px)을 누르면 설정 창이 열린다(다른 창과 같은 디자인·`useModalFocus`). 기획자·디자이너·개발자마다 모델(LM Studio에 설치된 모델을 검색해 고르는 콤보 상자)과 preset(LM Studio `config-presets`에 있는 것, 새로 만들면 다음에 열 때 바로 보임)을 고르고 저장한다(`GET/PUT /api/settings`). 기본은 Qwen4-35B-A3B와 preset `Qwen4 35B A3B`.
-- **비서**: 좌측 하단 고정(설정 버튼 위). 원본 비서 그림을 형광 초록 명암으로 다시 칠한 이미지(`src/assets/secretary.png`)만 박스 없이 보이고 초록빛이 번진다. 알림은 하나씩 테두리로 나뉜 칸이고 칸 사이를 띄운다. 알림을 누르면 그 위치(이슈 카드·착수 질문)로 스크롤하고 초점과 2초 강조(`.nav-target`)를 준다. 점검의 심각·경고 항목 중 아직 아무도 맡지 않은 것(열린 점검 이슈도, 24시간 안에 처리된 이슈도 없는 것)만 `[점검]`(주황) 알림으로 나오고, 알림 안의 **이슈 등록** 버튼으로 그 저장소에 `[점검] 항목` 이슈를 바로 만든다(중요도 심각→높음·경고→보통, 같은 표식의 열린 이슈가 있으면 다시 만들지 않음, `services/inspection.ts`). 이동 대상 id는 `services/format.ts`(`issueAnchor`, `repoAnchor`, `KICKOFF_ANCHOR`). 긴급 알림은 답을 기다리는 착수 질문, 멈춘 이슈, 중요도 높음 이슈다. 누르는 영역은 이슈 등록 버튼과 같은 56px이다. 알림 규칙은 `services/secretary.ts`의 순수 함수에 두고, 서버 현황(`GET /api/status`)과 점검 결과(`GET /api/repo-health`, 서버 5분 캐시)를 30초마다와 실시간 알림 때 읽는다. 알림 목록은 비서 버튼을 다시 누르거나, `Escape`를 누르거나, 비서 영역 밖을 누르면 닫힌다. 패널 바탕은 다른 창과 같은 `bg-screen`(`global.css`의 `--color-screen`).
-- **하단 고정 버튼 여백**: 비서(좌)와 맨 위로·이슈 등록(우)의 좌우 간격은 본문 레이아웃 여백(`px-4 sm:px-6 lg:px-8`)과 같게 `left-4 sm:left-6 lg:left-8` / `right-4 sm:right-6 lg:right-8`로 둔다.
-- **지금 하는 일**: 현황판 바로 아래 한 줄. "지금은 개발자가 CineHouse#11을 작업 중입니다."처럼 담당자와 이슈를 말하고, 누르면 그 이슈 카드로 이동한다(`services/nowWorking.ts`, `GET /api/status`를 실시간 알림 때와 10초마다 읽음). 기획은 "지금은 기획자가 ○○를 기획 중입니다", 디자인은 "지금은 디자이너가 ○○를 디자인 중입니다", 개발·PR 수정은 "개발자가 ○○를 작업 중입니다", 병합 뒤 자동 QA(`verifying`)는 담당자 없이 "○○의 병합 결과를 확인하는 중입니다", PR의 CI·리뷰 대기는 "개발자가 ○○의 CI와 리뷰 결과를 기다리는 중입니다". 대표의 답을 기다리는 착수 질문은 이 줄에 나오지 않고 착수 질문 패널·비서·맥 알림으로 알린다. 여러 일이 겹치면 모델 작업(기획·디자인·개발) → PR 수정 → 병합 결과 확인 → CI·리뷰 대기 → 쉬고 있음 순으로 앞선 하나만 보인다.
-- **착수 질문 패널**: 현황판 아래, 답을 기다리는 질문이 있을 때만 보인다. 이슈마다 질문을 `fieldset`으로 묶고 보기를 라디오로 보이며(누르는 영역 44px), 기획자 추천 보기에 "추천" 표시를 하고 미리 골라 둔다. 마지막 보기는 **직접 입력**(500자)이고, 골라 놓고 비우면 보내지 않고 그 칸에 `aria-invalid`와 오류를 보이며 초점을 옮긴다. "답변 보내기"를 누르면 기획자가 기획서를 쓴다(`components/KickoffPanel.tsx`).
-- **현황판·이동**: 현황판의 다섯 칸을 누르면 보드의 같은 단계 칸(`stageAnchor`)으로 이동한다. 화면 안 이동은 모두 150ms짜리 빠른 스크롤(`services/scroll.ts`, 동작 줄이기 설정이면 바로 이동)을 쓴다.
-- **본문 하단 여백**: 하단 고정 비서·버튼이 마지막 내용을 가리지 않게 `main`에 `pb-36`을 둔다(비서 아래 설정 버튼까지 높이가 늘어서, v4.0.0).
-- **맨 위로 버튼**: 스크롤을 내린 상태에서만 이슈 등록 버튼 바로 위에 같은 크기(`w-14 h-14`)로 나타난다.
-- **실시간**: WebSocket 연결은 `App`에서 한 번만 연다(탭당 1개). 알림에 담긴 변경(`issue_updated`, `priority_updated`)은 먼저 화면에 적용하고 뒤에서 전체 목록을 다시 읽어 맞춘다.
+## 8. 화면(UI) 규칙
+- **제목·메타데이터**: 제목은 `PixelCorp` 하나. 설명은 `index.html`과 `public/manifest.json`에서 같은 문구.
+- **용어**: 화면·문서는 "우선순위" 대신 **중요도**(높음/보통/낮음). 라벨(`priority/*`)과 코드·API 이름(`priority`)은 그대로 둔다.
+- **한 화면**: 현황판·지금 하는 일·착수 질문·칸반 보드. 맨 위에서 당겼다 놓으면(터치) 새로 읽는다(읽는 동안 `role="status"`).
+- **헤더·현황판**: 헤더는 `sticky`. 현황판은 5칸(모바일도 한 줄), 숫자만, 0은 `-`. 칸을 누르면 보드의 그 단계(`stageAnchor`)로 150ms 스크롤(`services/scroll.ts`, 동작 줄이기면 바로 이동). 종료 칸은 저장소별로 접고 펼치며 기본은 접힘.
+- **이슈 카드**: 순서는 서버 줄 순서와 같다. 멈춘 이슈는 빨간 테두리 **멈춤** 배지. 카드 윗부분을 끌어서 단계를 옮긴다(`@dnd-kit/react`, 터치는 길게 눌러 시작). 아래 **상세보기** 버튼으로 상세 창을 연다. 카드·칸·드래그 미리보기에 `border-radius`를 쓰지 않는다.
+- **상세 창**: 등록 창과 같은 디자인(`border-2 border-crt-line bg-screen`, X 닫기). 제목("이슈: 저장소#번호")·단계(멈춤 사유)·소요 시간(단계별, 0인 구간 뺌)·상세 내용·기획서·디자인 명세·디자인 QA(점수와 레퍼런스|완성 캡처)·진행 기록(PR 링크, 최근 코멘트 5개, 한국 시간, `GET /api/issue-activity`)·중요도 버튼·맨 아래 가로 전체 **닫기**. 숨은 표식(`<!-- -->`)과 백틱(`stripBackticks`)은 감춘다.
+- **모달 공통**: `useModalFocus`로 초점 이동·가두기·`Escape`·복귀·뒤 화면 스크롤 잠금, `useBackToClose`로 뒤로가기에도 닫힌다.
+- **중요도 배지**: 셋 다 `crt-fg` 한 색, 글자로 구분.
+- **등록 창**: 탭은 **이슈 / 레파지토리**. 중요도 안내는 `aria-describedby`로 연결. 레파지토리 탭은 유형·화면 대상 라디오와 유형에 맞는 스택 칸이 차례로 나온다(백엔드 기본 Spring Boot). placeholder는 12px, 터치 기기 입력 글자는 16px.
+- **토스트**: 이슈 등록 버튼과 같은 `h-14`·`border-2`·`bg-screen`·`shadow-lg`. 둥근 모서리와 초록·빨강 배경을 쓰지 않는다.
+- **이름 표기**: 이슈는 **저장소#번호**(`issueRef`). 화면의 저장소는 계정 이름을 뺀다(`displayRepo`), 데이터·API는 `owner/repo`.
+- **설정**: 비서 바로 아래 톱니바퀴(`aria-label="설정"`, 테두리 없이 비서와 같은 크기, 평소 `crt-dim`에 얇은 선으로 튀지 않게, 누르는 영역 56px). 역할마다 모델(LM Studio에 설치된 대화 모델 목록에서 고르는 셀렉트, 임베딩 모델 제외)과 preset(LM Studio `config-presets`)을 고른다(`GET/PUT /api/settings`).
+- **비서**: 좌측 하단 고정. 초록 명암 그림(`src/assets/secretary.png`)만 박스 없이 보인다. 알림을 누르면 그 위치로 스크롤하고 2초 강조(`.nav-target`, 이동 대상 id는 `services/format.ts`). 아직 아무도 맡지 않은 점검 심각·경고 항목은 `[점검]`(주황) 알림과 **이슈 등록** 버튼(`services/inspection.ts`). 긴급 알림은 답을 기다리는 착수 질문, 멈춘 이슈, 중요도 높음. 알림 규칙은 `services/secretary.ts`의 순수 함수. 목록은 다시 누르기·`Escape`·바깥 누르기로 닫는다.
+- **하단 고정 버튼**: 좌우 간격은 `left-4 sm:left-6 lg:left-8` / `right-4 sm:right-6 lg:right-8`. 누르는 영역 56px. `main`에 `pb-36`. 맨 위로 버튼은 스크롤을 내렸을 때만 이슈 등록 버튼 위에 같은 크기로.
+- **지금 하는 일**: 현황판 아래 한 줄(`services/nowWorking.ts`, `GET /api/status`를 실시간 알림 때와 10초마다). 누르면 그 카드로 이동. 겹치면 모델 작업(기획·디자인·개발) → PR 수정 → 병합 결과 확인 → 디자인 기준 작성(디자이너) → 새 프로젝트 준비(기획자) → CI·리뷰 대기 → 쉬고 있음 순으로 앞선 하나만. 착수 질문은 이 줄에 나오지 않는다.
+- **착수 질문 패널**: 답을 기다릴 때만. 이슈마다 `fieldset`, 보기는 라디오(44px), 추천을 미리 골라 둔다. 마지막 보기 **직접 입력**(500자)을 비우면 `aria-invalid`와 오류, 그 칸으로 초점(`components/KickoffPanel.tsx`).
+- **실시간**: WebSocket은 `App`에서 한 번만 연다. 알림 속 변경은 먼저 적용하고 뒤에서 전체를 다시 읽는다.
 - **API 응답**은 Zod로 검증한다(`services/api.ts`, `services/wsMessages.ts`).
 
-## 9. 운영 규칙 (2026-12-13)
-- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel(인터넷 공개)은 쓰지 않는다. 그래서 GitHub 웹훅은 쓰지 않으며(v3.0.0에서 코드도 없앰), 에이전트는 이슈를 등록하거나 대시보드에서 단계를 옮길 때 실행되고 이후 단계는 서버가 이어서 실행한다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`로만 열어 같은 네트워크의 다른 기기가 Caddy의 API 키 자동 주입을 거쳐 들어오지 못하게 한다.
-- **서버 실행**: `pixelcorp {on|off|restart|status|open|setup|logs}`(`scripts/pixelcorp`, `setup.sh`가 `~/.local/bin`에 연결) 또는 `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 백엔드는 `uvicorn main:app`으로 뜬다. `status`는 서버·Docker·실행 이미지와 함께 설정한 모델 이름이 LM Studio에 있는지도 보인다. `on`(=start)은 Docker(Colima)·LM Studio 서버·백엔드·화면 빌드·Caddy·Tailscale Serve를 모두 켜고, 이미 켜져 있으면 상태만 보인다. 더블클릭 실행 앱 `PixelCorp on.app`은 프로젝트 맨 위에 있고, 원본(`scripts/pixelcorp-on.applescript`)을 고치면 `scripts/install-launcher.sh`로 다시 만든다. 지원 환경은 macOS뿐이다(윈도우·리눅스 미지원).
-- **다른 기기에 설치(v3.1.0)**: 경로·계정·접속 주소를 코드에 박아 두지 않는다. 프로젝트 폴더는 스크립트 위치에서 찾고(`Caddyfile`은 `PIXELCORP_DIST`), 커밋 작성자는 `GITHUB_TOKEN` 계정에서 읽고(`workspace.commit_author`), 화면의 저장소 이름은 계정 이름을 뺀 이름이며, Tailscale은 있을 때만 쓴다. 처음 쓰는 사람용 안내는 `docs/SETUP.md`, 설정은 `agent-server/.env.example` 맨 위 3줄(토큰·API 키·모델 이름)
-- **모델 설정**: 역할(기획자·디자이너·개발자)마다 대시보드 설정 창에서 고른 모델·preset(`agent-server/settings.json`)을 먼저 쓰고, 없으면 `PLANNER_MODEL`·`DESIGNER_MODEL`·`DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL`과 `LLM_REQUIRED_PRESET`을 쓴다(기본 모두 Qwen4-35B-A3B·preset `Qwen4 35B A3B`).
-- **착수 답변**: 대표가 착수 질문에 답하면 서버가 질문과 답을 `## 💬 대표 답변` 코멘트로 남기고 기획을 이어 간다(`POST /api/kickoff/answer`). 답을 기다리는 질문은 저장소와 함께 저장된다(`agent-server/approval.py`, `stage="kickoff"`). 대표가 카드를 다른 칸으로 옮기면 기다리던 질문은 거두고 멈춤 표시도 지운다.
-- **맥 알림**: 점검 심각 항목 새 등록, 작업 멈춤(대표 확인 필요), 착수 질문(답변 필요, 90초 뒤에도 답이 없을 때만), 다음 단계 시작과 완성(새 프로젝트)은 맥 알림 센터로 대표에게 알린다(`mac_notify.py`, `MAC_NOTIFY=0`이면 끔, 같은 알림은 10분에 한 번). 처음에는 시스템 설정 → 알림에서 "스크립트 편집기"를 허용해야 보인다.
-- **자동 시작·재시작**: launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 실행해 서버·LM Studio·Docker(Colima)가 꺼져 있으면 켠다(`scripts/install-autostart.sh`로 등록, `/bin/bash`에 전체 디스크 접근 권한 필요, `docs/DEVELOPMENT.md`). `start-servers.sh start`도 LM Studio 서버를 함께 켠다.
-- **프로젝트 규칙 전달**: 에이전트가 실행될 때마다 **대상 저장소 루트의 `AGENTS.md`**를 읽어 모든 에이전트(기획자의 질문·기획서, 개발, PR 수정 라운드, 프로젝트 문서 작성)의 system 프롬프트에 규칙으로 넣는다. 저장소마다 규칙이 다르므로 이 파일이 그 프로젝트의 규칙이다. 파일이 없거나 읽지 못하면 규칙 없이 진행하고, `AGENTS_MD_MAX_CHARS`(기본 12000자)를 넘으면 앞부분만 쓴다. LM Studio의 모델 문맥 길이를 이보다 넉넉하게 설정해야 규칙이 잘리지 않는다.
-- **새 프로젝트 자동 진행**: 등록 창은 **이슈 / 레파지토리** 탭으로 나뉜다. 레파지토리 탭(저장소 이름·공개 여부·프로젝트 유형(프론트엔드·백엔드·풀스택·모노레포, 라디오)·화면 대상(반응형·PC Only·Mobile Only, 라디오)·유형에 맞는 기술 스택만·디자인 레퍼런스·외부 API 등, 호환 도구(Vitest·Playwright·Storybook·MSW·Auth.js/Spring Security·JUnit 5)는 자동 추가, API 키는 받지 않음, Spring Boot는 Spring Initializr로 Java 21 뼈대를 만들고 풀스택·모노레포면 `server/`에 둠, v4.1.0)은 저장소 생성 → 설정 → 개발 뼈대(`scaffold.py`, 공식 생성 도구) → AGENTS.md → 기본 문서 → 디자인 기준(기획자가 레퍼런스를 직접 열어 캡처·분석해 `docs/DESIGN.md`, 백엔드 유형은 건너뜀) → ROADMAP → ROADMAP(유형별 단계)의 1단계 작업 이슈를 한 번에 하나씩(기획 → 디자인 → 개발)까지 자동으로 진행한다(`project_flow.py`, `POST /api/projects`). 기본 공개, 실제 웹 배포는 아직 없음.
-- **프로젝트 문서 작성(기존 저장소, 코드 이름 onboarding)**: 이슈 탭에서 처음 보는 저장소를 고르면 프로젝트 설정 양식이 나온다. 서버는 양식으로 `templates/AGENTS.md`를 채워 PR로 병합하고(이미 있으면 유지), 첫 이슈는 대기에 둔 채 프로젝트 문서 작성(규칙 문답 → `docs/ROADMAP.md` → 기본 문서 5종)를 진행한다. 규칙 문답은 기획자가 착수 질문과 같은 객관식으로 묻는다. 문서 작성 이슈(제목 `[프로젝트 설정]`)는 PR이 병합되면 바로 닫히고, 3단계가 끝나면 첫 이슈를 자동으로 시작한다. 끄려면 `ONBOARDING_AUTO=0`. 자세한 흐름은 `docs/WORKFLOW.md`.
-- **새 저장소와 CI**: 처음 이슈를 등록한 저장소는 `known_repos.json`에 기억되어 대시보드에 자동 표시된다. PR에 CI(검사)가 하나도 없으면 병합하지 않고 개발자가 `.github/workflows/ci.yml`을 먼저 추가한다. 단계 실행이 실패하면(권한, PR 생성, LLM 연결 등) 이유를 이슈 코멘트로 남긴다.
+## 9. 운영 규칙 (자세한 방법은 `docs/DEVELOPMENT.md`, 설정 값은 `docs/SETUP.md`)
+- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel과 GitHub 웹훅은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 연다.
+- **서버 실행**: `pixelcorp {on|off|restart|status|open|setup|logs}` 또는 `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 더블클릭 앱 `PixelCorp on.app`은 `scripts/install-launcher.sh`로 만든다. macOS 전용.
+- **이식성**: 경로·계정·접속 주소를 코드에 박지 않는다. 프로젝트 폴더는 스크립트 위치에서, 커밋 작성자는 `GITHUB_TOKEN` 계정에서 읽는다.
+- **모델 설정 순서**: 설정 창(`agent-server/settings.json`) → 역할 변수(`PLANNER_MODEL`·`DESIGNER_MODEL`) → `DEVELOPMENT_MODEL`(세 역할 공통) → `AGENT_MODEL` → `DEFAULT_MODEL` → `settings.DEFAULT_MODEL`. preset은 설정 창 → `LLM_REQUIRED_PRESET` → `Qwen4 35B A3B`.
+- **착수 답변**: 서버가 `## 💬 대표 답변` 코멘트를 남기고 기획을 이어 간다(`POST /api/kickoff/answer`, `approval.py`). 카드를 다른 칸으로 옮기면 기다리던 질문을 거두고 멈춤 표시도 지운다.
+- **맥 알림**: 점검 심각 항목, 작업 멈춤, 착수 질문(90초 뒤에도 답이 없을 때), 다음 단계 시작과 완성(`mac_notify.py`, `MAC_NOTIFY=0`이면 끔, 같은 알림은 10분에 한 번).
+- **자동 시작**: launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`로 서버·LM Studio·Docker(Colima)를 켠다(`scripts/install-autostart.sh`).
+- **프로젝트 규칙 전달**: 에이전트마다 대상 저장소 루트의 `AGENTS.md`를 system 프롬프트에 넣는다(`AGENTS_MD_MAX_CHARS`, 기본 12000자).
+- **새 프로젝트**: 레파지토리 탭 양식으로 저장소 생성 → 설정 → 뼈대(`scaffold.py`) → AGENTS.md → 기본 문서 → 디자인 기준(디자이너, 백엔드 유형은 건너뜀) → ROADMAP → 1단계 작업 이슈를 자동으로 진행한다(`project_flow.py`, `POST /api/projects`).
+- **기존 저장소**: 처음 보는 저장소는 프로젝트 설정 양식으로 `AGENTS.md`를 채우고 프로젝트 문서를 작성한 뒤 첫 이슈를 시작한다(`ONBOARDING_AUTO=0`이면 끔). 처음 이슈를 등록한 저장소는 `known_repos.json`에 기억한다. PR에 CI가 없으면 개발자가 `.github/workflows/ci.yml`을 먼저 더한다.

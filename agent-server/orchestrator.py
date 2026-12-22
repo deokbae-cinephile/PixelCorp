@@ -7,7 +7,7 @@ PixelCorp Agent Orchestrator
 5단계(대기 → 착수 → 개발 → QA → 종료)를 다룬다 (v3.0.0, 에이전트는 기획자와 개발자).
 - 대기: 차례를 기다리는 줄. 등록순이고 중요도 높음만 맨 앞에 선다(대표가 직접 옮긴 것은 보류).
 - 착수: 기획자가 이슈를 확인해 필요하면 대표에게 객관식으로 묻고(routers/kickoff가 답을 받는다), 기획서를 써서 개발로 넘긴다.
-- 개발: 개발자가 기획서대로 구현해 PR을 올리면 QA로 옮기고 PR을 감시한다.
+- 개발: 개발자가 기획서대로 구현해 PR을 올리면 라벨을 stage/qa로 옮기고 PR을 감시한다.
 - QA: CI와 CodeRabbit 리뷰를 반영해 병합·릴리스하고, 중요도 높음은 병합된 기본 브랜치 CI까지 확인한다. 사람이 확인하는 단계는 없다.
 서버가 스스로 넘기지 못하면 그 칸에 둔 채 "멈춤" 라벨을 붙이고 대표에게 알린다(대표가 카드를 옮기면 다시 진행).
 에이전트가 단계 라벨을 바꾸면 웹훅 없이도 다음 에이전트를 이어서 실행한다.
@@ -111,6 +111,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._delivery_since: Dict[str, float] = {}
         # 새 프로젝트 준비(뼈대·문서·디자인 기준·ROADMAP)를 진행 중인 계획 이슈 (현황에서 PR 감시와 구분해 보여 준다)
         self._preparing: set = set()
+        # 새 프로젝트의 디자인 기준(DESIGN.md)을 디자이너가 쓰는 중인 계획 이슈 (화면이 '디자이너가 …'로 말한다)
+        self._designing: set = set()
         # 잠시 뒤 보낼 착수 질문 알림 (테스트에서 기다릴 수 있게 들고 있는다)
         self._question_alerts: set = set()
 
@@ -142,6 +144,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             "fixing": sorted(self._fixing),
             "verifying": sorted(self._verifying),
             "preparing": sorted(self._preparing),
+            "designing": sorted(self._designing),
             "delivery_since": dict(self._delivery_since),
             "github_remaining": self.github.remaining_requests(),
         }
@@ -501,7 +504,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             if use_review:
                 what = "CodeRabbit 리뷰를 요청하고 CI와 리뷰를 기다리고 있어요"
             elif first_stage:
-                what = "CI를 기다리고 있어요(1단계라 리뷰는 프로토타입이 끝난 뒤 한 번에 받아요)"
+                what = "CI를 기다리고 있어요(1단계 작업이라 리뷰는 받지 않아요)"
             else:
                 what = "CI를 기다리고 있어요(초기 세팅이라 리뷰는 받지 않아요)"
             await progress(f"PR #{data['pr_number']}을 올렸어요. {what}.")
@@ -524,11 +527,11 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
-                    f"## ⚠️ QA를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤 상세보기의 **다시 진행** 버튼을 누르면 PR 감시를 이어 가요. 처음부터 다시 하려면 카드를 착수로 옮겨 주세요."
+                    f"## ⚠️ PR 감시를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤 상세보기의 **다시 진행** 버튼을 누르면 PR 감시를 이어 가요. 처음부터 다시 하려면 카드를 기획으로 옮겨 주세요."
                 )
             except Exception as e:
                 logger.warning(f"QA 중단 코멘트 실패 (무시): {e}")
-            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]}#{issue_number}", f"QA를 멈췄어요. {result.message}", key=f"stop:{repo}#{issue_number}")
+            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]}#{issue_number}", f"PR 감시를 멈췄어요. {result.message}", key=f"stop:{repo}#{issue_number}")
             await self._mark_stopped(repo, issue_number)
             await self._notify("agent_failed", task, repo, error=result.message)
             return

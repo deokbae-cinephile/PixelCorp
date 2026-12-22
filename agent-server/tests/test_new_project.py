@@ -131,6 +131,33 @@ async def test_merged_onboarding_closes_without_qa():
     orch.process_stage.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_1단계_작업_PR은_리뷰를_받지_않는다고_안내한다():
+    """단계 끝 전체 리뷰는 없앴으므로 '나중에 한 번에 리뷰' 같은 안내를 하지 않는다"""
+    from orchestrator import Orchestrator, Task, Stage
+    from delivery import DeliveryResult
+
+    orch = Orchestrator()
+    orch.github = Mock()
+    orch.github.get_issue.return_value = {"title": "기반 설정", "body": "<!-- plan-item: parent=1 order=2 -->\n기반 설정", "labels": []}
+    orch.github.read_file.return_value = ""
+    orch.get_agent = Mock(return_value=Mock())
+    orch._notify = AsyncMock()
+    orch._broadcast_stage = AsyncMock()
+    orch.process_stage = AsyncMock()
+    pipeline = Mock(run=AsyncMock(return_value=DeliveryResult(False, "멈춤")))
+
+    with patch("delivery.DeliveryPipeline", return_value=pipeline):
+        try:
+            await orch._deliver(Task(Stage.DEVELOPMENT, 9, "o", "r"), "o/r", {"pr_number": 1, "branch": "b"})
+        except Exception:
+            pass
+
+    first = next(c.args[2] for c in orch.github.add_comment.call_args_list if "PR #1을 올렸어요" in c.args[2])
+    assert "리뷰는 받지 않아요" in first
+    assert "한 번에 받아요" not in first
+
+
 def test_env_example_is_allowed_but_real_env_is_protected():
     """비밀값이 없는 .env.example은 만들 수 있고, 실제 .env와 .env.local은 계속 막는다"""
     from policy import is_protected_path

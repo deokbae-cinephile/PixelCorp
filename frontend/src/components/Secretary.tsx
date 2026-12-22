@@ -236,7 +236,8 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
         onClick={onOpenSettings}
         aria-label="설정"
         // 비서처럼 테두리 없이 아이콘만 보이고, 누르는 영역은 비서와 같은 56px (키보드 초점은 전역 :focus-visible 외곽선)
-        className="mt-2 w-14 h-14 flex items-center justify-center text-crt-fg hover:brightness-110 transition-[filter]"
+        // 평소에는 보조 글자색으로 비서·칸 테두리와 밝기를 맞추고, 올리거나 초점이 오면 글자색으로 밝힌다
+        className="mt-2 w-14 h-14 flex items-center justify-center text-crt-dim hover:text-crt-fg focus-visible:text-crt-fg transition-colors"
       >
         <svg
           aria-hidden="true"
@@ -245,8 +246,9 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
           className="w-12 h-12"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.6"
-          style={{ filter: 'drop-shadow(0 0 4px rgb(var(--glow-rgb) / 0.6))' }}
+          // 선을 얇게 하고 번짐을 줄여 혼자 튀지 않게 한다
+          strokeWidth="1.2"
+          style={{ filter: 'drop-shadow(0 0 3px rgb(var(--glow-rgb) / 0.3))' }}
         >
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />

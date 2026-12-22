@@ -65,6 +65,27 @@ def test_preset_목록은_LM_Studio_폴더에서_바로_읽는다(monkeypatch, t
     assert settings.presets() == ["Qwen4 35B A3B", "새 preset"]
 
 
+def test_모델_목록에서_임베딩_모델은_뺀다(monkeypatch):
+    """임베딩 모델은 대화를 못 하므로 설정 창에서 고를 수 없게 한다"""
+    import io
+    import urllib.request
+    body = json.dumps({"data": [{"id": "qwen4-35b-a3b-mlx"}, {"id": "text-embedding-nomic-embed-text-v1.5"}]}).encode()
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=3: io.BytesIO(body))
+    assert settings.models("http://lm") == ["qwen4-35b-a3b-mlx"]
+
+
+def test_lms_목록에서도_임베딩_모델은_뺀다(monkeypatch):
+    import subprocess
+    import urllib.request
+
+    def fail(url, timeout=3):
+        raise OSError("꺼짐")
+    items = [{"modelKey": "gemma-4", "type": "llm"}, {"modelKey": "nomic-embed", "type": "embedding"}]
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Mock(stdout=json.dumps(items)))
+    assert settings.models("http://lm") == ["gemma-4"]
+
+
 def test_설정_API는_역할과_목록을_돌려준다(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from main import app

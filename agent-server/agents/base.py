@@ -39,7 +39,7 @@ def load_skill(name: str, section: str = "지침") -> str:
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
 
-    # 모델 환경변수 이름. 기획자는 PLANNER_MODEL, 개발자는 DEVELOPMENT_MODEL (지금은 둘 다 같은 qwen. v3.0.0)
+    # 모델 환경변수 이름. 기획자는 PLANNER_MODEL, 디자이너는 DESIGNER_MODEL, 개발자는 DEVELOPMENT_MODEL (설정 창 값이 먼저)
     MODEL_ENV = "DEVELOPMENT_MODEL"
     # 설정 창의 역할 이름 (planner·designer·developer): 모델·preset을 여기서 고른다 (v4.0.0)
     ROLE = "developer"
@@ -55,12 +55,14 @@ class BaseAgent(ABC):
     def resolve_model(env_name: str = "") -> str:
         """모델 우선순위: 그 에이전트의 설정(env_name) → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL → 기본값.
         기획자 모델(PLANNER_MODEL)을 따로 정하지 않으면 개발자와 같은 모델을 쓴다"""
+        import settings
         return (
             (os.getenv(env_name) if env_name else None)
             or os.getenv("DEVELOPMENT_MODEL")
             or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL")
-            or "qwen2.5-coder-32b"
+            # 기본값은 설정 창과 같은 곳(settings.DEFAULT_MODEL)에서 가져온다 (두 곳이 달라 설치되지 않은 모델을 부를 수 있었다)
+            or settings.DEFAULT_MODEL
         )
     
     async def project_rules(self, repo: str) -> str:

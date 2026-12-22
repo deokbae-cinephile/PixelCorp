@@ -36,4 +36,11 @@ describe('describeWork', () => {
     expect(describeWork(status).text).toBe('지금은 기획자가 새 프로젝트 test-4를 준비하는 중입니다.');
     expect(describeWork(status).target).toEqual({ repo: 'deokbae-cinephile/test-4', id: 1 });
   });
+
+  it('새 프로젝트의 디자인 기준을 쓰는 동안은 디자이너의 일로 말한다', () => {
+    const key = 'deokbae-cinephile/test-4#1';
+    const status = { ...base, deliveries: [key], preparing: [key], designing: [key] };
+    expect(describeWork(status).text).toBe('지금은 디자이너가 test-4의 디자인 기준을 정하는 중입니다.');
+    expect(describeWork(status).target).toEqual({ repo: 'deokbae-cinephile/test-4', id: 1 });
+  });
 });

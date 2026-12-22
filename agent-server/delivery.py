@@ -1,5 +1,5 @@
 """
-PixelCorp Delivery (QA 단계의 PR 감시. v3.0.0 전에는 배포 단계라고 불렀다)
+PixelCorp Delivery (개발 단계 안의 PR 감시)
 
 개발자가 PR을 올린 뒤 이 모듈이 이어받는다.
 1. `@coderabbitai review`로 리뷰를 요청하고, CI 결과와 CodeRabbit 리뷰가 나올 때까지 기다린다(리뷰는 반드시 받는다).

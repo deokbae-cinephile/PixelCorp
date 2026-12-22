@@ -84,7 +84,8 @@ def models(base_url: str) -> List[str]:
     try:
         with urllib.request.urlopen(f"{base_url.rstrip('/')}/models", timeout=3) as res:
             data = json.loads(res.read().decode("utf-8"))
-        names = [str(m.get("id")) for m in data.get("data", []) if m.get("id")]
+        # /models는 종류를 알려 주지 않아, 이름에 embed가 든 임베딩 모델(대화 불가)은 이름으로 거른다
+        names = [str(m.get("id")) for m in data.get("data", []) if m.get("id") and "embed" not in str(m.get("id")).lower()]
         if names:
             return sorted(set(names))
     except Exception:
@@ -92,6 +93,8 @@ def models(base_url: str) -> List[str]:
     try:
         out = subprocess.run(["lms", "ls", "--json"], capture_output=True, text=True, timeout=10).stdout
         items = json.loads(out) if out.strip() else []
-        return sorted({str(m.get("modelKey") or m.get("path")) for m in items if isinstance(m, dict) and (m.get("modelKey") or m.get("path"))})
+        # lms ls는 종류(type)를 알려 주므로 임베딩 모델을 빼고 대화 모델만 남긴다
+        return sorted({str(m.get("modelKey") or m.get("path")) for m in items
+                       if isinstance(m, dict) and (m.get("modelKey") or m.get("path")) and m.get("type") != "embedding"})
     except Exception:
         return []

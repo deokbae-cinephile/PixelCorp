@@ -746,7 +746,7 @@ async def test_다음_단계를_시작하지_못하면_계획_이슈에_사유�
     assert "멈춤" in notify.call_args.args[0]
 
 
-# --- 1단계는 끝에 한 번 리뷰 (v3.10.0, 2026-12-19 대표 결정) ---
+# --- 1단계 작업은 리뷰 없이 CI만 보고, 단계가 끝나면 바로 다음 단계로 간다 ---
 def test_작업_이슈의_단계를_본문으로_안다():
     assert pf.item_stage("<!-- plan-item: parent=1 order=2 -->\n작업\n\n#1 계획의 2번째 작업") == 1
     assert pf.item_stage("<!-- plan-item: parent=1 order=9 -->\n작업\n\n#1 계획 2단계의 1번째 작업") == 2
@@ -763,3 +763,21 @@ async def test_1단계가_끝나면_리뷰_없이_바로_2단계로_간다():
         await orch._finish_stage("o/r", 1)
     assert start.await_args.args[2] == 2
     gh.create_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준을_쓰는_동안은_현황에_디자이너의_일로_알린다():
+    # 새 프로젝트의 디자인 기준은 디자이너의 일이다 (2026-12-22 대표 요청: 화면이 기획자의 준비로 보였다)
+    orch = Orchestrator()
+    gh = _github([h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.BASE_DOCS_DONE)])
+    seen = {}
+
+    async def design(repo, form):
+        seen["during"] = orch.status()["designing"]
+        return "x"
+
+    with patch.object(orch, "github", gh), patch.object(orch, "_commit_design_doc", new=design), \
+         patch.object(orch, "create_onboarding_issue", new=AsyncMock(return_value={"number": 7})):
+        await orch._project_steps("o/r", 5)
+    assert seen["during"] == [orch.issue_key("o/r", 5)]
+    assert orch.status()["designing"] == []

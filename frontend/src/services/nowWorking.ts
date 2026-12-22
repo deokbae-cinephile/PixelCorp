@@ -35,7 +35,12 @@ export function describeWork(status: ServerStatus): WorkLine {
   if (fixing) return line('개발자', fixing, '작업');
   const verifying = (status.verifying ?? []).map(parseKey).find(Boolean);
   if (verifying) return { text: `지금은 ${issueRef(verifying.repo, verifying.id)}의 병합 결과를 확인하는 중입니다.`, target: verifying };
-  // 새 프로젝트 준비(디자인 기준·ROADMAP 작성 등)는 기획자 모델이 하는 일이라 PR 대기와 구분해 말한다
+  // 새 프로젝트의 디자인 기준(DESIGN.md)은 디자이너가 쓴다 (2026-12-22 대표 요청)
+  const designing = (status.designing ?? []).map(parseKey).find(Boolean);
+  if (designing) {
+    return { text: `지금은 디자이너가 ${displayRepo(designing.repo)}의 디자인 기준을 정하는 중입니다.`, target: designing };
+  }
+  // 그 밖의 새 프로젝트 준비(ROADMAP 작성 등)는 기획자의 일이라 PR 대기와 구분해 말한다
   const preparing = (status.preparing ?? []).map(parseKey).find(Boolean);
   if (preparing) {
     return { text: `지금은 기획자가 새 프로젝트 ${displayRepo(preparing.repo)}를 준비하는 중입니다.`, target: preparing };

@@ -47,8 +47,8 @@ def test_fake_tool_call_text_is_not_a_design_doc():
         assert designer.write_design_doc("o/r", []) is None
 
 
-def test_design_doc_uses_the_planner_model(monkeypatch):
-    """디자인 기준은 기획자의 일: 기획자 모델을 따로 정했으면 그 모델로, 아니면 개발자와 같은 모델로 쓴다"""
+def test_design_doc_uses_the_designer_model(monkeypatch):
+    """디자인 기준은 디자이너의 일: 디자이너 모델을 따로 정했으면 그 모델로, 아니면 개발자와 같은 모델로 쓴다"""
     monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-test")
     monkeypatch.delenv("DESIGNER_MODEL", raising=False)
     monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")

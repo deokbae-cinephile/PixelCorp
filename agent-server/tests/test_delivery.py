@@ -212,7 +212,9 @@ async def test_failed_delivery_comments_and_keeps_stage():
 
     replace.assert_not_called()
     process.assert_not_awaited()
-    assert "QA를 멈췄어요" in comment.call_args_list[-1].args[2]
+    # v4.0.0부터 QA는 개발 안의 PR 감시이고 착수 칸은 기획이다
+    body = comment.call_args_list[-1].args[2]
+    assert "PR 감시를 멈췄어요" in body and "기획으로" in body and "QA" not in body and "착수" not in body
     # 카드에 "멈춤"으로 보이고 복구 순찰이 다시 시작하지 않게 라벨을 붙인다
     label.assert_called_once_with("o/r", 3, "status/stopped")
 

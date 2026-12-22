@@ -818,7 +818,7 @@ class DevelopmentAgent(BaseAgent):
 {files_list}
 
 관련 이슈: #{issue_number}
-(이슈는 병합 뒤 QA에서 대표가 종료하면 닫힙니다. closes 키워드를 쓰면 병합 순간 닫혀 QA를 건너뛴다)
+(이슈는 병합 뒤 자동 QA(기본 브랜치 CI 확인)가 통과하면 서버가 닫아요. closes 키워드를 쓰면 병합 순간 닫혀 병합 뒤 처리를 건너뛰어서 쓰지 않아요)
 """
 
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:

@@ -74,6 +74,8 @@ const serverStatusSchema = z.object({
   verifying: z.array(z.string()).optional(),
   // 새 프로젝트를 준비 중인 계획 이슈 (v3.2.0)
   preparing: z.array(z.string()).optional(),
+  // 그중 디자이너가 디자인 기준(DESIGN.md)을 쓰는 중인 계획 이슈 (예전 서버 응답에는 없을 수 있다)
+  designing: z.array(z.string()).optional(),
   // PR 감시 시작 시각(유닉스 초)과 남은 GitHub 요청 수 (예전 서버 응답에는 없을 수 있다)
   delivery_since: z.record(z.string(), z.number()).optional(),
   github_remaining: z.number().nullable().optional()
