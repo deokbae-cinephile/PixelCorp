@@ -3,6 +3,14 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.1.2 - 2026-12-22
+
+### 수정
+- 보호 파일(`docs/DESIGN.md`·`docs/design/`)과 서식 검사가 서로 막혀 PR 감시가 멈추던 것(wavve-copy-4 #9). 개발자가 `prettier --check`를 넣으면 서버가 만든 두 파일에서 CI가 실패하는데, 두 파일은 고칠 수 없어 수정 2번 뒤 멈췄다. 저장소가 Prettier를 쓰면 서버가 두 파일을 `.prettierignore`에 넣는다
+- 푸시 전 검사가 보호 파일을 되돌리기 전에 돌아 실제로 푸시할 코드를 보지 않던 것. 범위 밖 변경을 검사 전과 커밋 직전에 되돌린다
+- 되돌리고 나서 바뀐 것이 없으면 `nothing to commit` git 오류로 멈추던 것. 이유가 분명한 실패로 돌려주고, PR 수정이 실패하면 이유를 이슈 코멘트로 남긴다
+- 1단계 작업이 12개를 넘게 만들어지던 것(wavve-copy-4: 14개). 2단계부터와 같이 12개까지만 만든다
+
 ## 1.1.1 - 2026-12-22
 
 ### 변경
