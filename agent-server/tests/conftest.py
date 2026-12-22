@@ -9,6 +9,8 @@ import tempfile
 os.environ["GITHUB_TOKEN"] = ""
 # 앱 이름은 폴더 이름을 따르므로(작업용 worktree는 폴더 이름이 다르다) 테스트에서는 고정한다 (폴더 이름 동작은 test_app_name에서 따로 본다)
 os.environ["APP_NAME"] = "PixelCorp"
+# 이 맥의 LM Studio preset에 기대지 않게 빈 폴더로 고정한다 (CI에는 preset이 없다. 필요한 테스트는 직접 만든다)
+os.environ["LMSTUDIO_PRESETS_DIR"] = tempfile.mkdtemp(prefix="presets-")
 # 기존 테스트가 새 저장소 온보딩 이슈에 영향받지 않도록 자동 온보딩은 끄고, 해당 테스트만 켠다
 os.environ["ONBOARDING_AUTO"] = "0"
 # 테스트 중에는 Docker로 푸시 전 검사를 돌리지 않는다 (검사 자체는 local_check 테스트에서 따로 본다)

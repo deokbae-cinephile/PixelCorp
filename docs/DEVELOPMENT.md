@@ -55,6 +55,8 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 | E2E | `npm run test:e2e`(Playwright, API는 테스트 안에서 가짜 응답. 처음 한 번 `npx playwright install chromium`) |
 | 서버 | `cd agent-server && venv/bin/python -m pytest tests/`(GitHub·LLM은 모킹) |
 
+테스트는 이 맥의 LM Studio·preset·`.env`·폴더 이름에 기대지 않는다(`tests/conftest.py`가 `APP_NAME`과 빈 preset 폴더로 고정한다). 이 맥에서만 통과하고 CI에서 실패하는 테스트를 만들지 않는다.
+
 CI(`.github/workflows/ci.yml`)는 PR마다 frontend·backend 잡을 돌리고, 문서만 바뀐 PR은 `docs-only` 잡이 대신 통과한다.
 
 **PR 체크리스트**: 위 검사 통과, `CHANGELOG.md`·버전·관련 문서 갱신, 새 환경변수는 `.env.example`과 SETUP 설정 값 모음에 추가, 흐름을 바꿨으면 리허설.
