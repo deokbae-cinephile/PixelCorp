@@ -22,7 +22,7 @@ uvicorn main:app --reload   # API 문서: http://localhost:8000/docs
 개발자는 OpenCode를 Docker 안에서 돌린다. 화면 작업과 디자인 기준 작성은 브라우저 이미지, 나머지는 개발 이미지에서 돈다. `setup.sh`가 만들어 주며, 직접 만들려면:
 ```bash
 cd agent-server/agent_runner
-docker build -t pixelcorp-agent:2.5.1-jdk21 .              # node 22 + JDK 21 + OpenCode 2.5.1
+docker build -t pixelcorp-agent:2.5.1-jdk21 .              # node 22 + JDK 21 + OpenCode 2.5.1 + Playwright Chromium
 docker build -t pixelcorp-designer:2.5.1-jdk21 designer/   # Playwright + JDK 21 + OpenCode + playwright-mcp
 ```
 

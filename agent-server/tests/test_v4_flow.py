@@ -130,9 +130,21 @@ def test_유형에_맞지_않는_값은_버리고_호환_도구를_더한다():
                               "baas": "목 데이터(MSW)", "backend_framework": "NestJS", "db": "MySQL", "package_manager": "bun"})
     assert form.project_type == "frontend" and form.target == "pc" and form.package_manager == "bun"
     assert "NestJS" not in form.stack and "MySQL" not in form.stack
-    for tool in ("Next.js", "TypeScript", "Vitest", "Playwright", "Storybook", "MSW"):
+    for tool in ("Next.js", "TypeScript", "Vitest", "Playwright", "MSW"):
         assert tool in form.stack
     assert "Auth.js" not in form.stack
+    # Storybook은 고를 때만 넣는다 (2026-12-22 대표 결정)
+    assert "Storybook" not in form.stack
+
+
+def test_Storybook은_컴포넌트_문서_칸에서_고를_때만_넣는다():
+    picked = ProjectForm.parse({"project_type": "frontend", "frontend": "React", "component_docs": "Storybook"})
+    assert "Storybook" in picked.stack
+    none = ProjectForm.parse({"project_type": "frontend", "frontend": "React", "component_docs": "넣지 않음"})
+    assert "Storybook" not in none.stack and "넣지 않음" not in none.stack
+    # 화면이 없는 백엔드는 이 칸을 버린다
+    back = ProjectForm.parse({"project_type": "backend", "backend_framework": "NestJS", "component_docs": "Storybook"})
+    assert "Storybook" not in back.stack and "component_docs" not in back.choices
 
 
 def test_JS_풀스택은_Auth_js_Spring_Boot는_Spring_Security():

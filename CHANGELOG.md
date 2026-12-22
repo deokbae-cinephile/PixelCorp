@@ -3,6 +3,19 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.3.0 - 2026-12-22
+
+### 추가
+- 레파지토리 양식에 **컴포넌트 문서** 칸(넣지 않음 · Storybook)을 더했다. Storybook은 이 칸에서 고를 때만 넣는다(기본은 넣지 않음)
+
+### 변경
+- 새 프로젝트 ROADMAP의 기반 설정을 두 작업(린트·포맷·단위 테스트·CI·환경변수 / 화면 테스트·목 데이터)으로 나눠 작업마다 20~30분에 끝나게 했다
+- 개발자는 Playwright E2E를 직접 실행하지 않고 테스트 파일만 쓴다. 실행은 CI가 한다
+- 개발 이미지(`pixelcorp-agent`)에 Playwright Chromium과 시스템 라이브러리를 미리 넣었다. 이미 이미지가 있으면 `setup.sh`가 건너뛰므로 `docs/DEVELOPMENT.md` 실행 이미지 명령으로 다시 만든다
+
+### 수정
+- 자동 QA가 기본 브랜치의 Dependabot 업데이트 작업 실패를 CI 실패로 보고 끝난 이슈를 대기로 돌려보내던 것
+
 ## 1.2.2 - 2026-12-22
 
 ### 변경

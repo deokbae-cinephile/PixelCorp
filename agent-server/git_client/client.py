@@ -563,6 +563,9 @@ class GitHubClient:
 
             for run in commit.get_check_runs():
                 name = run.name or ""
+                # Dependabot 업데이트 작업은 같은 커밋에 붙지만 프로젝트 CI가 아니다 (자동 QA가 이 실패로 이슈를 되돌렸다)
+                if name.lower() == "dependabot":
+                    continue
                 is_review = "coderabbit" in name.lower()
                 if run.status != "completed":
                     state = "pending"

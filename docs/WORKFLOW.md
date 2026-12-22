@@ -103,7 +103,7 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 - **리뷰 없이 CI만 보는 PR**: 새 프로젝트 1단계 작업 PR, 서버가 만드는 초기 세팅 PR(개발 뼈대·프로젝트 문서), 봇 PR. 2·3단계 작업은 PR마다 리뷰를 받는다.
 - **CI 판단**: CodeRabbit이 아닌 check run·status를 CI로 본다. PR 직후 최소 90초는 검사가 나타나길 기다린다. 검사가 하나도 없으면 병합하지 않고 개발자에게 CI 워크플로 추가를 요청한다(워크플로가 이미 있는데 검사가 없으면 멈춘다).
 - **충돌**: GitHub의 Update branch로 기본 브랜치를 합쳐 넣고(2번까지), 안 되면 개발자가 한 번 해결한다.
-- **병합 뒤**: 대상 저장소 CHANGELOG 맨 위 버전으로 릴리스를 만들고 "✅ 배포를 마쳤어요"를 남긴다. 자동 QA가 기본 브랜치 CI를 확인해 통과하면 종료, 실패하면 사유를 남겨 대기로 돌려 재작업(2번까지)한다. 병합이 곧 배포다(저장소별 배포 명령은 실행하지 않는다).
+- **병합 뒤**: 대상 저장소 CHANGELOG 맨 위 버전으로 릴리스를 만들고 "✅ 배포를 마쳤어요"를 남긴다. 자동 QA가 기본 브랜치 CI를 확인해(Dependabot 업데이트 작업은 CI로 보지 않는다) 통과하면 종료, 실패하면 사유를 남겨 대기로 돌려 재작업(2번까지)한다. 병합이 곧 배포다(저장소별 배포 명령은 실행하지 않는다).
 - **중단**: CI 대기 20분 초과, 리뷰 시간 초과, 3번 고친 뒤에도 CI 실패(CI는 통과하고 지적만 남으면 병합한다), 병합 불가, PR이 병합 없이 닫힘, 수정본을 푸시하지 못함. 대표가 카드를 다른 단계로 옮기면 감시는 조용히 멈춘다.
 - PR 본문은 `관련 이슈: #N`으로 참조만 한다(`closes`를 쓰면 병합 순간 닫혀 병합 뒤 처리를 건너뛴다).
 - 시간·횟수 설정은 [SETUP.md](SETUP.md#9-설정-값-모음)의 `DELIVERY_*`.
@@ -180,6 +180,7 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 | 스타일 | Tailwind CSS · vanilla-extract · Sass | 프론트엔드 프레임워크를 고른 뒤 |
 | 상태 관리 | React·Next.js: TanStack Query · Zustand · Jotai / Vue: TanStack Query · Pinia | 프론트엔드 프레임워크를 고른 뒤 |
 | BaaS / 간이 서버 | Supabase · 목 데이터(MSW) | 프론트엔드 프레임워크를 고른 뒤 |
+| 컴포넌트 문서 | 넣지 않음(기본) · Storybook | 프론트엔드 프레임워크를 고른 뒤 |
 | 백엔드 프레임워크 | Spring Boot(기본) · NestJS | 백엔드는 바로, 풀스택·모노레포는 프론트엔드를 고른 뒤 |
 | DB | PostgreSQL · MySQL · MongoDB | 백엔드 프레임워크를 고른 뒤 |
 | ORM | NestJS: Prisma · Drizzle ORM(MongoDB면 Prisma만) / Spring Boot: Spring Data JPA · MyBatis(MongoDB면 묻지 않음) | DB를 고른 뒤 |
@@ -189,7 +190,7 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 
 그 밖에 저장소 이름, 공개 여부(기본 공개), 서비스 개요, 기타 스택, 주요 기능, 외부 API(이름·문서 주소만. 키처럼 보이는 값은 서버가 `[키 삭제됨]`으로 바꾼다)를 받는다.
 
-**호환 도구 자동 추가**(`project_setup.auto_tools`): 프론트엔드 프레임워크가 있으면 Vitest·Playwright·Storybook, 목 데이터면 MSW. Spring Boot면 Spring Security·JUnit 5·Spring Web, JS/TS 풀스택(Next.js나 NestJS가 있는 풀스택·모노레포)이면 Auth.js.
+**호환 도구 자동 추가**(`project_setup.auto_tools`): 프론트엔드 프레임워크가 있으면 Vitest·Playwright, 컴포넌트 문서에서 고르면 Storybook, 목 데이터면 MSW. Spring Boot면 Spring Security·JUnit 5·Spring Web, JS/TS 풀스택(Next.js나 NestJS가 있는 풀스택·모노레포)이면 Auth.js.
 
 **개발 뼈대**(`scaffold.py`, 공식 생성 도구를 서버가 직접 실행):
 - 프론트엔드: create-vite(React·Vue)·create-next-app. NestJS 백엔드: Nest CLI. 모노레포: create-turbo·create-nx-workspace.

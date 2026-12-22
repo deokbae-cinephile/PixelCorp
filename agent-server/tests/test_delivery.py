@@ -253,6 +253,14 @@ def test_ci_status_success_failure_pending_and_none():
     assert "build" in failed["failures"][0] and "오류 3개" in failed["failures"][0]
 
 
+def test_dependabot_update_job_is_not_counted_as_ci():
+    """기본 브랜치의 Dependabot 업데이트 작업(검사 이름 Dependabot) 실패는 프로젝트 CI 실패가 아니다"""
+    st = _client_with(runs=[_run("test"), _run("Dependabot", conclusion="failure")]).get_ci_status("o/r", "s")
+    assert st["ci"] == "success" and st["failures"] == []
+    # Dependabot 작업만 있으면 CI가 없는 것과 같다
+    assert _client_with(runs=[_run("Dependabot", conclusion="failure")]).get_ci_status("o/r", "s")["ci"] == "none"
+
+
 def test_coderabbit_check_is_tracked_separately_from_ci():
     """CodeRabbit 검사는 CI 성공 여부에 섞이지 않고 리뷰 진행 상태로만 본다"""
     st = _client_with(runs=[_run("test"), _run("CodeRabbit", status="in_progress", conclusion=None)]).get_ci_status("o/r", "s")

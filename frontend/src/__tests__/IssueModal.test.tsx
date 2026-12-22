@@ -127,7 +127,9 @@ describe('IssueModal', () => {
       apis: '',
       project_type: 'frontend',
       target: 'responsive',
-      frontend: 'React'
+      frontend: 'React',
+      // Storybook은 고르지 않으면 넣지 않는다
+      component_docs: '넣지 않음'
     });
   });
 
@@ -293,6 +295,10 @@ describe('IssueModal', () => {
     expect(screen.queryByRole('group', { name: 'ORM / 데이터 접근' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'PostgreSQL' }));
     await user.click(screen.getByRole('radio', { name: 'Prisma' }));
+    // Storybook은 컴포넌트 문서 칸에서 고를 때만 넣는다 (기본은 넣지 않음)
+    expect(screen.getByRole('radio', { name: '넣지 않음' })).toBeChecked();
+    expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Auth\.js/)).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Storybook' }));
     expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Storybook · Auth\.js/)).toBeInTheDocument();
     const apis = screen.getByRole('textbox', { name: /외부 API/ });
     // 키를 적지 말라는 안내가 입력칸 설명으로 연결된다
@@ -301,7 +307,7 @@ describe('IssueModal', () => {
     await user.click(screen.getByRole('button', { name: '레파지토리 만들기' }));
 
     const project = mockCreateProject.mock.calls[0][2];
-    expect(project).toMatchObject({ project_type: 'fullstack', frontend: 'Next.js', backend_framework: 'NestJS', db: 'PostgreSQL', orm: 'Prisma' });
+    expect(project).toMatchObject({ project_type: 'fullstack', frontend: 'Next.js', backend_framework: 'NestJS', db: 'PostgreSQL', orm: 'Prisma', component_docs: 'Storybook' });
     expect(project.apis).toBe('TMDB https://developer.themoviedb.org');
   });
 
