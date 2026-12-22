@@ -41,7 +41,8 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 - `main`에 직접 커밋하지 않는다. `feat/`·`fix/`·`docs/`·`chore/` 브랜치에서 PR을 올린다.
 - 커밋은 Conventional Commits(`feat:`·`fix:`·`refactor:`·`test:`·`docs:`·`chore:`)로 쓴다.
 - 버전은 `frontend/package.json`(`npm version X --no-git-tag-version`)과 `CHANGELOG.md`에 함께 올린다. 기능은 부 버전, 버그 수정·문서는 수 버전.
-- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
+- PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시한다.
+- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
 
 ## 3. 테스트
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # PR 병합과 릴리스를 한 번에 한다 (AGENTS.md 릴리스 규칙)
 # 사용법: ./scripts/ship.sh <브랜치> <버전>   예: ./scripts/ship.sh fix/foo 0.38.0
-# 순서: CI 통과 확인 → squash 병합(브랜치 삭제) → main 최신화 → CHANGELOG의 그 버전 절로 v<버전> 릴리스
+# 순서: CI 통과 확인 → CodeRabbit 리뷰 확인 → squash 병합(브랜치 삭제) → main 최신화 → CHANGELOG의 그 버전 절로 v<버전> 릴리스
 
 set -e
 
@@ -28,6 +28,13 @@ fi
 # 필수 검사가 하나라도 실패했으면 병합하지 않는다 (CodeRabbit은 리뷰 도구라 제외)
 if gh pr checks "$BRANCH" --repo "$REPO" 2>/dev/null | grep -v -i coderabbit | grep -q -E $'\t(fail|pending)\t'; then
   echo "CI가 통과하지 않았거나 진행 중입니다. 병합하지 않았습니다." >&2
+  exit 1
+fi
+
+# CodeRabbit 리뷰를 받지 않은 PR은 병합하지 않는다 (별 10개 미만 공개 저장소는 자동 리뷰가 없어 `@coderabbitai review` 코멘트로 직접 요청한다)
+REVIEWS=$(gh pr view "$BRANCH" --repo "$REPO" --json reviews -q '[.reviews[] | select(.author.login | test("coderabbit"))] | length')
+if [ "${REVIEWS:-0}" -eq 0 ]; then
+  echo "CodeRabbit 리뷰가 없습니다. PR에 '@coderabbitai review' 코멘트로 요청하고, 리뷰를 반영한 뒤 다시 실행하세요. 병합하지 않았습니다." >&2
   exit 1
 fi
 
