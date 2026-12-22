@@ -34,8 +34,11 @@ fi
 # CodeRabbit 리뷰를 받지 않은 PR은 병합하지 않는다 (별 10개 미만 공개 저장소는 자동 리뷰가 없어 `@coderabbitai review` 코멘트로 직접 요청한다)
 # 작성자는 CodeRabbit 봇 계정과 정확히 같아야 한다 (이름에 coderabbit이 든 다른 계정의 리뷰는 인정하지 않는다)
 REVIEWS=$(gh pr view "$BRANCH" --repo "$REPO" --json reviews -q '[.reviews[] | select(.author.login == "coderabbitai" or .author.login == "coderabbitai[bot]")] | length') || REVIEWS=""
+# 지적이 없으면 CodeRabbit은 정식 리뷰 없이 코멘트와 검사 통과(pass)만 남긴다: 이 검사 통과도 리뷰를 받은 것으로 본다
+# (건너뜀 skipping은 리뷰를 요청하지 않은 것이라 치지 않는다)
+REVIEW_CHECK=$(gh pr checks "$BRANCH" --repo "$REPO" 2>/dev/null | awk -F'\t' 'tolower($1) ~ /^coderabbit/ {print $2}' | head -1)
 # 조회에 실패해 개수를 모르면 리뷰가 없는 것으로 보고 병합하지 않는다
-if ! [[ "$REVIEWS" =~ ^[0-9]+$ ]] || [ "$REVIEWS" -eq 0 ]; then
+if [ "$REVIEW_CHECK" != "pass" ] && { ! [[ "$REVIEWS" =~ ^[0-9]+$ ]] || [ "$REVIEWS" -eq 0 ]; }; then
   echo "CodeRabbit 리뷰가 없습니다. PR에 '@coderabbitai review' 코멘트로 요청하고, 리뷰를 반영한 뒤 다시 실행하세요. 병합하지 않았습니다." >&2
   exit 1
 fi

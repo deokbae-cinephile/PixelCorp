@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, type ApiIssue, type RepoHealth, type ServerStatus } from '../services/api';
-import { secretaryAlerts, type AlertFinding, type AlertKind, type AlertTarget } from '../services/secretary';
+import { secretaryAlerts, type AlertFinding, type AlertTarget } from '../services/secretary';
 import { findingIssueDraft, findingKey, LEVEL_PRIORITY } from '../services/inspection';
 import { issueRef } from '../services/format';
 import secretaryImage from '../assets/secretary.png';
@@ -8,13 +8,6 @@ import { useBackToClose } from '../hooks/useBackToClose';
 
 // 서버 현황을 다시 읽는 주기 (실시간 알림이 오면 그때도 바로 읽는다)
 const STATUS_POLL_MS = 30_000;
-
-const KIND_CLASS: Record<AlertKind, string> = {
-  이상: 'text-red-400',
-  긴급: 'text-yellow-400',
-  병목: 'text-blue-400',
-  점검: 'text-orange-400'
-};
 
 interface SecretaryProps {
   issues: ApiIssue[];
@@ -159,13 +152,13 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
                         onClick={() => alert.target && go(alert.target)}
                         className="w-full text-left px-1 py-1 -mx-1 hover:bg-crt-line/20"
                       >
-                        <span className={`font-semibold mr-1 ${KIND_CLASS[alert.kind]}`}>[{alert.kind}]</span>
+                        <span className="font-semibold mr-1 text-crt-fg">[{alert.kind}]</span>
                         {alert.text}
                         <span aria-hidden="true" className="text-crt-dim"> →</span>
                       </button>
                     ) : (
                       <p>
-                        <span className={`font-semibold mr-1 ${KIND_CLASS[alert.kind]}`}>[{alert.kind}]</span>
+                        <span className="font-semibold mr-1 text-crt-fg">[{alert.kind}]</span>
                         {alert.text}
                       </p>
                     )}
@@ -217,13 +210,11 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
           className="w-14 h-14"
           style={{ filter: 'drop-shadow(0 0 4px rgb(var(--glow-rgb) / 0.6))' }}
         />
-        {/* 알림 개수 배지: 이상이 하나라도 있으면 빨강, 아니면 노랑 */}
+        {/* 알림 개수 배지: 종류와 관계없이 프라이머리 색 하나로 (종류는 알림 앞의 [이상]·[긴급] 글자로 구분) */}
         {alerts.length > 0 && (
           <span
             aria-hidden="true"
-            className={`absolute -top-2 -right-2 min-w-[1.5rem] h-6 px-1 flex items-center justify-center text-xs font-bold text-black ${
-              alerts.some(a => a.kind === '이상') ? 'bg-red-400' : 'bg-yellow-400'
-            }`}
+            className="absolute -top-2 -right-2 min-w-[1.5rem] h-6 px-1 flex items-center justify-center text-xs font-bold bg-crt-fg text-crt-bg"
           >
             {alerts.length}
           </span>
