@@ -117,6 +117,11 @@ class RecoveryMixin:
                 if self._take_attempt(repo, number, now):
                     await self.process_stage(stage, number, repo)
                     restarted.append(f"{repo}#{number}:{now}")
+            # 계획 이슈는 작업을 등록하면 닫히므로 위 열린 이슈 순찰에 없다: 끊긴 단계 전환은 따로 본다
+            try:
+                restarted += await self.recover_stages(repo)
+            except Exception as e:
+                logger.warning(f"복구 순찰: 다음 단계 확인 실패 ({repo}): {e}")
         if restarted:
             logger.info(f"복구 순찰: {len(restarted)}건 다시 시작 {restarted}")
         return restarted

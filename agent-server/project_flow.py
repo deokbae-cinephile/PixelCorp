@@ -63,6 +63,8 @@ _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*sy
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등): 브라우저 없는 이미지에서 레퍼런스 분석 없이 개발한다
 _DEV_TASK = re.compile(
     r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*(?:모델|계층)|상태\s*관리|타입|성능|관측|모니터링|로깅|"
+    # 데이터 접근 한 곳(목 데이터)·라우트도 화면이 없다: 화면 작업으로 분류돼 사전 비교·디자인 QA에서 44점으로 막혔다 (2026-12-22)
+    r"데이터\s*접근|목\s*데이터|라우트|라우팅|"
     r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|인증|인가|세션|권한|스키마|마이그레이션|서버|"
     # 외부 서비스 연동·데이터 수집도 화면이 없다 (CineHouse #12 "외부 연동: TMDB…"가 화면 작업으로 분류됨)
     r"연동|통합|파이프라인|수집|캐싱|동기화|"
@@ -120,9 +122,10 @@ def item_of(body: Optional[str]) -> Optional[Tuple[int, int]]:
 
 def is_screen_task(title: str) -> bool:
     """화면 작업인지 (디자인 기준·화면 작업이면 True: 브라우저 이미지에서 레퍼런스를 캡처·분석하며 개발한다).
-    분류(대분류: 작업) 앞부분으로 판단하고, 분류가 없으면 제목 전체로 본다"""
-    if _DESIGN_TASK.search(title):
-        return True
+    분류(대분류: 작업) 앞부분으로 판단하고, 분류가 없으면 제목 전체로 본다.
+    디자인 토큰·시스템 작업은 DESIGN.md 값을 코드로 옮기는 일이라 화면 작업이 아니다 (레퍼런스와 비교할 화면이 없어 44점으로 막혔다)"""
+    if is_design_task(title):
+        return False
     category = title.split(":", 1)[0] if ":" in title else title
     return not _DEV_TASK.search(category)
 
@@ -247,21 +250,52 @@ def _clean_text(text: str) -> str:
     return re.sub(r"\s{2,}", " ", _FOREIGN.sub("", text)).strip()
 
 
-def plan_items(md: str) -> List[Tuple[str, str]]:
-    """만들 작업 이슈 (제목, 설명): 다른 나라 글자는 지우고 배포 작업은 빼며, 디자인 기준 작업이 없으면 맨 앞에 넣는다"""
+def plan_items(md: str, backend: bool = False) -> List[Tuple[str, str]]:
+    """만들 1단계 작업 (제목, 설명) 전부: 다른 나라 글자는 지우고 배포 작업은 빼며, 디자인 기준 작업이 없으면 맨 앞에 넣는다.
+    MAX_STAGE_ITEMS개를 넘는 뒤쪽은 만드는 쪽이 미뤄 둔다. 화면이 없는 백엔드 유형에는 디자인 기준 작업을 넣지 않는다"""
     tasks = [(_clean_text(s), _clean_text(t)) for s, t in parse_roadmap(md)]
     tasks = [(s, t) for s, t in tasks if t and not _DEPLOY_TASK.search(t) and not _ADVANCED_SECTION.search(s)]
     # 제목에는 접두사 없이 작업 내용만 쓴다 (어느 절의 작업인지는 본문에 남긴다)
     # 화면에는 작업 내용만 보이고, 어느 절의 작업인지는 숨은 표식으로 남긴다 (모델은 읽는다)
     items = [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
-    if not any(_DESIGN_TASK.search(t) for _, t in tasks):
+    if not backend and not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
-    # 1단계도 2단계부터와 같이 12개까지만 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다).
-    # 자를 자리 뒤에 디자인 작업이 있으면 맨 앞으로 옮긴다 (잘리면 디자인 토큰 없이 화면을 만들게 된다)
+    # 1단계도 12개씩 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다).
+    # 미룰 자리 뒤에 디자인 작업이 있으면 맨 앞으로 옮긴다 (밀리면 디자인 토큰 없이 화면을 만들게 된다)
     design = next((i for i, (t, _) in enumerate(items) if _DESIGN_TASK.search(t)), None)
     if design is not None and design >= MAX_STAGE_ITEMS:
         items.insert(0, items.pop(design))
-    return items[:MAX_STAGE_ITEMS]
+    return items
+
+
+# 12개를 넘친 1단계 작업: 계획 이슈 코멘트에 목록과 숨은 표식으로 남겼다가 만든 작업이 끝나면 2단계보다 먼저 만든다 (2026-12-22 대표 결정)
+DEFERRED_HEADER = "## ⏳ 1단계 작업이 많아 일부를 나중 차례로 미뤘어요"
+DEFERRED_STARTED = "## 🚀 1단계 남은 작업을 등록했어요"
+_DEFERRED_RE = re.compile(r"<!--\s*deferred-items:\s*(\[.*?\])\s*-->", re.S)
+
+
+def deferred_comment(items: List[Tuple[str, str]]) -> str:
+    """미룬 작업 알림 코멘트 (설명 속 `-->`가 표식을 끊지 않게 `>`를 JSON 이스케이프로 적는다)"""
+    listing = "\n".join(f"- {t}" for t, _ in items)
+    data = json.dumps([list(i) for i in items], ensure_ascii=False).replace(">", "\\u003e")
+    return (
+        f"{DEFERRED_HEADER}\n\n한 번에 {MAX_STAGE_ITEMS}개까지만 만들어, 아래 {len(items)}개는 지금 만든 작업이 모두 끝나면 "
+        f"2단계보다 먼저 만들어요.\n\n{listing}\n<!-- deferred-items: {data} -->"
+    )
+
+
+def deferred_items(comment_heads: List[str]) -> List[Tuple[str, str]]:
+    """아직 만들지 않은 미룬 1단계 작업 (이미 만들었거나 없으면 빈 목록)"""
+    if any(h.startswith(DEFERRED_STARTED) for h in comment_heads):
+        return []
+    for h in comment_heads:
+        m = _DEFERRED_RE.search(h) if h.startswith(DEFERRED_HEADER) else None
+        if m:
+            try:
+                return [(str(t), str(d)) for t, d in json.loads(m.group(1))]
+            except ValueError:
+                return []
+    return []
 
 
 def item_stage(body: Optional[str]) -> Optional[int]:
@@ -547,7 +581,13 @@ class ProjectMixin:
     async def _create_plan_items(self, repo: str, issue_number: int):
         """ROADMAP을 작업 이슈로 쪼개고 첫 작업을 시작한 뒤, 계획 이슈를 닫는다"""
         roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
-        items = plan_items(roadmap)
+        plan = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+        form = form_of(plan.get("body"))
+        everything = plan_items(roadmap, backend=bool(form and form.project_type == "backend"))
+        # 12개만 먼저 만들고 넘친 작업은 목록을 알려 둔 뒤 나중 차례로 미룬다 (서버가 넣은 디자인 토큰 작업 때문에 넘쳐도 같다)
+        items, rest = everything[:MAX_STAGE_ITEMS], everything[MAX_STAGE_ITEMS:]
+        if rest:
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, deferred_comment(rest))
         created = []
         for order, (title, desc) in enumerate(items, 1):
             # 보이는 내용은 작업과 순서 한 줄만. 개발 에이전트에게 주는 지시는 숨은 표식에 둔다 (모델은 본문 전체를 읽는다)
@@ -559,9 +599,10 @@ class ProjectMixin:
             issue = await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"])
             created.append(issue["number"])
         listing = "\n".join(f"{n}. #{num}" for n, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했어요)"
+        later = f"넘친 1단계 작업 {len(rest)}개는 이 작업들이 끝나면 2단계보다 먼저 만들어요.\n\n" if rest else ""
         await self._close_without_qa(
             repo, issue_number, PLAN_DONE,
-            f"`docs/ROADMAP.md`에서 프로토타입 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}\n\n"
+            f"`docs/ROADMAP.md`에서 프로토타입 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}\n\n{later}"
             "1단계가 끝나면 2단계 MVP(백엔드), 그다음 3단계 고도화 작업을 자동으로 이어서 만들어요.",
         )
         if created:
@@ -590,8 +631,9 @@ class ProjectMixin:
             await self._broadcast_stage(nxt["number"], repo, "kickoff")
             await self.process_stage("kickoff", nxt["number"], repo)
 
-    async def start_next_plan_item(self, repo: str, closed_body: Optional[str]):
-        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (이미 단계가 옮겨져 있으면 그 단계부터 이어 간다)"""
+    async def start_next_plan_item(self, repo: str, closed_body: Optional[str], merged: bool = True):
+        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (이미 단계가 옮겨져 있으면 그 단계부터 이어 간다).
+        merged=False(대표가 손으로 종료)면 그 단계가 모두 끝나도 다음 단계는 만들지 않는다 (2026-12-22 대표 결정)"""
         item = item_of(closed_body)
         if not item:
             return
@@ -608,25 +650,17 @@ class ProjectMixin:
         # 같은 계획의 열린 작업이 더 없으면 MVP가 끝난 것이다: 조용히 멈추지 않고 대표에게 알린다
         remaining = [i for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] != item[1]]
         if not remaining:
-            await self._finish_stage(repo, item[0])
+            await self._finish_stage(repo, item[0], merged=merged)
 
-    async def _finish_stage(self, repo: str, plan_number: int):
-        """한 단계의 작업이 모두 끝났다: ROADMAP에 다음 단계가 있으면 바로 시작하고, 없으면 완성을 알린다 (대표 확인 없이, 2026-12-19 대표 결정)"""
+    async def _finish_stage(self, repo: str, plan_number: int, merged: bool = True) -> bool:
+        """한 단계의 작업이 모두 끝났다: 미룬 1단계 작업이 있으면 먼저 만들고, 마지막 작업이 병합으로 끝났으면 다음 단계를 시작하거나
+        완성을 알린다 (대표 확인 없이, 2026-12-19 대표 결정). 같은 계획에서 이미 도는 중이면 하지 않는다 (순찰과 겹쳐 두 번 만들지 않게)"""
+        key = self.issue_key(repo, plan_number)
+        if key in self._finishing_stages:
+            return False
+        self._finishing_stages.add(key)
         try:
-            comments = await asyncio.to_thread(self.github.get_comments, repo, plan_number)
-            heads = [c.get("body") or "" for c in comments]
-            if any(h.startswith(ALL_DONE) for h in heads):
-                return
-            roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
-            n = next_stage(heads, 0, roadmap)
-            if n:
-                await self.start_stage(repo, plan_number, n, roadmap)
-                return
-            await asyncio.to_thread(
-                self.github.add_comment, repo, plan_number,
-                f"{ALL_DONE}\n\n`docs/ROADMAP.md`의 모든 단계 작업이 끝났어요. 더 할 일은 이슈로 등록해 주세요.",
-            )
-            mac_notify.notify(f"완성: {repo.split('/')[-1]}", "고도화까지 모든 단계가 끝났어요.", key=f"done:{repo}")
+            return await self._advance_stage(repo, plan_number, merged)
         except Exception as e:
             logger.warning(f"다음 단계 시작 실패 ({repo}#{plan_number}): {e}")
             await asyncio.to_thread(
@@ -634,6 +668,95 @@ class ProjectMixin:
                 f"## ⚠️ 다음 단계를 시작하지 못했어요\n\n{e}\n\n원인을 해결한 뒤 다음 단계 작업을 이슈로 등록해 주세요.",
             )
             mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]} 다음 단계", str(e), key=f"stage:{repo}")
+            return False
+        finally:
+            self._finishing_stages.discard(key)
+
+    async def _advance_stage(self, repo: str, plan_number: int, merged: bool = True) -> bool:
+        """_finish_stage의 본체. 무언가 했으면 True (이미 완성을 알렸거나 열린 작업이 있으면 False)"""
+        comments = await asyncio.to_thread(self.github.get_comments, repo, plan_number)
+        heads = [c.get("body") or "" for c in comments]
+        if any(h.startswith(ALL_DONE) for h in heads):
+            return False
+        # 넘쳐서 미룬 1단계 작업은 같은 단계라 손으로 종료했어도 만든다
+        rest = deferred_items(heads)
+        if rest:
+            await self._start_deferred(repo, plan_number, rest)
+            return True
+        if not merged:
+            await asyncio.to_thread(
+                self.github.add_comment, repo, plan_number,
+                "## ⏸️ 이 단계의 작업을 모두 닫았어요\n\n마지막 작업을 손으로 종료해 다음 단계는 시작하지 않았어요. "
+                "다음 단계는 그 단계의 마지막 작업이 병합으로 끝날 때만 자동으로 시작해요.",
+            )
+            return True
+        # 목록이 늦게 바뀌어 막 만든 다음 단계 작업을 못 보고 또 만들지 않게 열린 작업 수를 함께 본다
+        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
+        open_items = sum(
+            1 for i in opened
+            if (it := item_of(i.get("body"))) and it[0] == plan_number and i.get("state", "open") == "open"
+        )
+        if open_items:
+            return False
+        roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
+        n = next_stage(heads, 0, roadmap)
+        if n:
+            await self.start_stage(repo, plan_number, n, roadmap)
+            return True
+        await asyncio.to_thread(
+            self.github.add_comment, repo, plan_number,
+            f"{ALL_DONE}\n\n`docs/ROADMAP.md`의 모든 단계 작업이 끝났어요. 더 할 일은 이슈로 등록해 주세요.",
+        )
+        mac_notify.notify(f"완성: {repo.split('/')[-1]}", "고도화까지 모든 단계가 끝났어요.", key=f"done:{repo}")
+        return True
+
+    async def _start_deferred(self, repo: str, plan_number: int, items: List[Tuple[str, str]]):
+        """미뤄 둔 1단계 작업을 같은 계획의 다음 차례로 만들고 첫 작업을 시작한다"""
+        everything = await asyncio.to_thread(self.github.get_issues, repo, "all")
+        last = max((it[1] for i in everything if (it := item_of(i.get("body"))) and it[0] == plan_number), default=0)
+        created = []
+        for order, (title, desc) in enumerate(items, last + 1):
+            body = (
+                f"<!-- plan-item: parent={plan_number} order={order} -->\n"
+                "<!-- 끝나면 docs/ROADMAP.md에서 이 작업의 상태를 완료로 바꾼다 -->\n"
+                f"{desc}\n\n#{plan_number} 계획의 {order}번째 작업"
+            )
+            issue = await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"])
+            created.append(issue["number"])
+        listing = "\n".join(f"{k}. #{num}" for k, num in enumerate(created, 1))
+        await asyncio.to_thread(
+            self.github.add_comment, repo, plan_number,
+            f"{DEFERRED_STARTED}\n\n미뤄 둔 1단계 작업 {len(created)}개를 이슈로 만들었어요. 끝나면 2단계로 넘어가요.\n\n{listing}",
+        )
+        if created:
+            await self.process_stage("pending", created[0], repo)
+
+    async def recover_stages(self, repo: str) -> List[str]:
+        """복구 순찰: 닫힌 계획 이슈에서 작업이 모두 닫혔고 마지막 작업이 병합(자동 QA 통과)으로 끝났으면 다음 단계를 이어 간다.
+        병합 뒤 처리 중에 서버가 꺼지면 다음 단계 전환이 끊겼다 (계획 이슈는 닫혀 있어 열린 이슈 순찰이 보지 못했다)"""
+        import auto_qa
+
+        everything = await asyncio.to_thread(self.github.get_issues, repo, "all")
+        resumed: List[str] = []
+        for plan in everything:
+            if plan.get("state") != "closed" or not is_plan(plan.get("body")):
+                continue
+            items = [i for i in everything if (it := item_of(i.get("body"))) and it[0] == plan["number"]]
+            if not items or any(i.get("state") != "closed" for i in items):
+                # 단계가 진행 중이면 다음 경계에서 다시 세도록 시도 횟수를 지운다
+                self._recovery_attempts.pop(f"{repo}#{plan['number']}:next-stage", None)
+                continue
+            last = max(items, key=lambda i: i.get("closed_at") or "")
+            comments = await asyncio.to_thread(self.github.get_comments, repo, last["number"])
+            if not any((c.get("body") or "").startswith(auto_qa.PASSED_HEADER) for c in comments):
+                continue
+            # 실패가 되풀이돼도 순찰마다 실패 코멘트를 쌓지 않게 3번까지만 (이미 완성한 계획도 3번 뒤에는 읽지 않는다)
+            if not self._take_attempt(repo, plan["number"], "next-stage"):
+                continue
+            # 이미 완성을 알린 계획은 아무것도 하지 않으므로 다시 시작한 목록에 넣지 않는다
+            if await self._finish_stage(repo, plan["number"], merged=True):
+                resumed.append(f"{repo}#{plan['number']}:next-stage")
+        return resumed
 
     async def start_stage(self, repo: str, plan_number: int, n: int, roadmap: str):
         """ROADMAP의 n단계 작업을 같은 계획의 다음 차례로 이슈로 만들고 첫 작업을 시작한다"""
@@ -658,8 +781,8 @@ class ProjectMixin:
         if created:
             await self.process_stage("pending", created[0], repo)
         else:
-            # 그 단계 절에 남은 작업이 없으면 다음 단계(또는 완성)로 바로 넘어간다
-            await self._finish_stage(repo, plan_number)
+            # 그 단계 절에 남은 작업이 없으면 다음 단계(또는 완성)로 바로 넘어간다 (이미 _finish_stage 안이라 잠금 없이 부른다)
+            await self._advance_stage(repo, plan_number)
 
     async def is_plan_item_turn(self, repo: str, body: Optional[str], kickoff: bool = False) -> bool:
         """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True.

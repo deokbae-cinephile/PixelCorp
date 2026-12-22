@@ -483,7 +483,8 @@ def test_계획_작업을_종료로_옮기면_다음_차례를_바로_시작한�
          patch("main.orchestrator.start_next_plan_item", new=AsyncMock()) as nxt:
         response = client.post("/api/update-stage", json={"issue_id": 11, "stage": "closed", "repo": "o/r"}, headers=auth_headers)
     assert response.status_code == 200
-    nxt.assert_awaited_once_with("o/r", body)
+    # 손으로 종료한 것이라 같은 단계의 다음 차례만 시작하고 다음 단계는 만들지 않는다 (2026-12-22 대표 결정)
+    nxt.assert_awaited_once_with("o/r", body, merged=False)
 
 
 def test_카드를_디자인_칸으로_옮기면_디자이너를_실행한다(client, auth_headers):

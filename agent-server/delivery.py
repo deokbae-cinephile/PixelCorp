@@ -153,7 +153,14 @@ class DeliveryPipeline:
 
     async def _left(self) -> bool:
         """이슈가 PR 감시를 벗어났는지 (CI를 기다리는 사이 대표가 종료할 수 있어 고치기·병합 직전에 다시 본다)"""
-        return bool(self._is_active) and not await self._is_active()
+        if not self._is_active:
+            return False
+        try:
+            return not await self._is_active()
+        except Exception as e:
+            # GitHub 일시 오류로 확인하지 못하면 아직 진행 중으로 본다 (예외가 감시를 멈춤으로 끝냈다)
+            logger.warning(f"PR 감시: 이슈 진행 여부를 확인하지 못해 진행 중으로 봅니다: {e}")
+            return False
 
     async def run(self, repo: str, issue_number: int, pr_number: int, branch: str, start_round: int = 0) -> DeliveryResult:
         """start_round: 이어 갈 때 앞서 고친 횟수 (서버를 다시 켜도 한도를 다시 세지 않게)"""

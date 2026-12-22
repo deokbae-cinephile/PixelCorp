@@ -125,6 +125,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._verifying: Set[str] = set()
         # 복구 순찰이 다시 시작한 횟수 ("저장소#번호:단계" → 횟수). 단계가 바뀌면 그 이슈 기록을 지운다
         self._recovery_attempts: Dict[str, int] = {}
+        # 다음 단계(또는 남은 1단계 작업)를 만드는 중인 계획 이슈: 순찰과 병합 뒤 처리가 겹쳐 두 번 만들지 않게
+        self._finishing_stages: Set[str] = set()
 
         # 지금 실행 중인 작업과 시작 시각 (대시보드 비서가 멈춤·지연을 판단하는 데 쓴다)
         self._current: Optional[Dict[str, Any]] = None
@@ -275,6 +277,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         repo = f"{task.repo_owner}/{task.repo_name}"
         own = f"{repo}#{task.issue_number}"
         others = [k for k, job in self._deliveries.items() if k.startswith(f"{repo}#") and k != own and not job.done()]
+        # 종료로 감시가 취소돼도 PR 수정(실행기 스레드)은 끝까지 돌며 공용 작업 폴더에 결과를 쓴다: 끝날 때까지 기다린다
+        others += [k for k in self._fixing if k.startswith(f"{repo}#") and k != own and k not in others]
         if not others:
             return True
         since = self._blocked_since.setdefault(task.key(), time.time())
@@ -411,10 +415,18 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             while self.high_priority_developing(repo, issue_number):
                 await asyncio.sleep(5)
             self._fixing.add(key)
-            try:
-                return await fixer(*args, **kwargs)
-            finally:
+            inner = asyncio.ensure_future(fixer(*args, **kwargs))
+
+            def _done(t: asyncio.Task):
                 self._fixing.discard(key)
+                # 감시가 취소된 뒤 끝난 수정의 오류는 아무도 받지 않으므로 여기서 읽어 둔다
+                if not t.cancelled() and t.exception():
+                    logger.warning(f"취소된 뒤 끝난 PR 수정 실패 (무시, {key}): {t.exception()}")
+
+            # 종료로 감시가 취소돼도 실행기 스레드는 멈추지 않고 apply_back으로 공용 작업 폴더에 쓴다.
+            # 수정은 끝까지 돌게 두고 끝날 때까지 "고치는 중"으로 남겨 _ready가 같은 저장소의 다음 개발을 미루게 한다
+            inner.add_done_callback(_done)
+            return await asyncio.shield(inner)
 
         return run
 

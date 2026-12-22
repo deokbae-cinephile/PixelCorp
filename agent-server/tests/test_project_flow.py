@@ -330,19 +330,18 @@ def test_plan_items_drop_foreign_letters_and_deploy_tasks():
     assert "목록 화면" in titles
 
 
-def test_1단계_작업도_12개까지만_만든다():
-    """2단계부터와 같은 기준 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 14개가 모두 이슈가 됐다)"""
+def test_1단계_작업은_모두_돌려주고_디자인_작업이_맨_앞이다():
+    """12개를 넘는 뒤쪽은 _create_plan_items가 미뤄 둔다 (2026-12-22 대표 결정, test_flow_recovery.py)"""
     md = "## Phase 1\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, 15))
     items = pf.plan_items(md)
-    assert len(items) == pf.MAX_STAGE_ITEMS
-    assert items[0][0] == pf.DESIGN_ITEM[0]  # 디자인 기준 작업이 맨 앞이고 그것까지 세어 12개
+    assert len(items) == 15
+    assert items[0][0] == pf.DESIGN_ITEM[0]
 
 
 def test_12개로_자를_때_뒤에_있던_디자인_작업을_빼지_않는다():
     """ROADMAP의 13번째가 디자인 토큰 작업이면 잘려서 디자인 작업 없이 화면을 만들게 된다 (CodeRabbit 지적)"""
     md = "## Phase 1\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, 13)) + "- [ ] 디자인 토큰 구현\n"
-    titles = [t for t, _ in pf.plan_items(md)]
-    assert len(titles) == pf.MAX_STAGE_ITEMS
+    titles = [t for t, _ in pf.plan_items(md)][:pf.MAX_STAGE_ITEMS]
     assert any("디자인 토큰" in t for t in titles)
 
 
@@ -355,7 +354,8 @@ def test_12개로_자를_때_뒤에_있던_디자인_작업을_빼지_않는다(
     # CineHouse #12는 분류가 "외부 연동"이라 화면 작업으로 분류됐다
     ("외부 연동: TMDB API 연동 및 데이터 수집·캐싱 파이프라인 구축", False),
     ("결제 통합: 토스페이먼츠 연동", False),
-    ("디자인 시스템: Tailwind CSS 4 @theme 토큰", True),
+    # 디자인 토큰은 DESIGN.md 값을 코드로 옮기는 일이라 화면 비교를 하지 않는다 (2026-12-22: 44점으로 막힘)
+    ("디자인 시스템: Tailwind CSS 4 @theme 토큰", False),
     ("진열: 홈 랜딩 페이지", True),
     ("검색: 검색·필터 및 URL 상태 동기화", True),
 ])
