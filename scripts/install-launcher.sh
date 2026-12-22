@@ -36,7 +36,9 @@ apply_logo() {
 
 # 안내 창의 이름을 앱 이름으로 바꿔 컴파일한다 (원본에는 __APP_NAME__ 자리만 있다)
 SRC="$(mktemp -t launcher).applescript"
-sed "s/__APP_NAME__/$(printf '%s' "$NAME" | sed 's/[\/&]/\\&/g')/g" "$PROJECT_DIR/scripts/pixelcorp-on.applescript" > "$SRC"
+# 이름을 AppleScript 문자열 규칙(역슬래시·따옴표)으로 바꾼 뒤, sed 치환용으로 한 번 더 바꾼다
+AS_NAME="$(printf '%s' "$NAME" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+sed "s/__APP_NAME__/$(printf '%s' "$AS_NAME" | sed 's/[\/&\\]/\\&/g')/g" "$PROJECT_DIR/scripts/pixelcorp-on.applescript" > "$SRC"
 if osacompile -o "$APP" "$SRC"; then
   rm -f "$SRC"
   apply_logo || echo "  ℹ️  로고 아이콘을 넣지 못해 기본 아이콘을 씁니다"

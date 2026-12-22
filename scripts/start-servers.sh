@@ -241,10 +241,14 @@ except Exception:
     fi
 
     # preset: 역할마다 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
-    _missing=$(cd "$PROJECT_DIR/agent-server" && venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv()
+    # 확인하지 못해도(가상환경 없음 등) 나머지 상태 확인은 이어 간다 (set -e로 멈추지 않게)
+    if ! _missing=$(cd "$PROJECT_DIR/agent-server" && venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv()
 import settings
 have = settings.presets()
-print(" ".join(sorted({settings.preset_for(r) for r in settings.ROLES if settings.preset_for(r) not in have})))' 2>/dev/null)
+print(" ".join(sorted({settings.preset_for(r) for r in settings.ROLES if settings.preset_for(r) not in have})))' 2>/dev/null); then
+      echo "  ℹ️  preset: 확인하지 못함 (./scripts/setup.sh 로 서버 환경을 먼저 준비하세요)"
+      _missing=""
+    fi
     if [ -n "$_missing" ]; then
       echo "  ℹ️  preset $_missing: LM Studio에 없음 (모델 기본 설정으로 동작, 만드는 법은 docs/SETUP.md 1절)"
     fi

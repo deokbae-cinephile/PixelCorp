@@ -92,3 +92,9 @@ def test_창_폭을_바꾸고_축소해서_레이아웃을_판단한다():
     task = designer.design_doc_task(["https://example.com"])
     assert "browser_resize" in task and "1280" in task and "2560" in task
     assert "zoom" in task
+
+
+def test_풀페이지는_모든_폭에서_창_폭과_같고_max_width가_없을_때다():
+    """폭이 늘어나기만 해서는 75%·max-width 같은 고정 폭을 풀페이지로 잘못 본다 (CodeRabbit 지적)"""
+    task = designer.design_doc_task(["https://example.com"])
+    assert "max-width" in task and "모든 창 폭" in task

@@ -69,7 +69,9 @@ def design_doc_task(refs: List[str], reference_values: str = "") -> str:
         ("레퍼런스가 **풀페이지**(배너·목록 같은 영역이 뷰포트 전체 폭을 쓰고 좌우 여백만 둠)인지, **고정 폭**(가운데 max-width 컨테이너)인지 판단하세요. "
          # 한 폭에서만 재면 넓은 고정 폭과 풀페이지를 구분하지 못한다 → 창 폭을 바꿔 영역 폭이 따라 늘어나는지 본다 (2026-12-22 대표 결정)
          "browser_resize로 창 폭을 1280, 1920, 2560px로 바꿔 가며, 폭마다 browser_evaluate로 주요 영역(헤더·첫 배너·목록)의 폭과 왼쪽 위치를 window.innerWidth와 함께 잽니다. "
-         "영역 폭이 창 폭을 따라 늘어나면 풀페이지, 어느 폭에서 멈추면 그 값이 최대 폭인 고정 폭입니다. "
+         # 늘어나기만 해서는 '75% + max-width' 같은 고정 폭을 풀페이지로 잘못 본다 → 창 폭과 같은지와 max-width를 함께 본다
+         "모든 창 폭에서 영역 폭이 창 폭과 거의 같고(좌우 여백만 뺀 값) getComputedStyle로 본 max-width가 none이면 풀페이지입니다. "
+         "어느 폭에서 영역 폭이 멈추거나 max-width가 있으면 그 값이 최대 폭인 고정 폭입니다. "
          "아래쪽 영역 구성까지 한눈에 보려면 browser_evaluate로 document.body.style.zoom을 0.5로 낮춰 스크린샷 한 장을 더 찍고 1로 되돌립니다(재는 값은 zoom 1에서). "
          "다 재면 창 폭을 1440px로 되돌립니다. "
          if refs else

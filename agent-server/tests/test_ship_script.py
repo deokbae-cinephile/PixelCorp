@@ -54,8 +54,11 @@ def _project(tmp_path: Path) -> Path:
     return root
 
 
-def _ship(tmp_path: Path, reviews=None, fail: bool = False, extra_env=None):
+def _ship(tmp_path: Path, reviews=None, fail: bool = False, extra_env=None, env_file=None):
     root = _project(tmp_path)
+    if env_file is not None:
+        (root / "agent-server").mkdir(exist_ok=True)
+        (root / "agent-server" / ".env").write_text(env_file + "\n")
     log = tmp_path / "gh.log"
     log.touch()
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_LOG": str(log),
@@ -108,3 +111,29 @@ def test_릴리스_뒤에_버전_백업을_돌린다(tmp_path):
                           extra_env={"RELEASE_BACKUP_SCRIPT": str(backup), "REAL_GIT": real_git})
     assert "release create v9.9.9" in calls
     assert marker.exists() and "DONE" in result.stdout
+
+
+def _ship_with_backup(tmp_path, backup_body: str, env_line: str = None):
+    """백업 스크립트를 만들고 ship.sh를 끝까지 돌린다. env_line이 있으면 .env에 적고, 없으면 환경변수로 넘긴다"""
+    backup = tmp_path / "backup.sh"
+    backup.write_text("#!/bin/bash\n" + backup_body)
+    backup.chmod(0o755)
+    root = tmp_path / "proj"
+    extra = {"REAL_GIT": shutil.which("git")}
+    if env_line is None:
+        extra["RELEASE_BACKUP_SCRIPT"] = str(backup)
+    result, _ = _ship(tmp_path, [{"author": {"login": "coderabbitai"}, "state": "COMMENTED"}], extra_env=extra,
+                      env_file=(env_line or "").replace("{backup}", str(backup)) if env_line else None)
+    return result
+
+
+def test_백업이_실패하면_경고한다(tmp_path):
+    """tail로 줄이면 백업 실패 코드가 사라져 경고 없이 넘어갔다 (CodeRabbit 지적)"""
+    result = _ship_with_backup(tmp_path, "echo 진행 중\nexit 7\n")
+    assert "백업이 실패했습니다" in result.stdout
+
+
+def test_env의_따옴표_친_백업_경로도_읽는다(tmp_path):
+    marker = tmp_path / "ran"
+    result = _ship_with_backup(tmp_path, f"touch {marker}\necho DONE\n", env_line='RELEASE_BACKUP_SCRIPT="{backup}"')
+    assert marker.exists(), result.stdout + result.stderr

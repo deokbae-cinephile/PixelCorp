@@ -8,6 +8,12 @@ import os
 from pathlib import Path
 
 
+def folder() -> str:
+    """프로젝트 폴더 이름 (이 서비스 저장소를 가리키는 식별자로도 쓴다)"""
+    return Path(__file__).resolve().parents[1].name
+
+
 def get() -> str:
-    # 매번 읽는다: 테스트와 .env를 다시 읽은 서버가 바뀐 값을 바로 쓰게
-    return os.getenv("APP_NAME", "").strip() or Path(__file__).resolve().parents[1].name
+    # 매번 읽는다: 테스트와 .env를 다시 읽은 서버가 바뀐 값을 바로 쓰게.
+    # 줄바꿈·연속 공백은 한 칸으로 합친다 (YAML 주석 한 줄에도 들어간다)
+    return " ".join(os.getenv("APP_NAME", "").split()) or folder()

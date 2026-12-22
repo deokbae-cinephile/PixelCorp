@@ -74,7 +74,9 @@ def save(changes: object) -> None:
 
 def presets() -> List[str]:
     """LM Studio에 있는 preset 이름 (새로 만들면 바로 보이게 매번 폴더를 읽는다)"""
-    folder = Path(os.getenv("LMSTUDIO_PRESETS_DIR", str(Path.home() / ".lmstudio" / "config-presets")))
+    # LMSTUDIO_PRESETS_DIR이 먼저, 없으면 LM Studio 설정 폴더(LMSTUDIO_HOME, 기본 ~/.lmstudio) 아래
+    home = Path(os.getenv("LMSTUDIO_HOME", "~/.lmstudio")).expanduser()
+    folder = Path(os.getenv("LMSTUDIO_PRESETS_DIR") or str(home / "config-presets"))
     names = []
     for path in sorted(folder.glob("*.preset.json")):
         try:

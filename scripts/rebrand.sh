@@ -45,10 +45,12 @@ if ! (cd "$FRONTEND" && node scripts/brand-images.mjs); then
     || { echo "  ⚠️  그림을 새로 그리지 못했습니다 (cd frontend && node scripts/brand-images.mjs 로 다시 시도)"; exit 0; }
 fi
 
-# 옛 이름의 더블클릭 앱은 지우고 새 이름으로 만든다 (프로젝트 맨 위의 앱만, 이름이 비면 지우지 않는다)
-if [ -n "$OLD" ] && [ -d "$PROJECT_DIR/$OLD on.app" ]; then
-  rm -rf "${PROJECT_DIR:?}/$OLD on.app"
+# 새 이름의 더블클릭 앱을 먼저 만들고, 만들어졌을 때만 옛 이름의 앱을 지운다 (실패해도 켤 수단이 남게)
+if "$PROJECT_DIR/scripts/install-launcher.sh" >/dev/null 2>&1 && [ -d "$PROJECT_DIR/$NAME on.app" ]; then
+  echo "  ✅ 실행 앱: $NAME on.app"
+  if [ -n "$OLD" ] && [ "$OLD" != "$NAME" ] && [ -d "$PROJECT_DIR/$OLD on.app" ]; then
+    rm -rf "${PROJECT_DIR:?}/$OLD on.app"
+  fi
+else
+  echo "  ⚠️  실행 앱을 만들지 못했습니다 (./scripts/install-launcher.sh 로 다시 시도). 옛 앱은 그대로 둡니다"
 fi
-"$PROJECT_DIR/scripts/install-launcher.sh" >/dev/null 2>&1 \
-  && echo "  ✅ 실행 앱: $NAME on.app" \
-  || echo "  ⚠️  실행 앱을 만들지 못했습니다 (./scripts/install-launcher.sh 로 다시 시도)"

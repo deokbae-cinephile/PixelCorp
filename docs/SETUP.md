@@ -217,7 +217,7 @@ pixelcorp on && pixelcorp open
 | `DELIVERY_MAX_FIX_ROUNDS` | PR 감시 중 수정 최대 횟수 | `3` |
 | `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES`, `DESIGN_SELF_CHECK_ROUNDS` | 디자인 QA 최소 점수, 미달 시 수정 횟수, PR 전 사전 비교 수정 횟수 | `80`, `2`, `2` |
 | `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 첫 순찰 | `600`, `20` |
-| `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소 | `1800`, 앱 이름 |
+| `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소(쉼표로 여러 개) | `1800`, 프로젝트 폴더 이름 |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `20` |
 | `QUESTION_NOTIFY_DELAY_SECONDS` | 착수 질문 뒤 이 시간이 지나도 답이 없을 때만 맥 알림 | `90` |
 | `MAC_NOTIFY` | 맥 알림(0이면 끔, 같은 알림은 10분에 한 번) | `1` |

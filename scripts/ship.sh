@@ -51,12 +51,21 @@ echo "병합·릴리스 완료: $(git log --oneline -1) / v$VERSION"
 
 # 버전 백업: agent-server/.env의 RELEASE_BACKUP_SCRIPT(실행할 백업 스크립트 경로)가 있으면 릴리스 직후 돌린다.
 # 경로는 기기마다 달라 코드에 박지 않는다. 비어 있으면 건너뛴다 (백업이 실패해도 릴리스는 이미 끝났다)
-BACKUP="${RELEASE_BACKUP_SCRIPT:-$(grep -E '^RELEASE_BACKUP_SCRIPT=' "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d= -f2-)}"
+# .env 값은 따옴표·줄 끝 주석을 벗겨 읽는다 (.env를 실행하지 않는다)
+env_value() {
+  local v
+  v="$(grep -E "^[[:space:]]*$1[[:space:]]*=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | tail -1 | cut -d= -f2-)"
+  v="$(printf '%s' "$v" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+  v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
+  printf '%s' "$v"
+}
+BACKUP="${RELEASE_BACKUP_SCRIPT:-$(env_value RELEASE_BACKUP_SCRIPT)}"
 BACKUP="${BACKUP/#\~/$HOME}"
 if [ -n "$BACKUP" ]; then
   if [ -x "$BACKUP" ]; then
     echo "버전 백업 중: $BACKUP"
-    "$BACKUP" 2>&1 | tail -2 || echo "⚠️  백업이 실패했습니다. 나중에 다시 실행하세요: $BACKUP"
+    # 마지막 두 줄만 보이되 백업의 실패 코드는 살린다 (tail의 성공에 가려지지 않게)
+    ( set -o pipefail; "$BACKUP" 2>&1 | tail -2 ) || echo "⚠️  백업이 실패했습니다. 나중에 다시 실행하세요: $BACKUP"
   else
     echo "⚠️  RELEASE_BACKUP_SCRIPT를 실행할 수 없습니다: $BACKUP"
   fi

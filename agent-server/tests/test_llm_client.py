@@ -206,10 +206,13 @@ def test_preset_check_reports_unknown_model_and_can_be_turned_off(tmp_path, monk
 
 
 @pytest.mark.asyncio
-async def test_chat_sends_required_preset_in_request(monkeypatch):
+async def test_chat_sends_required_preset_in_request(monkeypatch, tmp_path):
     """LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) 요청마다 preset을 싣는다.
     샘플링 값은 preset을 따르도록 temperature를 따로 보내지 않는다"""
+    import json
     from llm import client as client_module
+    (tmp_path / "q.preset.json").write_text(json.dumps({"name": "Qwen4 35B A3B"}), encoding="utf-8")
+    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
     monkeypatch.setattr(client_module, "ensure_preset", lambda model: None)
     llm, create = _client_with_response(monkeypatch)
@@ -242,3 +245,25 @@ def test_모델을_넘기지_않으면_DEVELOPMENT_MODEL을_쓴다(monkeypatch):
     monkeypatch.setenv("DEVELOPMENT_MODEL", "my-model")
     monkeypatch.delenv("AGENT_MODEL", raising=False)
     assert BaseAgent.resolve_model() == "my-model"
+
+
+@pytest.mark.asyncio
+async def test_preset을_일부러_빼면_환경변수_preset도_싣지_않는다(monkeypatch):
+    """에이전트가 LM Studio에 없는 preset을 빼고 보내면(preset="") 확인도 다시 넣기도 하지 않는다 (CodeRabbit 지적)"""
+    from llm import client as client_module
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "없는 preset")
+    checked = []
+    monkeypatch.setattr(client_module, "ensure_preset", lambda model: checked.append(model))
+    llm, create = _client_with_response(monkeypatch)
+    await llm.chat([{"role": "user", "content": "hi"}], model="m", preset="")
+    assert "extra_body" not in create.call_args.kwargs and checked == []
+
+
+@pytest.mark.asyncio
+async def test_환경변수_preset이_LM_Studio에_없으면_싣지_않는다(monkeypatch):
+    from llm import client as client_module
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "없는 preset")
+    monkeypatch.setattr(client_module, "ensure_preset", lambda model: None)
+    llm, create = _client_with_response(monkeypatch)
+    await llm.chat([{"role": "user", "content": "hi"}], model="m")
+    assert "extra_body" not in create.call_args.kwargs

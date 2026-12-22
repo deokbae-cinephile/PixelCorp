@@ -17,6 +17,7 @@
 ### 수정
 - 다른 맥에서는 LM Studio preset `Qwen4 35B A3B`가 없어 모든 모델 요청이 거절되던 것(`Cannot find preset`). LM Studio에 있는 preset만 싣고, 없으면 모델 기본 설정으로 보낸다. `pixelcorp status`가 없는 preset을 알려 주고, 설정 창 저장 파일(`settings.json`)은 git에서 뺐다
 - 개발 서버의 허용 주소에 이 맥의 Tailscale 주소가 박혀 있던 것(`.ts.net` 전체로)
+- 리뷰 반영: 에이전트가 뺀 preset을 LLM 요청 단계가 환경변수 preset으로 다시 넣던 것, preset 폴더가 `LMSTUDIO_HOME`을 따르지 않던 것, 점검 제외 기본값이 보이는 이름을 쓰던 것(폴더 이름으로), 이름의 줄바꿈·특수문자(`$`·따옴표·`&`) 처리, 화면과 서버의 `.env` 해석 차이, 개발 서버를 끌 때 운영 빌드 manifest를 덮어쓰던 것, 새 실행 앱을 만들기 전에 옛 앱을 지우던 것, 자동 시작 plist 경로 이스케이프와 형식 검사, `ship.sh`의 `.env` 따옴표·백업 실패 경고, preset 확인 실패로 `pixelcorp status`가 멈추던 것
 
 ## 1.1.2 - 2026-12-22
 

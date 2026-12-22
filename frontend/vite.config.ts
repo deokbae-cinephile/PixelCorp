@@ -10,27 +10,38 @@ const { version } = JSON.parse(readFileSync(new URL('./package.json', import.met
 
 const name = appName()
 
-// index.html의 %APP_NAME%과 빌드 결과 manifest.json의 이름을 앱 이름으로 바꾼다
+// index.html의 %APP_NAME%과 manifest.json의 이름을 앱 이름으로 바꾼다
 function appNamePlugin(): Plugin {
   let outDir = 'dist'
+  let building = false
+  const manifestWithName = (text: string) => JSON.stringify({ ...JSON.parse(text), name, short_name: name }, null, 2) + '\n'
   return {
     name: 'app-name',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir)
+      // 개발 서버를 끌 때도 closeBundle이 불리므로, 빌드일 때만 결과 파일을 고친다 (운영 dist를 덮어쓰지 않게)
+      building = config.command === 'build'
+    },
+    configureServer(server) {
+      // 개발 서버도 이름을 넣은 manifest를 준다 (public 파일은 그대로 나가므로 먼저 가로챈다)
+      server.middlewares.use('/manifest.json', (_req, res) => {
+        res.setHeader('Content-Type', 'application/manifest+json')
+        res.end(manifestWithName(readFileSync(resolve(server.config.root, 'public', 'manifest.json'), 'utf-8')))
+      })
     },
     transformIndexHtml(html) {
-      // 이름이 HTML에 들어가므로 특수문자를 바꿔 넣는다
+      // 이름이 HTML에 들어가므로 특수문자를 바꿔 넣는다. 함수로 넘겨야 이름 속 $&·$' 같은 치환 패턴이 해석되지 않는다
       const safe = name.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      return html.replaceAll('%APP_NAME%', safe)
+      return html.replaceAll('%APP_NAME%', () => safe)
     },
     closeBundle() {
+      if (!building) return
       // public/manifest.json은 그대로 복사되므로 복사된 결과의 이름만 고친다
       const file = resolve(outDir, 'manifest.json')
       try {
-        const manifest = JSON.parse(readFileSync(file, 'utf-8'))
-        writeFileSync(file, JSON.stringify({ ...manifest, name, short_name: name }, null, 2) + '\n')
+        writeFileSync(file, manifestWithName(readFileSync(file, 'utf-8')))
       } catch {
-        // 테스트처럼 빌드 결과가 없으면 할 일이 없다
+        // 빌드 결과에 manifest가 없으면 할 일이 없다
       }
     },
   }
