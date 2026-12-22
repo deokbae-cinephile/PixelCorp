@@ -51,6 +51,16 @@ NO_CI_REQUEST = (
 
 # 리뷰 요청 코멘트: 별 10개 미만 공개 저장소는 CodeRabbit이 자동으로 리뷰하지 않아 직접 부른다 (PR당 한 번, v3.3.0)
 REVIEW_REQUEST = "@coderabbitai review"
+
+# 다시 돌려도 결과가 같은 실패(서식·린트·타입·잠금 파일)의 로그 표시. 이런 실패는 재실행하지 않고 바로 고친다
+_DETERMINISTIC = re.compile(
+    r"Code style issues|prettier --check|error TS\d+|\d+ problems? \(|ESLint|eslint\b.*error|ERR_PNPM_OUTDATED_LOCKFILE|frozen-lockfile|"
+    r"npm ci can only install|Lockfile is not up to date", re.I)
+
+
+def deterministic_failure(failures: List[str]) -> bool:
+    """CI 실패가 모두 다시 돌려도 같은 종류인지 (불안정한 테스트로 볼 여지가 없으면 재실행으로 시간을 쓰지 않는다)"""
+    return bool(failures) and all(_DETERMINISTIC.search(f) for f in failures)
 # 리뷰 한도로 기다렸다 다시 요청하는 최대 횟수 (커밋 하나에, 그 뒤에도 없으면 제한 시간 뒤 멈춘다)
 MAX_REVIEW_LIMIT_WAITS = 3
 
@@ -207,7 +217,7 @@ class DeliveryPipeline:
 
             # CI 실패는 고치기 전에 한 번 다시 돌려 본다: 불안정한 테스트면 코드를 고치지 않고 통과한다 (수정 횟수에 넣지 않음)
             sha = info.get("head_sha", "")
-            if failures and sha and sha not in self._ci_rerun:
+            if failures and sha and sha not in self._ci_rerun and not deterministic_failure(failures):
                 self._ci_rerun.add(sha)
                 if await asyncio.to_thread(self.github.rerun_failed_ci, repo, sha):
                     await self._say(f"CI 실패 {len(failures)}건: 불안정한 테스트일 수 있어 실패한 검사를 한 번 다시 돌리고 있어요.")
