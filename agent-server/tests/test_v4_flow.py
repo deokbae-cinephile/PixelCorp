@@ -86,6 +86,27 @@ def test_lms_목록에서도_임베딩_모델은_뺀다(monkeypatch):
     assert settings.models("http://lm") == ["gemma-4"]
 
 
+def test_LM_Studio에_없는_preset은_요청에_싣지_않는다(monkeypatch, tmp_path):
+    """없는 preset을 실으면 LM Studio가 모든 요청을 거절한다(Cannot find preset) → 다른 맥에 옮기면 아무 작업도 돌지 않았다"""
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path / "presets"))
+    monkeypatch.delenv("LLM_REQUIRED_PRESET", raising=False)
+    assert settings.request_preset("developer") == ""
+    (tmp_path / "presets").mkdir()
+    (tmp_path / "presets" / "q.preset.json").write_text(json.dumps({"name": settings.DEFAULT_PRESET}), encoding="utf-8")
+    assert settings.request_preset("developer") == settings.DEFAULT_PRESET
+
+
+def test_에이전트와_OpenCode는_있는_preset만_싣는다(monkeypatch, tmp_path):
+    import agent_runner
+    from agents.planner import PlannerAgent
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path / "없음"))
+    assert PlannerAgent(Mock(), Mock()).preset == ""
+    cfg = agent_runner.opencode_config("qwen", "developer")
+    assert "extraBody" not in cfg["providers"]["lmstudio"].get("settings", {})
+
+
 def test_설정_API는_역할과_목록을_돌려준다(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from main import app

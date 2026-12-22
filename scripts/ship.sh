@@ -1,7 +1,7 @@
 #!/bin/bash
 # PR 병합과 릴리스를 한 번에 한다 (AGENTS.md 릴리스 규칙)
 # 사용법: ./scripts/ship.sh <브랜치> <버전>   예: ./scripts/ship.sh fix/foo 0.38.0
-# 순서: CI 통과 확인 → CodeRabbit 리뷰 확인 → squash 병합(브랜치 삭제) → main 최신화 → CHANGELOG의 그 버전 절로 v<버전> 릴리스
+# 순서: CI 통과 확인 → CodeRabbit 리뷰 확인 → squash 병합(브랜치 삭제) → main 최신화 → CHANGELOG의 그 버전 절로 v<버전> 릴리스 → 버전 백업(RELEASE_BACKUP_SCRIPT가 있을 때)
 
 set -e
 
@@ -48,3 +48,25 @@ git branch -D -q "$BRANCH" 2>/dev/null || true
 printf '\n전체 변경 기록: [CHANGELOG.md](https://github.com/%s/blob/main/CHANGELOG.md)\n' "$REPO" >> "$NOTES"
 gh release create "v$VERSION" --repo "$REPO" --target "$(git rev-parse HEAD)" --title "v$VERSION" --notes-file "$NOTES" >/dev/null
 echo "병합·릴리스 완료: $(git log --oneline -1) / v$VERSION"
+
+# 버전 백업: agent-server/.env의 RELEASE_BACKUP_SCRIPT(실행할 백업 스크립트 경로)가 있으면 릴리스 직후 돌린다.
+# 경로는 기기마다 달라 코드에 박지 않는다. 비어 있으면 건너뛴다 (백업이 실패해도 릴리스는 이미 끝났다)
+# .env 값은 따옴표·줄 끝 주석을 벗겨 읽는다 (.env를 실행하지 않는다)
+env_value() {
+  local v
+  v="$(grep -E "^[[:space:]]*$1[[:space:]]*=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | tail -1 | cut -d= -f2-)"
+  v="$(printf '%s' "$v" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+  v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
+  printf '%s' "$v"
+}
+BACKUP="${RELEASE_BACKUP_SCRIPT:-$(env_value RELEASE_BACKUP_SCRIPT)}"
+BACKUP="${BACKUP/#\~/$HOME}"
+if [ -n "$BACKUP" ]; then
+  if [ -x "$BACKUP" ]; then
+    echo "버전 백업 중: $BACKUP"
+    # 마지막 두 줄만 보이되 백업의 실패 코드는 살린다 (tail의 성공에 가려지지 않게)
+    ( set -o pipefail; "$BACKUP" 2>&1 | tail -2 ) || echo "⚠️  백업이 실패했습니다. 나중에 다시 실행하세요: $BACKUP"
+  else
+    echo "⚠️  RELEASE_BACKUP_SCRIPT를 실행할 수 없습니다: $BACKUP"
+  fi
+fi

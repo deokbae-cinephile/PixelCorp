@@ -24,7 +24,11 @@ fi
 
 chmod +x "$PROJECT_DIR/scripts/watchdog.sh"
 mkdir -p "$HOME/Library/LaunchAgents" "$PROJECT_DIR/logs"
-cat > "$PLIST" <<EOF
+# 경로에 &·<·> 같은 글자가 있어도 plist가 깨지지 않게 XML로 바꿔 넣는다
+DIR_XML="$(printf '%s' "$PROJECT_DIR" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')"
+# 새 설정은 임시 파일에 먼저 쓰고, 올바른지 확인한 뒤에만 기존 등록을 바꾼다 (깨진 파일로 기존 등록을 잃지 않게)
+NEW_PLIST="$(mktemp -t autostart).plist"
+cat > "$NEW_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -34,7 +38,7 @@ cat > "$PLIST" <<EOF
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>$PROJECT_DIR/scripts/watchdog.sh</string>
+    <string>$DIR_XML/scripts/watchdog.sh</string>
   </array>
   <!-- 감시 스크립트는 서버를 띄우고 바로 끝난다. 기본값이면 launchd가 스크립트가 끝날 때 띄운 서버까지 함께 종료하므로 남겨 두게 한다 -->
   <key>AbandonProcessGroup</key>
@@ -44,12 +48,19 @@ cat > "$PLIST" <<EOF
   <key>StartInterval</key>
   <integer>120</integer>
   <key>StandardOutPath</key>
-  <string>$PROJECT_DIR/logs/watchdog.launchd.log</string>
+  <string>$DIR_XML/logs/watchdog.launchd.log</string>
   <key>StandardErrorPath</key>
-  <string>$PROJECT_DIR/logs/watchdog.launchd.log</string>
+  <string>$DIR_XML/logs/watchdog.launchd.log</string>
 </dict>
 </plist>
 EOF
+
+if ! plutil -lint "$NEW_PLIST" >/dev/null 2>&1; then
+  rm -f "$NEW_PLIST"
+  echo "⚠️  자동 시작 설정 파일을 만들지 못했습니다(형식 오류). 기존 등록은 그대로 둡니다."
+  exit 1
+fi
+mv "$NEW_PLIST" "$PLIST"
 
 # 이미 등록돼 있으면 새 설정으로 다시 올린다
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true

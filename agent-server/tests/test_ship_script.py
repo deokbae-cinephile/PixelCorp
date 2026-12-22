@@ -23,6 +23,19 @@ exit 0
 """
 
 
+FAKE_GIT = r"""#!/bin/bash
+real="${REAL_GIT:-/usr/bin/git}"
+if [ -n "$REAL_GIT" ]; then
+  case "$1 $2" in
+    "checkout -q"|"pull -q") exit 0 ;;
+    "rev-parse HEAD") echo 0000000; exit 0 ;;
+    "branch -D") exit 0 ;;
+  esac
+fi
+exec "$real" "$@"
+"""
+
+
 def _project(tmp_path: Path) -> Path:
     """ship.sh를 돌릴 작은 저장소 (CHANGELOG에 9.9.9 절, origin은 가짜 주소)"""
     root = tmp_path / "proj"
@@ -35,17 +48,24 @@ def _project(tmp_path: Path) -> Path:
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(FAKE_GH)
     (bin_dir / "gh").chmod(0o755)
+    # 가짜 git: REAL_GIT이 있을 때만 쓴다(병합 뒤 checkout·pull은 성공으로 넘기고 나머지는 진짜 git)
+    (bin_dir / "git").write_text(FAKE_GIT)
+    (bin_dir / "git").chmod(0o755)
     return root
 
 
-def _ship(tmp_path: Path, reviews=None, fail: bool = False):
+def _ship(tmp_path: Path, reviews=None, fail: bool = False, extra_env=None, env_file=None):
     root = _project(tmp_path)
+    if env_file is not None:
+        (root / "agent-server").mkdir(exist_ok=True)
+        (root / "agent-server" / ".env").write_text(env_file + "\n")
     log = tmp_path / "gh.log"
     log.touch()
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_LOG": str(log),
            "FAKE_REVIEWS": json.dumps({"reviews": reviews or []})}
     if fail:
         env["FAKE_FAIL"] = "1"
+    env.update(extra_env or {})
     result = subprocess.run(["bash", "scripts/ship.sh", "fix/x", "9.9.9"], cwd=root, env=env, capture_output=True, text=True)
     return result, log.read_text()
 
@@ -75,3 +95,45 @@ def test_리뷰_조회에_실패하면_병합하지_않는다(tmp_path):
     result, calls = _ship(tmp_path, fail=True)
     assert result.returncode != 0
     assert "pr merge" not in calls and "release create" not in calls
+
+
+def test_릴리스_뒤에_버전_백업을_돌린다(tmp_path):
+    """.env의 RELEASE_BACKUP_SCRIPT가 있으면 릴리스 직후 그 백업을 돌린다 (없으면 건너뛴다)"""
+    real_git = shutil.which("git")
+    root = tmp_path / "proj"
+    # 가짜 git: 병합 뒤 main 최신화(원격이 가짜라 실패함)만 성공으로 넘기고 나머지는 진짜 git
+    bin_dir = tmp_path / "bin"
+    marker = tmp_path / "backup-ran"
+    backup = tmp_path / "backup.sh"
+    backup.write_text(f"#!/bin/bash\ntouch {marker}\necho DONE\n")
+    backup.chmod(0o755)
+    result, calls = _ship(tmp_path, [{"author": {"login": "coderabbitai"}, "state": "COMMENTED"}],
+                          extra_env={"RELEASE_BACKUP_SCRIPT": str(backup), "REAL_GIT": real_git})
+    assert "release create v9.9.9" in calls
+    assert marker.exists() and "DONE" in result.stdout
+
+
+def _ship_with_backup(tmp_path, backup_body: str, env_line: str = None):
+    """백업 스크립트를 만들고 ship.sh를 끝까지 돌린다. env_line이 있으면 .env에 적고, 없으면 환경변수로 넘긴다"""
+    backup = tmp_path / "backup.sh"
+    backup.write_text("#!/bin/bash\n" + backup_body)
+    backup.chmod(0o755)
+    root = tmp_path / "proj"
+    extra = {"REAL_GIT": shutil.which("git")}
+    if env_line is None:
+        extra["RELEASE_BACKUP_SCRIPT"] = str(backup)
+    result, _ = _ship(tmp_path, [{"author": {"login": "coderabbitai"}, "state": "COMMENTED"}], extra_env=extra,
+                      env_file=(env_line or "").replace("{backup}", str(backup)) if env_line else None)
+    return result
+
+
+def test_백업이_실패하면_경고한다(tmp_path):
+    """tail로 줄이면 백업 실패 코드가 사라져 경고 없이 넘어갔다 (CodeRabbit 지적)"""
+    result = _ship_with_backup(tmp_path, "echo 진행 중\nexit 7\n")
+    assert "백업이 실패했습니다" in result.stdout
+
+
+def test_env의_따옴표_친_백업_경로도_읽는다(tmp_path):
+    marker = tmp_path / "ran"
+    result = _ship_with_backup(tmp_path, f"touch {marker}\necho DONE\n", env_line='RELEASE_BACKUP_SCRIPT="{backup}"')
+    assert marker.exists(), result.stdout + result.stderr

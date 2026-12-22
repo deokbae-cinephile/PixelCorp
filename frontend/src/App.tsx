@@ -119,7 +119,7 @@ function App() {
         {/* 헤더: 로고·연결 상태. 스크롤해도 맨 위에 고정 */}
         <header className="sticky top-0 z-30 bg-crt-bg border-b-2 border-crt-line">
           <div className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-            <span className="font-teko text-3xl font-bold tracking-wide glow">PixelCorp</span>
+            <span className="font-teko text-3xl font-bold tracking-wide glow">{__APP_NAME__}</span>
             <ConnectionStatus {...ws} />
           </div>
         </header>

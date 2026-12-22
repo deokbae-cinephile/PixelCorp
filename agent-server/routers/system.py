@@ -8,6 +8,7 @@ import json
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+import app_name
 from auth import verify_api_key
 from common import APP_VERSION, logger
 from health import get_health_status
@@ -22,7 +23,7 @@ async def root():
     """서버 상태 확인"""
     return {
         "status": "ok",
-        "service": "PixelCorp Agent Server",
+        "service": f"{app_name.get()} Agent Server",
         "version": APP_VERSION
     }
 

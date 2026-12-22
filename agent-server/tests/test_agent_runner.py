@@ -179,8 +179,12 @@ def test_detect_stray_uses_each_reason_once():
     assert agent_runner.detect_stray(["→ Read a"], 600, 700, {"no_write"}) == ""
 
 
-def test_config_sends_required_preset_in_every_request(monkeypatch):
+def test_config_sends_required_preset_in_every_request(monkeypatch, tmp_path):
     """OpenCode 요청에도 preset을 싣는다(LM Studio가 모델 기본 preset을 API에 적용하지 않음)"""
+    import json
+    # LM Studio에 그 preset이 있어야 싣는다
+    (tmp_path / "q.preset.json").write_text(json.dumps({"name": "Qwen4 35B A3B"}), encoding="utf-8")
+    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
     settings = agent_runner.opencode_config("q")["providers"]["lmstudio"]["settings"]
     assert settings["extraBody"] == {"preset": "Qwen4 35B A3B"}
@@ -195,6 +199,12 @@ def test_역할_설정의_preset을_요청에_싣는다(monkeypatch, tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"developer": {"preset": "빠른 개발"}, "designer": {"preset": "디자인"}}), encoding="utf-8")
     monkeypatch.setenv("SETTINGS_FILE", str(path))
+    # 두 preset이 LM Studio에 있어야 싣는다 (없는 preset은 요청이 거절돼 싣지 않는다)
+    presets = tmp_path / "presets"
+    presets.mkdir()
+    for name in ("빠른 개발", "디자인"):
+        (presets / f"{name}.preset.json").write_text(json.dumps({"name": name}), encoding="utf-8")
+    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(presets))
     assert agent_runner.opencode_config("q", "screen")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "빠른 개발"}
     assert agent_runner.opencode_config("q", "designer")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "디자인"}
 

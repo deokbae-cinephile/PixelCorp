@@ -42,7 +42,8 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 - 커밋은 Conventional Commits(`feat:`·`fix:`·`refactor:`·`test:`·`docs:`·`chore:`)로 쓴다.
 - 버전은 `frontend/package.json`(`npm version X --no-git-tag-version`)과 `CHANGELOG.md`에 함께 올린다. 기능은 부 버전, 버그 수정·문서는 수 버전.
 - PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시한다.
-- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
+- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스 → 버전 백업까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
+- **버전 백업**: `agent-server/.env`에 `RELEASE_BACKUP_SCRIPT=백업 스크립트 경로`를 적으면 릴리스 직후 그 스크립트를 돌린다(경로는 기기마다 달라 코드에 두지 않음, 비우면 건너뜀). 이 맥은 `~/Documents/Archive/Backup/backup.sh`로, 태그마다 소스와 릴리스 노트를 `~/Documents/Archive/Backup/<저장소>/<태그>/`에 받고 이미 받은 태그는 건너뛴다(매일 자동 실행도 따로 돈다).
 
 ## 3. 테스트
 
@@ -53,6 +54,8 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 | 화면 빌드 | `npm run build`(`tsc -b && vite build`) |
 | E2E | `npm run test:e2e`(Playwright, API는 테스트 안에서 가짜 응답. 처음 한 번 `npx playwright install chromium`) |
 | 서버 | `cd agent-server && venv/bin/python -m pytest tests/`(GitHub·LLM은 모킹) |
+
+테스트는 이 맥의 LM Studio·preset·`.env`·폴더 이름에 기대지 않는다(`tests/conftest.py`가 `APP_NAME`과 빈 preset 폴더로 고정한다). 이 맥에서만 통과하고 CI에서 실패하는 테스트를 만들지 않는다.
 
 CI(`.github/workflows/ci.yml`)는 PR마다 frontend·backend 잡을 돌리고, 문서만 바뀐 PR은 `docs-only` 잡이 대신 통과한다.
 
@@ -71,7 +74,8 @@ pixelcorp open
 ```
 - `stop`·`restart`·`setup.sh`는 에이전트가 작업 중이면 멈추지 않고 그 작업을 알려 준다. 그래도 하려면 `--force`(끊긴 작업은 복구 순찰이 이어 간다). `stop`은 10초 안에 꺼지지 않는 서버를 강제로 끈다.
 - 화면만 바꿨으면 `cd frontend && npm run build`만 하면 된다(Caddy가 `frontend/dist`를 바로 서빙).
-- 더블클릭 앱 `PixelCorp on.app`은 원본 `scripts/pixelcorp-on.applescript`를 고친 뒤 `scripts/install-launcher.sh`로 다시 만든다.
+- 더블클릭 앱 `<앱 이름> on.app`은 저장소에 넣지 않고 `scripts/rebrand.sh`가 기기마다 만든다(서버 시작·`setup.sh` 때). 원본 `scripts/pixelcorp-on.applescript`(안내 창 이름 자리는 `__APP_NAME__`)를 고쳤으면 `scripts/install-launcher.sh`로 다시 만든다.
+- 앱 이름은 `APP_NAME` → 프로젝트 폴더 이름 순서로 서버(`app_name.py`)·화면 빌드(`appName.ts`)·스크립트가 같은 규칙으로 읽는다. 테스트는 `APP_NAME=PixelCorp`로 고정한다(작업용 worktree는 폴더 이름이 달라서). 그림은 `frontend/scripts/brand-images.mjs`가 Playwright로 그린다.
 
 ### 노출
 Tailscale **Serve(tailnet 전용)**만 쓰고 Funnel(인터넷 공개)은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 열린다. Caddy는 `/api/*`에 `X-API-Key`를 붙여 백엔드로, `/ws`는 백엔드로, 나머지는 `frontend/dist`로 보낸다.
@@ -100,6 +104,7 @@ tail -f logs/watchdog.log
 ### 모델과 preset
 - 역할별 모델·preset은 대시보드 설정 창에서 고르고(`agent-server/settings.json`), 고르지 않은 역할은 `.env`를 따른다.
 - LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다. 그래서 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 그 역할의 preset을 싣고, preset을 쓰면 temperature는 보내지 않는다.
+- LM Studio는 없는 preset을 받으면 요청을 거절하므로(`Cannot find preset`), 그 preset이 `~/.lmstudio/config-presets/`에 있을 때만 싣는다(`settings.request_preset`). 없으면 preset 없이 temperature를 보낸다.
 - 운영 기기의 preset `Qwen4 35B A3B`: temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰. 모델은 문맥 131072로 적재한다.
 
 ### GitHub 요청 한도

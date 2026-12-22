@@ -65,7 +65,7 @@ guard_busy() {
 
 case "${1:-start}" in
   start)
-    echo "🚀 PixelCorp 서버 시작 중..."
+    echo "🚀 서버 시작 중..."
 
     # 콘솔 로그가 5MB를 넘었으면 .1로 넘긴다 (직전 파일 하나만 남김)
     for _log in "$LOG_DIR/backend.log" "$LOG_DIR/caddy.log"; do
@@ -104,6 +104,8 @@ case "${1:-start}" in
     echo $! > "$LOG_DIR/backend.pid"
 
     # 2. 프론트엔드 빌드 (정적 파일 서빙용)
+    # 앱 이름(폴더 이름 또는 APP_NAME)이 바뀌었으면 그림과 실행 앱부터 새로 만든다 (그대로면 바로 넘어간다)
+    "$PROJECT_DIR/scripts/rebrand.sh"
     echo "  → 프론트엔드 빌드 중..."
     cd "$PROJECT_DIR/frontend"
     npm run build > "$LOG_DIR/build.log" 2>&1
@@ -236,6 +238,19 @@ except Exception:
       echo "  ✅ 모델 $_model: LM Studio에 있음"
     else
       echo "  ❌ 모델 $_model: LM Studio에 없음. 쓸 수 있는 이름: $(printf '%s' "$_models" | tr '\n' ' ')"
+    fi
+
+    # preset: 역할마다 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
+    # 확인하지 못해도(가상환경 없음 등) 나머지 상태 확인은 이어 간다 (set -e로 멈추지 않게)
+    if ! _missing=$(cd "$PROJECT_DIR/agent-server" && venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv()
+import settings
+have = settings.presets()
+print(" ".join(sorted({settings.preset_for(r) for r in settings.ROLES if settings.preset_for(r) not in have})))' 2>/dev/null); then
+      echo "  ℹ️  preset: 확인하지 못함 (./scripts/setup.sh 로 서버 환경을 먼저 준비하세요)"
+      _missing=""
+    fi
+    if [ -n "$_missing" ]; then
+      echo "  ℹ️  preset $_missing: LM Studio에 없음 (모델 기본 설정으로 동작, 만드는 법은 docs/SETUP.md 1절)"
     fi
 
     # Tailscale(선택): Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다

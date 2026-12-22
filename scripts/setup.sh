@@ -41,6 +41,8 @@ if [ ! -d node_modules ]; then
 else
   ok "이미 설치됨"
 fi
+# 앱 이름(폴더 이름 또는 APP_NAME)에 맞게 그림과 실행 앱을 만든다 (이름이 그대로면 아무것도 하지 않는다)
+"$PROJECT_DIR/scripts/rebrand.sh"
 
 step "4/8 환경 파일 (agent-server/.env)"
 if [ ! -f "$ENV_FILE" ]; then
@@ -129,6 +131,7 @@ if [ ! -e "$BIN_DIR/pixelcorp" ] || [ -L "$BIN_DIR/pixelcorp" ]; then
 else
   echo "  ℹ️  $BIN_DIR/pixelcorp 가 이미 있어 그대로 둡니다 (프로젝트의 scripts/pixelcorp 를 직접 쓰세요)"
 fi
+
 
 step "8/8 상태 확인"
 sleep 4

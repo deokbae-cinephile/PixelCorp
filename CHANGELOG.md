@@ -3,6 +3,22 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.2.0 - 2026-12-22
+
+### 추가
+- 회사명·서비스명 바꾸기: 화면에 보이는 이름이 프로젝트 폴더 이름을 따른다(`.env`의 `APP_NAME`이 있으면 그 값). 폴더 이름을 바꾸고 다시 켜면 헤더 로고·탭 제목·manifest·맥 알림·서버 이름·새 프로젝트에 남기는 문구가 바뀌고, 파비콘·로고·공유 이미지를 같은 글꼴로 새로 그리며(`frontend/scripts/brand-images.mjs`), 더블클릭 앱도 `<이름> on.app`으로 다시 만든다(`scripts/rebrand.sh`, 서버 시작·`setup.sh` 때 자동). 옛 경로를 가리키는 실행 명령 링크와 자동 시작 등록도 바로잡는다. 실행 명령·Docker 이미지·환경변수 같은 기술 이름은 그대로 둔다
+- 디자이너가 레퍼런스를 볼 때 창 폭을 1280·1920·2560px로 바꿔 가며 영역 폭이 따라 늘어나는지 재고, 화면을 축소해 아래쪽 구성까지 본 뒤 풀페이지·고정 폭을 판단한다
+- 릴리스 직후 버전 백업: `agent-server/.env`의 `RELEASE_BACKUP_SCRIPT`가 있으면 `scripts/ship.sh`가 릴리스 뒤에 그 백업을 돌린다
+
+### 변경
+- 설치 안내(SETUP)를 개발을 모르는 사람도 따라 하게 다시 썼다: 단계마다 걸리는 시간, 붙여 넣을 명령, "이렇게 되면 성공" 확인, 용어 풀이. README의 시작하기도 같은 순서로 줄였다
+- 더블클릭 실행 앱은 저장소에 넣지 않고 기기마다 만든다. 로고 그림 파일 이름을 `logo-512-dark.png`·`logo-512-light.png`로 바꿨다
+
+### 수정
+- 다른 맥에서는 LM Studio preset `Qwen4 35B A3B`가 없어 모든 모델 요청이 거절되던 것(`Cannot find preset`). LM Studio에 있는 preset만 싣고, 없으면 모델 기본 설정으로 보낸다. `pixelcorp status`가 없는 preset을 알려 주고, 설정 창 저장 파일(`settings.json`)은 git에서 뺐다
+- 개발 서버의 허용 주소에 이 맥의 Tailscale 주소가 박혀 있던 것(`.ts.net` 전체로)
+- 리뷰 반영: 에이전트가 뺀 preset을 LLM 요청 단계가 환경변수 preset으로 다시 넣던 것, preset 폴더가 `LMSTUDIO_HOME`을 따르지 않던 것, 점검 제외 기본값이 보이는 이름을 쓰던 것(폴더 이름으로), 이름의 줄바꿈·특수문자(`$`·따옴표·`&`) 처리, 화면과 서버의 `.env` 해석 차이, 개발 서버를 끌 때 운영 빌드 manifest를 덮어쓰던 것, 새 실행 앱을 만들기 전에 옛 앱을 지우던 것, 자동 시작 plist 경로 이스케이프와 형식 검사, `ship.sh`의 `.env` 따옴표·백업 실패 경고, preset 확인 실패로 `pixelcorp status`가 멈추던 것
+
 ## 1.1.2 - 2026-12-22
 
 ### 변경

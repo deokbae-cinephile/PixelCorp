@@ -69,6 +69,13 @@ def free_other_models(model: str) -> None:
 # LLM_REQUIRED_PRESET을 정하면 모델이 그 추론 preset을 LM Studio의 기본 preset으로 쓰는지 확인한다 (생각 길이 상한 등을 고정하려는 경우).
 # preset은 추론 설정이라 lms load로 고를 수 없어, 쓰기 전에 지정돼 있는지 확인만 한다.
 # 기본은 빈 값(확인하지 않음): 모델 이름만 바꾸면 바로 쓸 수 있게 한다 (v3.1.0. 그 전에는 기본이 "Qwen4 35B A3B"였다)
+def _installed_required_preset() -> str:
+    """LLM_REQUIRED_PRESET이 LM Studio에 있을 때만 그 이름 (없는 preset을 실으면 LM Studio가 요청을 거절한다)"""
+    import settings
+    preset = required_preset()
+    return preset if preset and preset in settings.presets() else ""
+
+
 def required_preset() -> str:
     """확인할 preset 이름 (매번 읽어 테스트·운영 중에도 바꿀 수 있게). 빈 값이면 확인하지 않는다"""
     return os.getenv("LLM_REQUIRED_PRESET", "").strip()
@@ -180,15 +187,20 @@ class LLMClient:
         # 생각만 하다 빈손으로 끝나는 일이 잦아, 일찍 끊고 호출한 쪽이 "짧게 생각하라"며 다시 묻게 한다. 0이면 끄기
         self.think_limit = float(os.getenv("LLM_THINK_LIMIT_SECONDS", "150"))
     
-    async def chat(self, messages: List[Dict[str, str]], model: str = None, preset: str = "") -> str:
-        """채팅 완료 (지수 백오프 재시도). preset: 역할 설정의 preset (요청 본문에 싣는다, 없으면 LLM_REQUIRED_PRESET)"""
+    async def chat(self, messages: List[Dict[str, str]], model: str = None, preset: Optional[str] = None) -> str:
+        """채팅 완료 (지수 백오프 재시도). preset: 역할 설정의 preset (요청 본문에 싣는다).
+        None이면 LLM_REQUIRED_PRESET(LM Studio에 있을 때만), 빈 문자열이면 일부러 뺀 것이라 싣지도 확인하지도 않는다"""
+        # 역할 preset 없이 환경변수 preset을 쓸 때만 LM Studio 기본 preset 확인을 한다 (요청 본문의 역할 preset이 우선, v4.0.0)
+        from_env = preset is None
+        if from_env:
+            preset = _installed_required_preset()
         if model is None:
             # 에이전트와 같은 순서로 정한다 (DEVELOPMENT_MODEL 한 줄만 적어도 되게)
             from agents.base import BaseAgent
             model = BaseAgent.resolve_model()
         # 정해진 preset으로만 쓴다 (아니면 예외로 멈추고 호출한 단계가 이슈에 사유를 남긴다). 확인을 끈 경우는 건너뛴다
         # 역할 설정의 preset을 요청마다 실으면 LM Studio 기본 preset 확인은 하지 않는다 (요청 본문이 우선, v4.0.0)
-        if required_preset() and not preset:
+        if from_env and preset:
             await asyncio.to_thread(ensure_preset, model)
 
         last_error = None
@@ -233,7 +245,6 @@ class LLMClient:
     
     async def _stream(self, model: str, messages: List[Dict[str, str]], preset: str = "") -> str:
         """응답을 조각으로 받아 본문을 모은다. 본문 없이 생각만 think_limit초를 넘기면 끊고 빈 문자열을 돌려준다"""
-        preset = preset or required_preset()
         # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않고 요청 본문의 preset만 따른다(2026-12-17 실측).
         # preset을 실으면 샘플링 값도 preset을 따르도록 temperature는 보내지 않는다
         sampling = {"extra_body": {"preset": preset}} if preset else {"temperature": self.temperature}

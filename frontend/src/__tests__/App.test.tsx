@@ -36,8 +36,9 @@ vi.mock('../services/api', () => ({
 describe('App', () => {
   it('헤더에 로고가 표시된다', () => {
     render(<App />);
-    // Teko 폰트 텍스트 로고 확인
-    expect(screen.getByText('PixelCorp')).toBeInTheDocument();
+    // 로고는 앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)을 그대로 보인다
+    expect(screen.getByText(__APP_NAME__)).toBeInTheDocument();
+    expect(__APP_NAME__).not.toBe('');
   });
 
   it('현황판 섹션이 표시된다', () => {

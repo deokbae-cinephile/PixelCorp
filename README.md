@@ -7,7 +7,7 @@
 - [한눈에 보기](#한눈에-보기)
 - [기술 스택](#기술-스택)
 - [프로젝트 구조](#프로젝트-구조)
-- [개발 환경 설정](#개발-환경-설정)
+- [시작하기](#시작하기)
 - [관련 문서](#관련-문서)
 
 ## 한눈에 보기
@@ -50,28 +50,19 @@ docs/           설치·사용·흐름·구조·API·개발 문서
 ```
 파일별 역할은 [ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있어요.
 
-## 개발 환경 설정
-화면을 어떻게 쓰는지는 [사용 가이드(USER-GUIDE.md)](./docs/USER-GUIDE.md)를 보세요. 처음 설치한다면 [설치 안내(SETUP.md)](./docs/SETUP.md)를 차례로 따라 하면 돼요. 요약하면 이래요.
+## 시작하기
+처음이라면 **[설치 안내(SETUP.md)](./docs/SETUP.md)를 위에서부터 차례로** 따라 하세요. 개발을 몰라도 단계마다 붙여 넣을 명령과 "이렇게 되면 성공" 확인이 있어요(처음 약 1시간).
 
-```bash
-# 준비: macOS(Apple Silicon), Node.js 24 이상, Python 3.11 이상, Docker, LM Studio(모델 하나 받아 두기)
+큰 흐름은 이래요.
+1. 맥에 기본 프로그램과 Docker를 설치해요
+2. LM Studio로 AI 모델을 받아요
+3. GitHub 토큰을 만들고 CodeRabbit을 설치해요
+4. 이 저장소를 받아 `./scripts/setup.sh`를 실행하고, 설정 파일에 토큰과 모델 이름 두 줄을 적어요
+5. `pixelcorp on`으로 켜고 대시보드에서 첫 프로젝트를 만들어요
 
-# 1) 처음 설정 (여러 번 실행해도 안전해요. 에이전트가 작업 중일 때는 실행하지 마세요)
-./scripts/setup.sh
+화면에 보이는 이름은 **프로젝트 폴더 이름**을 따라요. 폴더 이름만 바꾸고 다시 켜면 로고·파비콘까지 바뀌어요([이름 바꾸기](./docs/SETUP.md#이름-바꾸기-회사명서비스명)).
 
-# 2) agent-server/.env 맨 위의 두 줄을 적고 setup.sh를 한 번 더 실행해요
-#    GITHUB_TOKEN=...        GitHub 토큰 (범위: repo, workflow)
-#    DEVELOPMENT_MODEL=...   LM Studio에 받아 둔 모델 이름 (세 역할의 기본 모델, 역할별로는 설정 창에서)
-
-# 3) 켜기·끄기·상태·화면 열기 (프로젝트 폴더의 "PixelCorp on" 앱을 더블클릭해도 켜져요)
-pixelcorp on
-pixelcorp status
-pixelcorp open
-
-# 검사
-cd agent-server && venv/bin/python -m pytest tests/
-cd frontend && npm run lint && npm test -- --run && npm run build && npm run test:e2e
-```
+개발자용 검사 명령은 [DEVELOPMENT.md](./docs/DEVELOPMENT.md#3-테스트)에 있어요.
 
 ## 관련 문서
 처음이라면 위에서부터 차례로 읽으면 돼요.

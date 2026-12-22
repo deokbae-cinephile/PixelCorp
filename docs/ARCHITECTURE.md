@@ -33,6 +33,7 @@
 ```
 main.py              앱 생성·시작/종료, 라우터 연결
 common.py            공용 설정(저장소 목록·버전·상수)
+app_name.py          앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)
 settings.py          역할별 모델·preset(settings.json, LM Studio 목록 읽기)
 routers/             issues(이슈·목록 캐시·진행 기록·새 프로젝트), kickoff(착수 질문·답변),
                      inspection(저장소 점검·자동 점검), settings(모델·preset), system(헬스·/api/status·/ws)
@@ -89,6 +90,8 @@ services/                 api(Zod 검증·목록 보관), secretary·nowWorking(
 styles/global.css         전역 스타일(CRT 테마)
 __tests__/                Vitest + Testing Library + axe
 ../e2e/                   Playwright
+../appName.ts             앱 이름(서버와 같은 규칙, 빌드 때 __APP_NAME__·index.html·manifest에 넣음)
+../scripts/brand-images.mjs  앱 이름으로 파비콘·로고·공유 이미지 그리기(scripts/rebrand.sh가 이름이 바뀌면 부름)
 ```
 
 ## 데이터 흐름

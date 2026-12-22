@@ -18,6 +18,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 import agent_runner
+import app_name
 import design_ref
 import onboarding
 import inspection_fix
@@ -468,7 +469,7 @@ class ProjectMixin:
             base = await asyncio.to_thread(github.default_branch, repo)
             pr = await asyncio.to_thread(
                 github.create_pr, repo, f"chore: 개발 뼈대 ({scaffold.framework_of(form)})",
-                f"관련 이슈: #{issue_number}\n\n공식 생성 도구로 만든 개발 뼈대와 CI, `dependabot.yml`입니다(PixelCorp가 자동으로 만듦).",
+                f"관련 이슈: #{issue_number}\n\n공식 생성 도구로 만든 개발 뼈대와 CI, `dependabot.yml`입니다({app_name.get()}가 자동으로 만듦).",
                 branch, base,
             )
             pr_number = pr["number"]

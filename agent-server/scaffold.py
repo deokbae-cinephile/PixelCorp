@@ -22,6 +22,7 @@ import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import app_name
 from logger import get_logger
 from project_setup import ProjectForm, java_only, uses_java
 
@@ -188,7 +189,7 @@ def ci_workflow(pm: str, scripts: List[str], pnpm_version: str = "", java: Optio
     install = {"npm": "npm ci", "yarn": "yarn install --frozen-lockfile", "pnpm": "pnpm install --frozen-lockfile",
                "bun": "bun install --frozen-lockfile"}.get(pm, "npm ci")
     head = (
-        "# 새 프로젝트 기본 CI (PixelCorp가 만듦): 패키지에 있는 스크립트와 Java 빌드만 돌린다\n"
+        f"# 새 프로젝트 기본 CI ({app_name.get()}가 만듦): 패키지에 있는 스크립트와 Java 빌드만 돌린다\n"
         "name: CI\n\n"
         "on:\n  pull_request:\n  push:\n    branches: [main]\n\n"
         "permissions:\n  contents: read\n\n"
@@ -239,7 +240,7 @@ _DEPENDABOT_PACKAGES = """  - package-ecosystem: "{eco}"
 def dependabot_yml(npm: bool = True, java: Optional[Tuple[str, str]] = None) -> str:
     """Dependabot: 의존성(npm·gradle·maven)과 GitHub Actions 업데이트 PR. 주 버전 업그레이드는 대개 코드 수정이
     필요해 CI가 깨지므로 자동 PR을 만들지 않는다"""
-    text = "# Dependabot: 의존성·GitHub Actions 업데이트 PR을 자동으로 만든다 (PixelCorp가 만듦)\nversion: 2\nupdates:\n"
+    text = f"# Dependabot: 의존성·GitHub Actions 업데이트 PR을 자동으로 만든다 ({app_name.get()}가 만듦)\nversion: 2\nupdates:\n"
     if npm:
         text += _DEPENDABOT_PACKAGES.format(eco="npm", folder="/")
     if java:
@@ -256,8 +257,12 @@ def dependabot_yml(npm: bool = True, java: Optional[Tuple[str, str]] = None) -> 
 
 
 # CodeRabbit 설정: 한국어로 리뷰하고, 사소한 지적을 줄이며(chill), 잠금 파일·문서는 리뷰하지 않는다 (PR 감시 시간을 줄이려고)
-CODERABBIT_YML = """# CodeRabbit 리뷰 설정 (PixelCorp가 만듦)
-language: "ko-KR"
+def coderabbit_yml() -> str:
+    """CodeRabbit 리뷰 설정 (맨 위 줄에 이 서비스 이름을 남긴다)"""
+    return f"# CodeRabbit 리뷰 설정 ({app_name.get()}가 만듦)\n" + _CODERABBIT_BODY
+
+
+_CODERABBIT_BODY = """language: "ko-KR"
 reviews:
   profile: chill
   path_filters:
@@ -293,7 +298,7 @@ def build_scaffold(repo_path: Path, form: ProjectForm) -> List[str]:
     workflows.mkdir(parents=True, exist_ok=True)
     (workflows / "ci.yml").write_text(ci_workflow(form.package_manager if js else "", scripts, pnpm_version, java), encoding="utf-8")
     (repo_path / ".github" / "dependabot.yml").write_text(dependabot_yml(npm=js, java=java), encoding="utf-8")
-    (repo_path / ".coderabbit.yaml").write_text(CODERABBIT_YML, encoding="utf-8")
+    (repo_path / ".coderabbit.yaml").write_text(coderabbit_yml(), encoding="utf-8")
     if js:
         gitignore = repo_path / ".gitignore"
         if "node_modules" not in (gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""):

@@ -49,6 +49,8 @@ def test_repo_health_api_inspects_owned_repos_and_caches(monkeypatch):
     from fastapi.testclient import TestClient
     import main
     from routers import inspection
+    # 제외 기본값은 폴더 이름이라 작업용 사본에서 달라진다: 이 테스트는 직접 정한다
+    monkeypatch.setenv("INSPECTION_EXCLUDE", "PixelCorp")
     monkeypatch.setenv("PIXELCORP_API_KEY", "k")
     inspection._cache.update(at=0.0, body=None)
     repos = [{"name": "a", "full_name": "o/a", "private": False}, {"name": "b", "full_name": "o/b", "private": False},

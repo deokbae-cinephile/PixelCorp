@@ -19,7 +19,7 @@ AI 개발 에이전트가 PixelCorp를 개발·테스트·배포할 때 지키�
 - **커밋**: 기능·화면 단위로 쪼갠다.
 - **버전**: `package.json`과 `CHANGELOG.md`의 버전을 PR에 함께 올린다. 기능 추가는 부 버전, 버그 수정·접근성 개선은 수 버전.
 - **리뷰(필수)**: PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시하고, 리뷰를 받은 뒤에만 병합한다.
-- **릴리스(필수)**: `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → `v<버전>` 태그와 GitHub 릴리스(본문은 CHANGELOG의 그 버전 절)까지 한다.
+- **릴리스(필수)**: `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → `v<버전>` 태그와 GitHub 릴리스(본문은 CHANGELOG의 그 버전 절) → 버전 백업(`.env`의 `RELEASE_BACKUP_SCRIPT`)까지 한다.
 
 ---
 
@@ -44,7 +44,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 - **PR 감시**: `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청하고(별 10개 미만 공개 저장소는 자동 리뷰가 없다), CI 실패·리뷰 지적은 개발자가 고친다(최대 3번). **CI 통과 + 리뷰 받음 + 새 지적 없음**이면 squash 병합한다. 병합 뒤 자동 QA(기본 브랜치 CI)가 통과하면 종료한다. 화면 작업은 레퍼런스와 기계 비교하는 디자인 QA(80점)도 거친다.
 - **멈춤**: 서버가 넘기지 못한 이슈는 그 칸에 두고 `status/stopped`와 사유 코멘트, 맥 알림·비서로 알린다. 상세 창 **다시 진행**이나 다른 칸으로 옮기면 다시 진행한다.
 - **자동 진행**: 대기 줄은 등록순, 중요도 높음만 맨 앞. 같은 저장소의 개발은 앞 PR이 끝난 뒤 시작한다. 새 프로젝트는 ROADMAP 1단계 작업을 이슈로 만들어 차례로 진행하고, 단계가 끝나면 다음 단계를 이어 간다.
-- **모델**: 역할마다 대시보드 설정 창에서 고른 모델·preset을 쓴다(기본 Qwen4-35B-A3B, preset `Qwen4 35B A3B`, LM Studio 문맥 131072). 모든 요청 본문에 그 역할의 `preset`을 싣는다(LM Studio는 API 요청에 모델 기본 preset을 적용하지 않는다).
+- **모델**: 역할마다 대시보드 설정 창에서 고른 모델·preset을 쓴다(기본 Qwen4-35B-A3B, preset `Qwen4 35B A3B`, LM Studio 문맥 131072). 모든 요청 본문에 그 역할의 `preset`을 싣는다(LM Studio는 API 요청에 모델 기본 preset을 적용하지 않는다). 그 preset이 LM Studio에 없으면 싣지 않는다(없는 preset은 요청이 거절된다).
 - **운영**: 개발자 MacBook Pro에서 `pixelcorp on`(또는 `scripts/start-servers.sh start`)으로 실행한다.
 
 ---
@@ -67,7 +67,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 ---
 
 ## 8. 화면(UI) 규칙
-- **제목·메타데이터**: 제목은 `PixelCorp` 하나. 설명은 `index.html`과 `public/manifest.json`에서 같은 문구.
+- **제목·메타데이터**: 제목은 앱 이름 하나(`.env`의 `APP_NAME`, 없으면 프로젝트 폴더 이름. 화면은 `__APP_NAME__`, `index.html`은 `%APP_NAME%`로 넣고 코드에 이름을 박지 않는다, `frontend/appName.ts`·`agent-server/app_name.py`). 설명은 `index.html`과 `public/manifest.json`에서 같은 문구.
 - **용어**: 화면·문서는 "우선순위" 대신 **중요도**(높음/보통/낮음). 라벨(`priority/*`)과 코드·API 이름(`priority`)은 그대로 둔다.
 - **한 화면**: 현황판·지금 하는 일·착수 질문·칸반 보드. 맨 위에서 당겼다 놓으면(터치) 새로 읽는다(읽는 동안 `role="status"`).
 - **헤더·현황판**: 헤더는 `sticky`. 현황판은 5칸(모바일도 한 줄), 숫자만, 0은 `-`. 칸을 누르면 보드의 그 단계(`stageAnchor`)로 150ms 스크롤(`services/scroll.ts`, 동작 줄이기면 바로 이동). 종료 칸은 저장소별로 접고 펼치며 기본은 접힘.
@@ -88,7 +88,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 
 ## 9. 운영 규칙 (자세한 방법은 `docs/DEVELOPMENT.md`, 설정 값은 `docs/SETUP.md`)
 - **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel과 GitHub 웹훅은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 연다.
-- **서버 실행**: `pixelcorp {on|off|restart|status|open|setup|logs}` 또는 `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 더블클릭 앱 `PixelCorp on.app`은 `scripts/install-launcher.sh`로 만든다. macOS 전용.
+- **서버 실행**: `pixelcorp {on|off|restart|status|open|setup|logs}` 또는 `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 더블클릭 앱 `<앱 이름> on.app`은 `scripts/rebrand.sh`가 기기마다 만든다(저장소에 넣지 않음). 폴더 이름·`APP_NAME`이 바뀌면 서버 시작 때 그림·앱·명령 링크·자동 시작 경로를 자동으로 맞춘다(`docs/SETUP.md` 이름 바꾸기). macOS 전용.
 - **이식성**: 경로·계정·접속 주소를 코드에 박지 않는다. 프로젝트 폴더는 스크립트 위치에서, 커밋 작성자는 `GITHUB_TOKEN` 계정에서 읽는다.
 - **모델 설정 순서**: 설정 창(`agent-server/settings.json`) → 역할 변수(`PLANNER_MODEL`·`DESIGNER_MODEL`) → `DEVELOPMENT_MODEL`(세 역할 공통) → `AGENT_MODEL` → `DEFAULT_MODEL` → `settings.DEFAULT_MODEL`. preset은 설정 창 → `LLM_REQUIRED_PRESET` → `Qwen4 35B A3B`.
 - **착수 답변**: 서버가 `## 💬 대표 답변` 코멘트를 남기고 기획을 이어 간다(`POST /api/kickoff/answer`, `approval.py`). 카드를 다른 칸으로 옮기면 기다리던 질문을 거두고 멈춤 표시도 지운다.
