@@ -311,6 +311,17 @@ describe('IssueModal', () => {
     expect(project.apis).toBe('TMDB https://developer.themoviedb.org');
   });
 
+  it('Vue를 고르면 컴포넌트 문서에 Histoire가 보이고, React에서는 보이지 않는다', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: '레파지토리' }));
+    await user.click(screen.getByRole('radio', { name: 'React' }));
+    expect(screen.queryByRole('radio', { name: 'Histoire' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Vue' }));
+    await user.click(screen.getByRole('radio', { name: 'Histoire' }));
+    expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Histoire/)).toBeInTheDocument();
+  });
+
   it('Spring Boot를 고르면 Java 빌드 도구를 따로 고르고 그대로 만든다', async () => {
     const user = userEvent.setup();
     mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-cinephile/api', issue: { number: 1, title: '', body: '' } });

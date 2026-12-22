@@ -46,8 +46,13 @@ export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: Pro
   },
   { key: 'backend_framework', label: '백엔드 프레임워크', options: () => ['Spring Boot', 'NestJS'], show: backReady },
   { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: frontChosen },
-  // Storybook은 고를 때만 넣는다 (2026-12-22 대표 결정: 자동으로 넣으면 기반 설정이 길어진다)
-  { key: 'component_docs', label: '컴포넌트 문서', options: () => ['넣지 않음', 'Storybook'], show: frontChosen },
+  // 컴포넌트 문서 도구는 고를 때만 넣는다 (2026-12-22 대표 결정: 자동으로 넣으면 기반 설정이 길어진다). Histoire는 Vue 전용
+  {
+    key: 'component_docs',
+    label: '컴포넌트 문서',
+    options: f => (f.frontend === 'Vue' ? ['넣지 않음', 'Storybook', 'Histoire'] : ['넣지 않음', 'Storybook']),
+    show: frontChosen
+  },
   { key: 'db', label: 'DB', options: () => ['PostgreSQL', 'MySQL', 'MongoDB'], show: f => backReady(f) && !!f.backend_framework },
   // ORM은 백엔드 프레임워크 언어에 맞는 것만
   {
@@ -76,7 +81,7 @@ export function autoTools(form: ProjectForm): string[] {
   const back = hasBack(form.project_type) ? form.backend_framework : undefined;
   if (front) {
     tools.push('Vitest', 'Playwright');
-    if (form.component_docs === 'Storybook') tools.push('Storybook');
+    if (form.component_docs === 'Storybook' || form.component_docs === 'Histoire') tools.push(form.component_docs);
     if (form.baas === '목 데이터(MSW)') tools.push('MSW');
   }
   if (back === 'Spring Boot') tools.push('Spring Security', 'JUnit 5', 'Spring Web');

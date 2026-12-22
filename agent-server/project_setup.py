@@ -33,7 +33,7 @@ CHOICES = {
     "orm": {"Prisma", "Drizzle ORM", "Spring Data JPA", "MyBatis"},
     "build_tool": set(JAVA_BUILD),
     # 컴포넌트 문서 도구는 고를 때만 넣는다 (2026-12-22 대표 결정: 자동으로 넣으면 기반 설정이 길어진다)
-    "component_docs": {"Storybook", "넣지 않음"},
+    "component_docs": {"Storybook", "Histoire", "넣지 않음"},
 }
 # 유형마다 보이는 항목 (유형에 맞지 않는 값은 버린다)
 _FRONT_FIELDS = {"frontend", "style", "state", "baas", "component_docs"}
@@ -53,7 +53,7 @@ DEPLOY_TARGETS = {"Vercel", "Netlify", "Cloudflare Pages", "GitHub Pages"}
 BACKEND_STACK = {"Next.js Route Handlers", "Supabase", "PostgreSQL", "MySQL", "MongoDB", "NestJS", "Spring Boot",
                  "Prisma", "Drizzle ORM", "Spring Data JPA", "MyBatis", "Auth.js", "Spring Security", "Spring Web"}
 # 양식에서 고르지 않아도 함께 넣는 테스트·문서 도구
-TEST_TOOLS = {"Vitest", "Playwright", "Storybook", "JUnit 5"}
+TEST_TOOLS = {"Vitest", "Playwright", "Storybook", "Histoire", "JUnit 5"}
 
 
 def _clean(value: Any, limit: int) -> str:
@@ -152,6 +152,9 @@ def _drop_mismatched(choices: Dict[str, str]) -> None:
     state, front = choices.get("state"), choices.get("frontend")
     if (state == "Pinia" and front != "Vue") or (state in ("Zustand", "Jotai") and front == "Vue"):
         choices.pop("state")
+    # Histoire는 Vue 전용 컴포넌트 문서 도구다
+    if choices.get("component_docs") == "Histoire" and front != "Vue":
+        choices.pop("component_docs")
     orm, back, db = choices.get("orm"), choices.get("backend_framework"), choices.get("db")
     if orm:
         allowed = JAVA_ORM if back == "Spring Boot" else {"Prisma", "Drizzle ORM"}
@@ -167,8 +170,8 @@ def auto_tools(choices: Dict[str, str], project_type: str = "frontend") -> List[
     front, back = choices.get("frontend"), choices.get("backend_framework")
     if front:
         tools += ["Vitest", "Playwright"]
-        if choices.get("component_docs") == "Storybook":
-            tools.append("Storybook")
+        if choices.get("component_docs") in ("Storybook", "Histoire"):
+            tools.append(choices["component_docs"])
         if choices.get("baas") == "목 데이터(MSW)":
             tools.append("MSW")
     if back == "Spring Boot":
