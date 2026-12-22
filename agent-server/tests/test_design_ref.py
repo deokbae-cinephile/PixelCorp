@@ -167,3 +167,25 @@ def test_최소_통과_점수는_90점이다(monkeypatch):
     import importlib
     monkeypatch.delenv("DESIGN_QA_PASS_SCORE", raising=False)
     assert importlib.reload(design_ref).PASS_SCORE == 90
+
+
+def test_상단_작업은_첫_화면_위쪽만_비교하고_아래_목록으로_감점하지_않는다():
+    """wavve-copy-8 #12 '홈 (상단)': 다음 작업(#13 홈 하단) 몫인 아래 목록이 없다고 감점돼 69점이었다"""
+    app = {**FULL, "regions": REF["regions"][:2], "sections": REF["regions"][:2], "page_h": 600, "footer": None}
+    score, diffs = design_ref.compare(FULL, app, home=True, top=True)
+    assert score == 100 and diffs == []
+    # 하단 작업은 아래까지 본다
+    score, _ = design_ref.compare(FULL, app, home=True, top=False)
+    assert score < 100
+
+
+def test_상단_작업을_알아본다():
+    assert design_ref.is_top_task("홈 (상단): 글로벌 헤더·내비게이션 + 슬라이드 배너")
+    assert not design_ref.is_top_task("홈 (하단): 카드 로우 + 푸터")
+
+
+def test_같은_계열_글꼴은_같다고_본다():
+    """'Pretendard Variable'과 'Pretendard'는 같은 계열이다 (wavve-copy-8 #12에서 다르다고 감점)"""
+    app = {**REF, "font": '"Pretendard Variable", Pretendard, -apple-system, sans-serif'}
+    assert design_ref.compare(REF, app, home=False) == (100, [])
+    assert design_ref.compare(REF, {**REF, "font": "Inter, sans-serif"}, home=False)[0] < 100

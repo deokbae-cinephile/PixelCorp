@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.6.3 - 2026-12-23
+
+### 수정
+- 화면을 위·아래로 나눈 작업 중 '(상단)' 작업이 다음 '(하단)' 작업 몫인 아래 목록 때문에 디자인 QA에서 감점되던 것. 상단 작업은 헤더·배너·색·글꼴만 비교한다
+- 같은 계열 글꼴(`Pretendard Variable`과 `Pretendard`)을 다른 글꼴로 보던 것
+
 ## 1.6.2 - 2026-12-22
 
 ### 수정
