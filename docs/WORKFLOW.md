@@ -182,17 +182,19 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 | 스타일 | Tailwind CSS · vanilla-extract · Sass | 프론트엔드 프레임워크를 고른 뒤 |
 | 상태 관리 | React·Next.js: TanStack Query · Zustand · Jotai / Vue: TanStack Query · Pinia | 프론트엔드 프레임워크를 고른 뒤 |
 | 컴포넌트 문서 | 넣지 않음(기본) · Storybook · Histoire(Vue만) | 프론트엔드 프레임워크를 고른 뒤 |
+| BaaS / 간이 서버 | Supabase · 목 데이터(MSW) | 프론트엔드 유형에서 프론트엔드 프레임워크를 고른 뒤(풀스택·모노레포는 백엔드가 맡아 묻지 않고 서버도 버린다) |
 | 백엔드 프레임워크 | Spring Boot(기본) · NestJS | 백엔드는 바로, 풀스택·모노레포는 프론트엔드를 고른 뒤 |
-| BaaS / 간이 서버 | Supabase · 목 데이터(MSW) | 프론트엔드 프레임워크를 고른 뒤 |
 | DB | PostgreSQL · MySQL · MongoDB | 백엔드 프레임워크를 고른 뒤 |
 | ORM | NestJS: Prisma · Drizzle ORM(MongoDB면 Prisma만) / Spring Boot: Spring Data JPA · MyBatis(MongoDB면 묻지 않음) | DB를 고른 뒤 |
 | Java 빌드 도구 | Gradle(기본) · Maven | Spring Boot일 때 |
 | 패키지 매니저 | pnpm · npm · bun · yarn | JS/TS 프레임워크(프론트엔드 프레임워크나 NestJS)를 고른 뒤 |
 | 디자인 레퍼런스 | 주소·설명(한 줄에 하나) | 백엔드가 아닐 때 |
 
+**필수**: 보이는 고르는 칸 중 컴포넌트 문서(기본 넣지 않음)를 뺀 칸은 모두 골라야 만든다. 비어 있으면 화면은 그 칸마다 오류를 연결하고(`aria-describedby`, 보기에 `aria-invalid`) 첫 오류 칸으로 초점을 옮기며, 서버도 422로 거부한다(`project_setup.missing_required`).
+
 그 밖에 저장소 이름, 공개 여부(기본 공개), 서비스 개요, 기타 스택, 주요 기능, 외부 API(이름·문서 주소만. 키처럼 보이는 값은 서버가 `[키 삭제됨]`으로 바꾼다)를 받는다.
 
-**호환 도구 자동 추가**(`project_setup.auto_tools`): 프론트엔드 프레임워크가 있으면 Vitest·Playwright, 컴포넌트 문서에서 고르면 Storybook이나 Histoire, 목 데이터면 MSW. Spring Boot면 Spring Security·JUnit 5·Spring Web, JS/TS 풀스택(Next.js나 NestJS가 있는 풀스택·모노레포)이면 Auth.js. 양식은 도구마다 넣는 이유를 한 줄씩 보인다(`TOOL_REASONS`).
+**호환 도구 자동 추가**(`project_setup.auto_tools`): 프론트엔드 프레임워크가 있으면 Vitest·Playwright, 컴포넌트 문서에서 고르면 Storybook이나 Histoire, 목 데이터면 MSW. Spring Boot면 Spring Security·JUnit 5·Spring Web, JS/TS 풀스택(Next.js나 NestJS가 있는 풀스택·모노레포)이면 Auth.js. 양식은 **함께 넣는 도구** 목록에 도구 이름과 넣는 이유를 한 줄씩 보인다(`TOOL_REASONS`).
 
 **개발 뼈대**(`scaffold.py`, 공식 생성 도구를 서버가 직접 실행):
 - 프론트엔드: create-vite(React·Vue)·create-next-app. NestJS 백엔드: Nest CLI. 모노레포: create-turbo·create-nx-workspace.
