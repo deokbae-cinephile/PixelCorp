@@ -330,6 +330,14 @@ def test_plan_items_drop_foreign_letters_and_deploy_tasks():
     assert "목록 화면" in titles
 
 
+def test_1단계_작업도_12개까지만_만든다():
+    """2단계부터와 같은 기준 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 14개가 모두 이슈가 됐다)"""
+    md = "## Phase 1\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, 15))
+    items = pf.plan_items(md)
+    assert len(items) == pf.MAX_STAGE_ITEMS
+    assert items[0][0] == pf.DESIGN_ITEM[0]  # 디자인 기준 작업이 맨 앞이고 그것까지 세어 12개
+
+
 @pytest.mark.parametrize("title, screen", [
     ("아키텍처: src/ 하위 폴더 구조 및 라우트 그룹 정의", False),
     ("코드 품질: ESLint 10 + Prettier 포맷터 규칙 통일", False),

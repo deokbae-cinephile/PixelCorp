@@ -255,7 +255,8 @@ def plan_items(md: str) -> List[Tuple[str, str]]:
     items = [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
     if not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
-    return items
+    # 1단계도 2단계부터와 같이 12개까지만 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다)
+    return items[:MAX_STAGE_ITEMS]
 
 
 def item_stage(body: Optional[str]) -> Optional[int]:
