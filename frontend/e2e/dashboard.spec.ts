@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { appName } from '../appName.ts';
 
 // 화면 흐름만 검사하도록 API 응답을 가짜로 돌려준다 (실제 서버·GitHub에 접속하지 않는다)
 const ISSUES = [
@@ -59,7 +60,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진행 기록을 본다', async ({ page }) => {
-  await expect(page).toHaveTitle(/PixelCorp/);
+  // 제목은 앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)
+  await expect(page).toHaveTitle(appName());
   const board = page.getByRole('region', { name: '대시보드' });
   for (const name of ['대기', '기획', '디자인', '개발', '종료']) {
     await expect(board.getByText(name, { exact: true }).first()).toBeVisible();

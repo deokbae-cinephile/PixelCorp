@@ -8,13 +8,13 @@
   "theme_color": "#020802",
   "icons": [
     {
-      "src": "/pixelcorp_teko_512x512_dark.png",
+      "src": "/logo-512-dark.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/pixelcorp_teko_512x512_light.png",
+      "src": "/logo-512-light.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
