@@ -217,8 +217,27 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, 
             gap = abs(visual(ref_r) - visual(app_r))
             part(10, 10 if gap <= 0.25 else 5 if gap <= 0.5 else 0,
                  f"첫 화면의 이미지 영역(배너·포스터 목록) 비율: 레퍼런스 {visual(ref_r):.0%}, 지금 {visual(app_r):.0%}")
+        # 첫 화면 아래(목록·프로모·푸터): 레퍼런스를 끝까지 찍은 값이 있을 때만 본다
+        ref_b, app_b = below(ref), below(app)
+        if ref_b:
+            ratio = min(len(ref_b), len(app_b)) / max(len(ref_b), len(app_b), 1)
+            part(10, round(10 * ratio), f"첫 화면 아래 영역: 레퍼런스는 {len(ref_b)}개({_rows(ref_b)}), 지금 {len(app_b)}개"
+                 + (f"({_rows(app_b)})" if app_b else ""))
+            listy = lambda rows: sum(1 for r in rows if (r.get("imgs") or 0) > 2)
+            part(5, 5 if abs(listy(ref_b) - listy(app_b)) <= 1 else 0,
+                 f"첫 화면 아래 이미지 목록(포스터 행 등): 레퍼런스 {listy(ref_b)}개, 지금 {listy(app_b)}개")
     score = round(got / total * 100) if total else 100
     return score, diffs
+
+
+def below(view: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """첫 화면(뷰포트 높이) 아래에서 시작하는 영역 (끝까지 스크롤해 찍은 sections에서)"""
+    top = int(view.get("view_h") or 0)
+    return [s for s in (view.get("sections") or []) if top and int(s.get("y") or 0) >= top]
+
+
+def _rows(rows: List[Dict[str, Any]]) -> str:
+    return ", ".join(f"{r.get('h')}px·{r.get('imgs')}장" for r in rows[:12])
 
 
 def _box(hero: Dict[str, Any]) -> str:
@@ -244,6 +263,12 @@ def summary(ref: Dict[str, Any]) -> str:
     regions = ref.get("regions") or []
     if regions:
         lines.append("- 첫 화면 영역(위에서부터 높이·이미지 수): " + ", ".join(f"{r.get('h')}px·{r.get('imgs')}장" for r in regions[:10]))
+    rest = below(ref)
+    if rest:
+        lines.append(f"- 첫 화면 아래 영역(위에서부터 높이·이미지 수, 페이지 전체 높이 {ref.get('page_h')}px): {_rows(rest)}")
+    footer = ref.get("footer")
+    if footer:
+        lines.append(f"- 푸터: 높이 {footer.get('h')}px, 배경 {footer.get('bg')}")
     return "\n".join(lines)
 
 
@@ -270,17 +295,19 @@ function extract() {
     for (const c of [s.backgroundColor, s.color, s.borderBottomColor])
       if (sat(c) > 0.45 && !/^rgb\((0, 0, 238|85, 26, 139)\)$/.test(c)) counts[c] = (counts[c] || 0) + 1;
   }
-  const regions = [];
+  // sections: 페이지 끝(푸터)까지의 영역, regions: 그중 첫 화면 근처(화면 두 장 높이까지)
+  const sections = [];
   const walk = (el, depth) => { for (const c of el.children) { if (!vis(c) || getComputedStyle(c).position === "fixed") continue;
     const r = c.getBoundingClientRect(); const y = r.top + scrollY;
-    if (y > innerHeight * 2) continue;
     // 화면을 거의 다 채우는 감싸는 상자는 영역이 아니라 안으로 더 들어가 본다
     if (r.width >= innerWidth * 0.6 && r.height >= 40 && r.height < innerHeight * 0.9)
-      regions.push({ tag: c.tagName.toLowerCase(), y: Math.round(y), h: Math.round(r.height), bg: bgOf(c),
+      sections.push({ tag: c.tagName.toLowerCase(), y: Math.round(y), h: Math.round(r.height), bg: bgOf(c),
         imgs: c.querySelectorAll("img, picture, video, [style*=background-image]").length });
     else if (depth < 6) walk(c, depth + 1); } };
   walk(document.body, 0);
-  regions.sort((a, b) => a.y - b.y);
+  sections.sort((a, b) => a.y - b.y);
+  const regions = sections.filter((s) => s.y <= innerHeight * 2);
+  const foot = [...document.querySelectorAll("footer, [role=contentinfo]")].find(vis);
   // 본문 시작 위치: 화면 안에 다 보이는 글자·그림·버튼의 왼쪽 끝 중 두 번 이상 나오는 가장 작은 값 (8px 단위로 묶는다)
   const lefts = {};
   for (const e of document.querySelectorAll("img, svg, picture, video, a, button, h1, h2, h3, h4, p, span, input, li")) {
@@ -314,7 +341,8 @@ function extract() {
   return { content_left, nav_count: nav_labels.length, nav_labels: nav_labels.slice(0, 12), nav_icons, hero, background: bgOf(main), text: getComputedStyle(main).color,
     font: getComputedStyle(document.body).fontFamily, accents: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]),
     header_height: header ? Math.round(header.getBoundingClientRect().height) : 0, header_bg: header ? bgOf(header) : "",
-    regions: regions.slice(0, 15) };
+    regions: regions.slice(0, 15), sections: sections.slice(0, 40), view_h: innerHeight,
+    page_h: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight), footer: foot ? { h: Math.round(foot.getBoundingClientRect().height), bg: bgOf(foot) } : null };
 }
 (async () => {
   const browser = await chromium.launch();
@@ -332,9 +360,25 @@ function extract() {
     await page.evaluate(() => { for (const e of document.querySelectorAll("body *")) { const s = getComputedStyle(e);
       if (s.position === "fixed") { const r = e.getBoundingClientRect(); if (r.width * r.height >= innerWidth * innerHeight * 0.4) e.style.display = "none"; } }
       document.documentElement.style.overflow = "auto"; document.body.style.overflow = "auto"; }).catch(() => {});
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: `${process.env.OUT}/${process.env.PREFIX}-${name}.png` });
+    // 끝까지 천천히 내려 지연 로딩 그림·목록을 불러온 뒤 맨 위로 돌아온다 (무한 스크롤 사이트를 위해 30000px까지).
+    // wavve는 html 높이가 화면 높이(900px)라 그것만 보면 한 번도 내려가지 않았다 → body와 안쪽 스크롤 상자까지 함께 내린다
+    await page.evaluate(async () => {
+      const boxes = [...document.querySelectorAll("body *")].filter((e) => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+      const tall = Math.min(30000, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, ...boxes.map((e) => e.scrollHeight)));
+      for (let y = 0; y < tall; y += Math.round(innerHeight * 0.8)) {
+        window.scrollTo(0, y); document.body.scrollTop = y; for (const e of boxes) e.scrollTop = y;
+        await new Promise((r) => setTimeout(r, 350)); }
+      window.scrollTo(0, 0); document.body.scrollTop = 0; for (const e of boxes) e.scrollTop = 0; }).catch(() => {});
+    await page.waitForTimeout(800);
+    // 첫 화면 값은 원래 창 크기에서 잰다
     out[name] = await page.evaluate(extract);
+    // 화면 밖 목록 그림을 다시 비우는 사이트(wavve)가 있어, 창을 페이지 높이만큼 늘려 모든 영역이 한꺼번에 보이게 한 뒤 찍고 아래 영역을 다시 잰다
+    const tall = Math.min(16000, Math.max(height, out[name].page_h || 0));
+    await page.setViewportSize({ width, height: tall }).catch(() => {});
+    await page.waitForTimeout(2500);
+    const full = await page.evaluate(extract).catch(() => null);
+    if (full && full.sections) out[name].sections = full.sections;
+    await page.screenshot({ path: `${process.env.OUT}/${process.env.PREFIX}-${name}.png`, fullPage: true });
     await page.close();
   }
   fs.writeFileSync(`${process.env.OUT}/${process.env.PREFIX}.json`, JSON.stringify(out, null, 2));

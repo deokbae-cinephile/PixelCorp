@@ -98,3 +98,13 @@ def test_풀페이지는_모든_폭에서_창_폭과_같고_max_width가_없을_
     """폭이 늘어나기만 해서는 75%·max-width 같은 고정 폭을 풀페이지로 잘못 본다 (CodeRabbit 지적)"""
     task = designer.design_doc_task(["https://example.com"])
     assert "max-width" in task and "모든 창 폭" in task
+
+
+def test_디자이너는_끝까지_스크롤해_찍고_푸터까지_영역을_하나씩_적는다():
+    """wavve-copy-6: '클릭·스크롤로 둘러보지 않는다' 지시 때문에 아래 목록이 빈 채로 찍히고 영역 표가 '5~n'으로 뭉뚱그려졌다"""
+    import designer
+    task = designer.design_doc_task(["https://www.wavve.com/"])
+    assert "끝까지" in task and "스크롤" in task and "푸터" in task
+    assert "클릭·스크롤로 다른 화면을 둘러보지 않습니다" not in task
+    steps = designer.reference_steps(["https://www.wavve.com/"])
+    assert "끝까지" in steps
