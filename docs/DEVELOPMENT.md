@@ -42,7 +42,7 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 - 커밋은 Conventional Commits(`feat:`·`fix:`·`refactor:`·`test:`·`docs:`·`chore:`)로 쓴다.
 - 버전은 `frontend/package.json`(`npm version X --no-git-tag-version`)과 `CHANGELOG.md`에 함께 올린다. 기능은 부 버전, 버그 수정·문서는 수 버전.
 - PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시한다.
-- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스 → 버전 백업까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
+- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(리뷰가 있거나 지적이 없어 CodeRabbit 검사만 통과했으면 인정, 아니면 병합 거부) → squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스 → 버전 백업까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
 - **버전 백업**: `agent-server/.env`에 `RELEASE_BACKUP_SCRIPT=백업 스크립트 경로`를 적으면 릴리스 직후 그 스크립트를 돌린다(경로는 기기마다 달라 코드에 두지 않음, 비우면 건너뜀). 이 맥은 `~/Documents/Archive/Backup/backup.sh`로, 태그마다 소스와 릴리스 노트를 `~/Documents/Archive/Backup/<저장소>/<태그>/`에 받고 이미 받은 태그는 건너뛴다(매일 자동 실행도 따로 돈다).
 
 ## 3. 테스트

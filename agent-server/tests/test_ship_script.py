@@ -13,7 +13,7 @@ SHIP = Path(__file__).resolve().parents[2] / "scripts" / "ship.sh"
 FAKE_GH = r"""#!/bin/bash
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
-  "pr checks") printf 'backend\tpass\t1s\thttps://x\t\n' ;;
+  "pr checks") printf 'backend\tpass\t1s\thttps://x\t\n'; [ -n "$FAKE_CODERABBIT" ] && printf 'CodeRabbit\t%s\t2m\thttps://x\t\n' "$FAKE_CODERABBIT" ;;
   "pr view")
     [ -n "$FAKE_FAIL" ] && exit 1
     q=""; while [ $# -gt 0 ]; do [ "$1" = "-q" ] && q="$2"; shift; done
@@ -137,3 +137,15 @@ def test_env의_따옴표_친_백업_경로도_읽는다(tmp_path):
     marker = tmp_path / "ran"
     result = _ship_with_backup(tmp_path, f"touch {marker}\necho DONE\n", env_line='RELEASE_BACKUP_SCRIPT="{backup}"')
     assert marker.exists(), result.stdout + result.stderr
+
+
+def test_지적이_없어_리뷰_대신_검사만_통과해도_리뷰를_받은_것으로_본다(tmp_path):
+    """CodeRabbit은 지적이 없으면 정식 리뷰 없이 코멘트와 검사 통과만 남긴다 (PR #5: 병합이 막혔다)"""
+    _result, calls = _ship(tmp_path, [], extra_env={"FAKE_CODERABBIT": "pass"})
+    assert "pr merge fix/x" in calls
+
+
+def test_CodeRabbit_검사를_건너뛰었으면_리뷰가_없는_것이다(tmp_path):
+    """리뷰를 요청하지 않아 건너뛴(skipping) 검사는 리뷰로 치지 않는다"""
+    result, calls = _ship(tmp_path, [], extra_env={"FAKE_CODERABBIT": "skipping"})
+    assert result.returncode != 0 and "pr merge" not in calls
