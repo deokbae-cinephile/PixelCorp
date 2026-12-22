@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { StageBoard } from './components/StageBoard';
 import { IssueModal } from './components/IssueModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -13,7 +13,7 @@ import { issueAnchor } from './services/format';
 import { fastScrollIntoView, fastScrollTo } from './services/scroll';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
-import { PULL_THRESHOLD, usePullToRefresh } from './hooks/usePullToRefresh';
+import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { applyWsMessage, needsIssueReload } from './services/wsMessages';
 
 // v4.0.0: 현황·점검 탭과 Swiper를 없애고 화면 하나(현황판·지금 하는 일·착수 질문·보드)로 둔다
@@ -110,7 +110,9 @@ function App() {
       issueCache.write(data);
     }
   }, [fetchIssues]);
-  const { pull, refreshing } = usePullToRefresh(reloadAll);
+  const pullContentRef = useRef<HTMLDivElement>(null);
+  const pullIndicatorRef = useRef<HTMLDivElement>(null);
+  const { armed, refreshing } = usePullToRefresh(reloadAll, pullContentRef, pullIndicatorRef);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   return (
@@ -124,20 +126,28 @@ function App() {
           </div>
         </header>
 
-        {/* 당겨서 새로고침 안내: 당기는 거리만큼 보이고, 읽는 동안에는 상태로 알린다 */}
-        {(pull > 0 || refreshing) && (
-          <div
-            className="flex items-center justify-center text-sm text-crt-dim overflow-hidden"
-            style={{ height: refreshing ? 40 : pull }}
-            aria-hidden={!refreshing}
-          >
-            {refreshing ? '새로 읽는 중...' : pull >= PULL_THRESHOLD ? '놓으면 새로 읽어요' : '당겨서 새로고침'}
-          </div>
-        )}
         <p role="status" className="sr-only">
           {refreshing ? '목록을 새로 읽는 중입니다' : ''}
         </p>
 
+        {/* 당겨서 새로고침: 내용 전체가 손가락을 따라 내려오고(transform), 그 위 헤더 밑에 숨어 있던 안내가 드러난다 */}
+        <div ref={pullContentRef} data-testid="pull-content" className="relative flex-1 flex flex-col will-change-transform">
+          <div
+            ref={pullIndicatorRef}
+            aria-hidden="true"
+            className="absolute inset-x-0 -top-14 h-14 flex items-center justify-center gap-2 text-sm text-crt-fg opacity-0"
+          >
+            {refreshing ? (
+              // 읽는 동안 도는 표시 (동작 줄이기면 멈춘다)
+              <span className="inline-block w-4 h-4 border-2 border-crt-fg border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
+            ) : (
+              // 당긴 만큼 돌고, 문턱을 넘으면 위를 향한다
+              <span className="inline-block glow" style={{ transform: armed ? 'rotate(180deg)' : 'rotate(min(var(--pull-turn, 0deg), 170deg))', transition: 'transform 160ms ease-out' }}>
+                ↓
+              </span>
+            )}
+            <span>{refreshing ? '새로 읽는 중...' : armed ? '놓으면 새로 읽어요' : '당겨서 새로고침'}</span>
+          </div>
         {/* 하단 고정 비서·설정(56px 두 개)과 버튼이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
         <main className="flex-1 pb-36">
           {/* 현황판: 대기 · 기획 · 디자인 · 개발 · 종료 이슈 수, 누르면 그 칸으로 이동 */}
@@ -161,6 +171,7 @@ function App() {
             )}
           </div>
         </main>
+        </div>
 
         {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기 */}
         {showScrollTop && (

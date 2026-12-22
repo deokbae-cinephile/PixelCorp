@@ -94,7 +94,31 @@ describe('App 당겨서 새로고침', () => {
     await touch('touchstart', 10);
     await touch('touchmove', 120);
     expect(screen.getByText('놓으면 새로 읽어요')).toBeInTheDocument();
+    // 화면 내용이 손가락을 따라 내려오되, 고무줄처럼 당긴 거리보다 덜 내려온다 (높이를 바꾸지 않고 transform으로)
+    const content = screen.getByTestId('pull-content');
+    expect(content.style.transform).toBe('translate3d(0px, 55px, 0px)');
     await touch('touchend', 120);
     await vi.waitFor(() => expect(vi.mocked(api.getIssues).mock.calls.length).toBeGreaterThan(before));
+    // 다 읽으면 끊김 없이 제자리로 미끄러져 돌아간다
+    await vi.waitFor(() => expect(content.style.transform).toBe('translate3d(0px, 0px, 0px)'));
+    expect(content.style.transition).toContain('transform');
+  });
+
+  it('당기는 동안에는 화면을 다시 그리지 않는다 (손가락이 움직일 때마다 대시보드 전체가 다시 그려져 끊겼다)', async () => {
+    render(<App />);
+    const touch = (type: string, y: number) =>
+      act(() => {
+        window.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [{ clientY: y } as Touch] }));
+      });
+    await touch('touchstart', 10);
+    await touch('touchmove', 30);
+    const content = screen.getByTestId('pull-content');
+    const indicator = screen.getByText('당겨서 새로고침');
+    await touch('touchmove', 50);
+    await touch('touchmove', 70);
+    // 같은 노드가 그대로 있고 위치만 바뀐다
+    expect(screen.getByText('당겨서 새로고침')).toBe(indicator);
+    expect(content.style.transform).toBe('translate3d(0px, 30px, 0px)');
+    await touch('touchend', 70);
   });
 });

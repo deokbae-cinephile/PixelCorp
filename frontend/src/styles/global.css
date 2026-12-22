@@ -392,11 +392,11 @@ body {
  * 페이지 배경색과 일치시키기 위해 overscroll-behavior를 설정합니다.
  */
 html {
-  /* Android, iOS에서 pull-to-refresh 동작 제어 */
-  overscroll-behavior-y: contain;
+  /* 브라우저 기본 당겨서 새로고침·바운스를 꺼서 화면의 당기기 동작과 겹쳐 떨리지 않게 한다 */
+  overscroll-behavior-y: none;
 }
 
 body {
-  /* 스크롤 가능 영역 밖으로 드래그할 때의 동작 제어 */
-  overscroll-behavior-y: contain;
+  /* 기본 바운스를 꺼서 화면의 당기기 동작만 보이게 한다 */
+  overscroll-behavior-y: none;
 }
