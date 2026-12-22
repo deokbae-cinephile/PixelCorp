@@ -41,9 +41,21 @@ describe('App', () => {
     expect(__APP_NAME__).not.toBe('');
   });
 
-  it('현황판 섹션이 표시된다', () => {
+  it('현황판 섹션이 표시된다', async () => {
     render(<App />);
-    expect(screen.getByLabelText('현황판')).toBeInTheDocument();
+    expect(await screen.findByLabelText('현황판')).toBeInTheDocument();
+  });
+
+  it('처음 불러오는 동안에는 헤더 아래 전체에 불러오는 중 화면만 보인다 (현황판이 0건처럼 보이지 않게)', async () => {
+    const { api } = await import('../services/api');
+    let finish: (v: never[]) => void = () => {};
+    vi.mocked(api.getIssues).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    render(<App />);
+    // 읽는 중임을 화면 읽기 프로그램에도 알린다
+    expect(screen.getByText('대시보드를 불러오는 중...').closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByLabelText('현황판')).not.toBeInTheDocument();
+    await act(async () => finish([]));
+    expect(await screen.findByLabelText('현황판')).toBeInTheDocument();
   });
 
   it('이슈 등록 플로팅 버튼이 표시된다', () => {
@@ -75,7 +87,7 @@ describe('App', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: '현황판' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '현황판' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '설정' }));
     expect(await screen.findByRole('dialog', { name: '설정' })).toBeInTheDocument();
   });
