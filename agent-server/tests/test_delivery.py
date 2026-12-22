@@ -844,7 +844,7 @@ async def test_디자인_QA가_미달이면_차이를_고친_뒤_병합한다():
     """화면 작업 PR은 병합 전에 레퍼런스와 같은 크기로 찍어 기계로 비교한다 (2026-12-19 대표 결정, wavve-copy 유사도 약 40점)"""
     import design_ref
     gh = make_github([OK])
-    verdicts = [(40, ["헤더: 레퍼런스는 높이 74px 헤더가 있는데 지금은 없음"]), (85, [])]
+    verdicts = [(40, ["헤더: 레퍼런스는 높이 74px 헤더가 있는데 지금은 없음"]), (95, [])]
     check = AsyncMock(side_effect=lambda: verdicts.pop(0))
     fixer = AsyncMock(return_value=True)
     result = await DeliveryPipeline(gh, fixer, sleep=AsyncMock(), design_check=check).run("o/r", 1, 7, "b")

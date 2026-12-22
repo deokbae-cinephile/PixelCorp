@@ -120,8 +120,8 @@ def test_첫_화면_작업을_알아본다():
 def test_사전_비교를_통과한_커밋이면_QA가_그_결과를_쓴다(tmp_path, monkeypatch):
     """품질 최소 기준은 개발자가 맞춰 온다: 같은 커밋을 QA에서 다시 찍지 않는다 (2026-12-19 대표 지시)"""
     monkeypatch.setenv("DESIGN_QA_DIR", str(tmp_path))
-    design_ref.save_result("o/r", 5, tmp_path, 82, ["배너 높이"], sha="abc")
-    assert design_ref.passed_before("o/r", 5, "abc") == (82, ["배너 높이"])
+    design_ref.save_result("o/r", 5, tmp_path, 92, ["배너 높이"], sha="abc")
+    assert design_ref.passed_before("o/r", 5, "abc") == (92, ["배너 높이"])
     # 커밋이 바뀌었거나 미달이었으면 다시 찍는다
     assert design_ref.passed_before("o/r", 5, "def") is None
     design_ref.save_result("o/r", 5, tmp_path, 58, ["본문"], sha="abc")
@@ -160,3 +160,10 @@ def test_캡처는_끝까지_스크롤해_그림을_불러온_뒤_전체_페이�
     assert "scrollHeight" in js and "scrollTo(0, 0)" in js
     for key in ("sections", "page_h", "view_h", "footer"):
         assert key in js
+
+
+def test_최소_통과_점수는_90점이다(monkeypatch):
+    """2026-12-22 대표 결정: 목표와 최소 통과 모두 90점"""
+    import importlib
+    monkeypatch.delenv("DESIGN_QA_PASS_SCORE", raising=False)
+    assert importlib.reload(design_ref).PASS_SCORE == 90

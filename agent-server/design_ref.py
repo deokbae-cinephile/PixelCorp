@@ -28,7 +28,8 @@ DESIGN_DOC = "docs/DESIGN.md"
 DESIGN_DIR = "docs/design/"
 REFERENCE_JSON = "docs/design/reference.json"
 # 이 점수(100점 만점) 미만이면 차이 목록을 주고 고치게 한다
-PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "80"))
+# 최소 통과 점수 (2026-12-22 대표 결정: 목표와 같은 90점)
+PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "90"))
 # 디자인 QA로 고치는 최대 횟수 (그래도 미달이면 멈춘다)
 MAX_DESIGN_FIXES = int(os.getenv("DESIGN_QA_MAX_FIXES", "2"))
 TIMEOUT_SECONDS = int(os.getenv("DESIGN_QA_TIMEOUT_SECONDS", "900"))

@@ -216,7 +216,7 @@ pixelcorp on && pixelcorp open
 | `DELIVERY_POLL_SECONDS`, `DELIVERY_CI_TIMEOUT_SECONDS`, `DELIVERY_CI_GRACE_SECONDS` | PR 감시 간격, CI 대기 한도, 검사가 나타나길 기다리는 시간 | `30`, `1200`, `90` |
 | `DELIVERY_REVIEW_TIMEOUT_SECONDS`, `DELIVERY_REVIEW_PROGRESS_TIMEOUT_SECONDS` | 리뷰 대기 한도, 리뷰가 진행 중일 때의 한도 | `900`, `3600` |
 | `DELIVERY_MAX_FIX_ROUNDS` | PR 감시 중 수정 최대 횟수 | `3` |
-| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES`, `DESIGN_SELF_CHECK_ROUNDS` | 디자인 QA 최소 점수, 미달 시 수정 횟수, PR 전 사전 비교 수정 횟수 | `80`, `2`, `2` |
+| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES`, `DESIGN_SELF_CHECK_ROUNDS` | 디자인 QA 최소 점수, 미달 시 수정 횟수, PR 전 사전 비교 수정 횟수 | `90`, `2`, `2` |
 | `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 첫 순찰 | `600`, `20` |
 | `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소(쉼표로 여러 개) | `1800`, 프로젝트 폴더 이름 |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `20` |

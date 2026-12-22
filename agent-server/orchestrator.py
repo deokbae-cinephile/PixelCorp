@@ -622,7 +622,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             # 상세 창에서 레퍼런스|완성을 나란히 보고 점수·차이를 읽게 남긴다
             await asyncio.to_thread(design_ref.save_result, repo, issue_number, repo_path, score, diffs, sha, target)
             lines = "\n".join(f"- {d}" for d in diffs) or "- 레퍼런스와 큰 차이가 없어요"
-            await progress(f"디자인 QA {score}점(기준 {design_ref.PASS_SCORE}점, 레퍼런스 첫 화면과 같은 크기로 찍어 비교)\n{lines}")
+            await progress(f"디자인 QA {score}점(기준 {design_ref.PASS_SCORE}점, 레퍼런스와 같은 방식으로 끝까지 찍어 비교)\n{lines}")
             return score, diffs
         return check
 
