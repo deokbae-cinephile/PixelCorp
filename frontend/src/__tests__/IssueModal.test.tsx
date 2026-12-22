@@ -24,6 +24,12 @@ vi.mock('../services/api', () => ({
   }
 }));
 
+// '함께 넣는 도구' 목록에 보이는 도구 이름(굵게 표시한 부분)
+const toolNames = () =>
+  within(screen.getByRole('list', { name: '함께 넣는 도구' }))
+    .getAllByRole('listitem')
+    .map(item => item.querySelector('strong')?.textContent);
+
 const MOCK_REPOS = [
   { name: 'PixelCorp', full_name: 'deokbae-cinephile/PixelCorp', private: false },
   { name: 'other-repo', full_name: 'deokbae-cinephile/other-repo', private: true }
@@ -113,6 +119,9 @@ describe('IssueModal', () => {
     await user.type(screen.getByLabelText('제목'), '프로젝트 시작');
     await user.type(screen.getByLabelText('서비스 개요'), '영화 OTT');
     await user.click(screen.getByRole('radio', { name: 'React' }));
+    await user.click(screen.getByRole('radio', { name: 'Tailwind CSS' }));
+    await user.click(screen.getByRole('radio', { name: 'TanStack Query' }));
+    await user.click(screen.getByRole('radio', { name: 'Supabase' }));
     await user.click(screen.getByRole('radio', { name: 'pnpm' }));
     await user.type(screen.getByLabelText('기타 스택 (쉼표로 구분)'), 'Three.js, GSAP');
     await user.type(screen.getByLabelText('디자인 레퍼런스 (한 줄에 하나, 주소나 설명)'), 'https://example.com');
@@ -128,6 +137,9 @@ describe('IssueModal', () => {
       project_type: 'frontend',
       target: 'responsive',
       frontend: 'React',
+      style: 'Tailwind CSS',
+      state: 'TanStack Query',
+      baas: 'Supabase',
       // Storybook은 고르지 않으면 넣지 않는다
       component_docs: '넣지 않음'
     });
@@ -267,6 +279,9 @@ describe('IssueModal', () => {
     await user.type(screen.getByLabelText('서비스 개요'), '영화 앱');
     await user.click(screen.getByRole('radio', { name: 'PC Only' }));
     await user.click(screen.getByRole('radio', { name: 'Vue' }));
+    await user.click(screen.getByRole('radio', { name: 'Sass' }));
+    await user.click(screen.getByRole('radio', { name: 'Pinia' }));
+    await user.click(screen.getByRole('radio', { name: '목 데이터(MSW)' }));
     await user.type(screen.getByLabelText(/디자인 레퍼런스/), 'https://ref.example');
     await user.click(screen.getByRole('button', { name: '레파지토리 만들기' }));
 
@@ -290,6 +305,8 @@ describe('IssueModal', () => {
     expect(screen.queryByRole('group', { name: '백엔드 프레임워크' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: '풀스택' }));
     await user.click(screen.getByRole('radio', { name: 'Next.js' }));
+    await user.click(screen.getByRole('radio', { name: 'Tailwind CSS' }));
+    await user.click(screen.getByRole('radio', { name: 'Zustand' }));
     await user.click(screen.getByRole('radio', { name: 'NestJS' }));
     // ORM은 DB를 고른 뒤에 보인다
     expect(screen.queryByRole('group', { name: 'ORM / 데이터 접근' })).not.toBeInTheDocument();
@@ -297,9 +314,9 @@ describe('IssueModal', () => {
     await user.click(screen.getByRole('radio', { name: 'Prisma' }));
     // Storybook은 컴포넌트 문서 칸에서 고를 때만 넣는다 (기본은 넣지 않음)
     expect(screen.getByRole('radio', { name: '넣지 않음' })).toBeChecked();
-    expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Auth\.js/)).toBeInTheDocument();
+    expect(toolNames()).toEqual(['Vitest', 'Playwright', 'Auth.js']);
     await user.click(screen.getByRole('radio', { name: 'Storybook' }));
-    expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Storybook · Auth\.js/)).toBeInTheDocument();
+    expect(toolNames()).toEqual(['Vitest', 'Playwright', 'Storybook', 'Auth.js']);
     const apis = screen.getByRole('textbox', { name: /외부 API/ });
     // 키를 적지 말라는 안내가 입력칸 설명으로 연결된다
     expect(apis).toHaveAccessibleDescription(/API 키는 적지 마세요/);
@@ -320,9 +337,16 @@ describe('IssueModal', () => {
     await user.click(screen.getByRole('radio', { name: 'Vue' }));
     await user.click(screen.getByRole('radio', { name: 'Spring Boot' }));
     await user.click(screen.getByRole('radio', { name: 'PostgreSQL' }));
+    // 백엔드가 있는 풀스택은 BaaS를 묻지 않는다
     expect(order()).toEqual([
       '프로젝트 유형', '화면 대상', '프론트엔드 프레임워크', '스타일', '상태 관리', '컴포넌트 문서',
-      '백엔드 프레임워크', 'BaaS / 간이 서버', 'DB', 'ORM / 데이터 접근', 'Java 빌드 도구', '패키지 매니저'
+      '백엔드 프레임워크', 'DB', 'ORM / 데이터 접근', 'Java 빌드 도구', '패키지 매니저'
+    ]);
+    // 프론트엔드 유형은 컴포넌트 문서 뒤, 패키지 매니저 앞에 BaaS를 묻는다
+    await user.click(screen.getByRole('radio', { name: '프론트엔드' }));
+    await user.click(screen.getByRole('radio', { name: 'Vue' }));
+    expect(order()).toEqual([
+      '프로젝트 유형', '화면 대상', '프론트엔드 프레임워크', '스타일', '상태 관리', '컴포넌트 문서', 'BaaS / 간이 서버', '패키지 매니저'
     ]);
     // 모노레포는 유형 바로 다음에 모노레포 도구를 묻는다
     await user.click(screen.getByRole('radio', { name: '모노레포' }));
@@ -338,10 +362,12 @@ describe('IssueModal', () => {
     expect(screen.queryByRole('radio', { name: 'Histoire' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'Vue' }));
     await user.click(screen.getByRole('radio', { name: 'Histoire' }));
-    expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Histoire/)).toBeInTheDocument();
-    // 도구마다 왜 넣는지 보인다
-    expect(screen.getByText(/Vitest: 함수·컴포넌트를 빠르게 검사하는 단위 테스트/)).toBeInTheDocument();
-    expect(screen.getByText(/Histoire: Vue 컴포넌트를 따로 띄워 보고 문서로 남김/)).toBeInTheDocument();
+    expect(toolNames()).toEqual(['Vitest', 'Playwright', 'Histoire']);
+    // 제목 하나 아래 목록으로, 도구 이름 뒤에 왜 넣는지 보인다 (요약 줄을 따로 두지 않는다)
+    const items = within(screen.getByRole('list', { name: '함께 넣는 도구' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Vitest: 함수·컴포넌트를 빠르게 검사하는 단위 테스트');
+    expect(items[2]).toHaveTextContent('Histoire: Vue 컴포넌트를 따로 띄워 보고 문서로 남김');
+    expect(screen.queryByText(/함께 넣는 도구:/)).not.toBeInTheDocument();
   });
 
   it('Spring Boot를 고르면 Java 빌드 도구를 따로 고르고 그대로 만든다', async () => {
@@ -359,6 +385,8 @@ describe('IssueModal', () => {
     expect(screen.queryByRole('group', { name: '패키지 매니저' })).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Gradle' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Maven' }));
+    await user.click(screen.getByRole('radio', { name: 'PostgreSQL' }));
+    await user.click(screen.getByRole('radio', { name: 'Spring Data JPA' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '레파지토리 만들기' }));
     expect(mockCreateProject.mock.calls[0][2]).toMatchObject({ project_type: 'backend', backend_framework: 'Spring Boot', build_tool: 'Maven' });
@@ -414,6 +442,48 @@ describe('IssueModal', () => {
     await user.click(screen.getByRole('radio', { name: 'Turborepo' }));
     expect(group('프론트엔드 프레임워크')).toBeInTheDocument();
     expect(group('패키지 매니저')).not.toBeInTheDocument();
+  });
+
+  it('레파지토리 탭에서 필수 칸을 고르지 않고 만들면 그 칸마다 오류를 연결하고 첫 오류 칸으로 초점을 옮긴다', async () => {
+    const user = userEvent.setup();
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-cinephile/movie', issue: { number: 1, title: '', body: '' } });
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: '레파지토리' }));
+    await user.type(screen.getByLabelText('저장소 이름'), 'movie');
+    await user.click(screen.getByRole('radio', { name: 'React' }));
+    await user.click(screen.getByRole('radio', { name: 'Zustand' }));
+    await user.click(screen.getByRole('button', { name: '레파지토리 만들기' }));
+
+    expect(mockCreateProject).not.toHaveBeenCalled();
+    const style = screen.getByRole('group', { name: '스타일' });
+    expect(style).toHaveAccessibleDescription('스타일을 골라 주세요.');
+    expect(screen.getByRole('group', { name: 'BaaS / 간이 서버' })).toHaveAccessibleDescription(/골라 주세요/);
+    // 고른 칸과 기본값이 있는 컴포넌트 문서에는 오류가 없다
+    expect(screen.getByRole('group', { name: '상태 관리' })).not.toHaveAccessibleDescription();
+    expect(screen.getByRole('group', { name: '컴포넌트 문서' })).not.toHaveAccessibleDescription();
+    for (const radio of within(style).getAllByRole('radio')) expect(radio).toHaveAttribute('aria-invalid', 'true');
+    expect(within(style).getByRole('radio', { name: 'Tailwind CSS' })).toHaveFocus();
+
+    // 고르면 그 칸의 오류가 사라지고, 모두 고르면 만든다
+    await user.click(screen.getByRole('radio', { name: 'Sass' }));
+    expect(screen.getByRole('group', { name: '스타일' })).not.toHaveAccessibleDescription();
+    await user.click(screen.getByRole('radio', { name: 'Supabase' }));
+    await user.click(screen.getByRole('button', { name: '레파지토리 만들기' }));
+    expect(mockCreateProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('처음 보는 저장소의 이슈도 필수 칸을 고르지 않으면 등록하지 않고 그 칸으로 초점을 옮긴다', async () => {
+    const user = userEvent.setup();
+    mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'deokbae-cinephile/movie', private: false, known: false }]);
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await screen.findByRole('group', { name: '레파지토리 설정' });
+    await user.type(screen.getByLabelText('제목'), '프로젝트 시작');
+    await user.click(screen.getByRole('button', { name: '등록' }));
+
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+    const front = screen.getByRole('group', { name: '프론트엔드 프레임워크' });
+    expect(front).toHaveAccessibleDescription('프론트엔드 프레임워크를 골라 주세요.');
+    expect(within(front).getByRole('radio', { name: 'React' })).toHaveFocus();
   });
 
   it('프레임워크·DB에 맞지 않는 상태 관리·ORM은 보이지 않는다', async () => {

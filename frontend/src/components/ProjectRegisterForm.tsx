@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { api, type ProjectForm } from '../services/api';
-import { EMPTY_PROJECT } from '../services/projectForm';
+import { EMPTY_PROJECT, missingChoices } from '../services/projectForm';
 import { NewProjectFields } from './NewProjectFields';
 
 const inputClass = 'w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg';
@@ -20,11 +20,12 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
   const [project, setProject] = useState<ProjectForm>(EMPTY_PROJECT);
   const [extraStack, setExtraStack] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [showChoiceErrors, setShowChoiceErrors] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = name.trim();
     // 이름이 규칙에 맞지 않으면 그 칸으로 초점을 옮기고 사유를 연결한다
@@ -34,6 +35,13 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
       return;
     }
     setNameError(null);
+    // 고르지 않은 필수 칸이 있으면 칸마다 오류를 보이고 첫 오류 칸의 첫 보기로 초점을 옮긴다 (서버도 422로 막는다)
+    const missing = missingChoices(project);
+    if (missing.length > 0) {
+      setShowChoiceErrors(true);
+      e.currentTarget.querySelector<HTMLInputElement>(`input[name="project-${missing[0]}"]`)?.focus();
+      return;
+    }
     setError(null);
     setIsSubmitting(true);
     try {
@@ -96,7 +104,7 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
         <p className="mt-1 text-xs text-crt-dim">비공개는 GitHub Actions가 월 2,000분으로 제한되고, 나중에 무료 배포(GitHub Pages)를 할 수 없습니다.</p>
       </fieldset>
 
-      <NewProjectFields value={project} onChange={setProject} extraStack={extraStack} onExtraStackChange={setExtraStack} mode="create" />
+      <NewProjectFields value={project} onChange={setProject} extraStack={extraStack} onExtraStackChange={setExtraStack} mode="create" showErrors={showChoiceErrors} />
 
       {error && (
         <p role="alert" className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm">

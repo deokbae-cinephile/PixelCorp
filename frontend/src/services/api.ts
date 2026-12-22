@@ -133,7 +133,7 @@ export type HealthLevel = (typeof HEALTH_LEVELS)[number];
 export type RepoHealth = z.infer<typeof repoHealthSchema>;
 export type IssueActivity = z.infer<typeof issueActivitySchema>;
 
-/** 프로젝트 설정 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다. 유형·화면 대상과 고른 스택(v4.0.0) */
+/** 프로젝트 설정 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다. 유형·화면 대상과 고른 스택 */
 export type ProjectType = 'frontend' | 'backend' | 'fullstack' | 'monorepo';
 export type ScreenTarget = 'responsive' | 'pc' | 'mobile';
 export interface ProjectForm {
@@ -150,10 +150,11 @@ export interface ProjectForm {
   style?: string;
   state?: string;
   backend_framework?: string;
+  /** BaaS / 간이 서버 (프론트엔드 유형만) */
   baas?: string;
   db?: string;
   orm?: string;
-  /** Java 빌드 도구 (Spring Boot일 때만, v4.1.0) */
+  /** Java 빌드 도구 (Spring Boot일 때만) */
   build_tool?: string;
   /** 컴포넌트 문서 도구 (넣지 않음·Storybook, Vue면 Histoire도. 화면 프레임워크를 고른 뒤) */
   component_docs?: string;

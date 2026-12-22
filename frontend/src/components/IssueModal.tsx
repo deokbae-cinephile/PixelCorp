@@ -3,7 +3,7 @@ import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type IssuePriority, type ProjectForm, type RepoInfo } from '../services/api';
 import { NewProjectFields } from './NewProjectFields';
 import { ProjectRegisterForm } from './ProjectRegisterForm';
-import { EMPTY_PROJECT } from '../services/projectForm';
+import { EMPTY_PROJECT, missingChoices } from '../services/projectForm';
 
 interface IssueModalProps {
   isOpen: boolean;
@@ -27,6 +27,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [priority, setPriority] = useState<IssuePriority>('보통');
   const [project, setProject] = useState<ProjectForm>(EMPTY_PROJECT);
   const [extraStack, setExtraStack] = useState('');
+  const [showChoiceErrors, setShowChoiceErrors] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [repoError, setRepoError] = useState<string | null>(null);
@@ -72,9 +73,16 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   // 대시보드가 아직 모르는 저장소면 첫 이슈와 함께 프로젝트 설정 양식을 받는다
   const isNewRepo = repos.find(r => r.full_name === repo)?.known === false;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!repo || !title.trim()) return;
+    // 처음 보는 저장소의 양식에 고르지 않은 필수 칸이 있으면 오류를 보이고 첫 오류 칸으로 초점을 옮긴다
+    const missing = isNewRepo ? missingChoices(project) : [];
+    if (missing.length > 0) {
+      setShowChoiceErrors(true);
+      e.currentTarget.querySelector<HTMLInputElement>(`input[name="project-${missing[0]}"]`)?.focus();
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
@@ -95,6 +103,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       setPriority('보통');
       setProject(EMPTY_PROJECT);
       setExtraStack('');
+      setShowChoiceErrors(false);
       // 대시보드(칸반 보드, 현황판)가 즉시 갱신되도록 변경 이벤트 발생
       window.dispatchEvent(new Event('issues-changed'));
       onClose();
@@ -262,7 +271,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           </div>
 
           {isNewRepo && (
-            <NewProjectFields value={project} onChange={setProject} extraStack={extraStack} onExtraStackChange={setExtraStack} />
+            <NewProjectFields value={project} onChange={setProject} extraStack={extraStack} onExtraStackChange={setExtraStack} showErrors={showChoiceErrors} />
           )}
 
           {error && (

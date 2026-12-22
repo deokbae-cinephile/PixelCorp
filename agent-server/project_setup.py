@@ -16,10 +16,10 @@ MAX_ITEM = 200
 MAX_ITEMS = 30
 
 PACKAGE_MANAGERS = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn", "bun": "bun run"}
-# Java 빌드 도구 (Spring Boot일 때만, 패키지 매니저와 따로 고른다, v4.1.0). 값은 (테스트, 전체 빌드) 명령
+# Java 빌드 도구 (Spring Boot일 때만, 패키지 매니저와 따로 고른다). 값은 (테스트, 전체 빌드) 명령
 JAVA_BUILD = {"Gradle": ("./gradlew test", "./gradlew build"), "Maven": ("./mvnw test", "./mvnw verify")}
 
-# 레파지토리 양식의 선택지 (v4.0.0, 2026-12-22 대표 결정). 모르는 값은 버린다
+# 레파지토리 양식의 선택지 (2026-12-22 대표 결정). 모르는 값은 버린다
 PROJECT_TYPES = {"frontend", "backend", "fullstack", "monorepo"}
 TARGETS = {"responsive", "pc", "mobile"}
 CHOICES = {
@@ -36,15 +36,22 @@ CHOICES = {
     "component_docs": {"Storybook", "Histoire", "넣지 않음"},
 }
 # 유형마다 보이는 항목 (유형에 맞지 않는 값은 버린다)
-_FRONT_FIELDS = {"frontend", "style", "state", "baas", "component_docs"}
+_FRONT_FIELDS = {"frontend", "style", "state", "component_docs"}
 _BACK_FIELDS = {"backend_framework", "db", "orm", "build_tool"}
 TYPE_FIELDS = {
-    "frontend": _FRONT_FIELDS,
+    # BaaS는 백엔드가 없는 프론트엔드 유형만 고른다 (2026-12-22 대표 결정: 풀스택·모노레포는 백엔드가 서버를 맡는다)
+    "frontend": _FRONT_FIELDS | {"baas"},
     "backend": _BACK_FIELDS,
     "fullstack": _FRONT_FIELDS | _BACK_FIELDS,
     "monorepo": _FRONT_FIELDS | _BACK_FIELDS | {"monorepo_tool"},
 }
 JAVA_ORM = {"Spring Data JPA", "MyBatis"}
+# 고르지 않으면 만들지 않는 칸과 화면 라벨 (화면 projectForm.ts missingChoices와 같은 순서·규칙)
+REQUIRED_LABELS = {
+    "monorepo_tool": "모노레포 도구", "frontend": "프론트엔드 프레임워크", "style": "스타일", "state": "상태 관리",
+    "baas": "BaaS / 간이 서버", "backend_framework": "백엔드 프레임워크", "db": "DB", "orm": "ORM / 데이터 접근",
+    "build_tool": "Java 빌드 도구",
+}
 
 # 컴포저블을 쓰는 프레임워크 (나머지는 커스텀 훅)
 VUE_STACK = {"Vue"}
@@ -90,7 +97,7 @@ class ProjectForm:
     design_refs: List[str] = field(default_factory=list)
     # 쓸 외부 API(이름·문서 주소). 키는 받지 않는다: 코드는 환경변수로 읽고 실제 키는 대표가 배포처·Secrets에 넣는다
     apis: List[str] = field(default_factory=list)
-    # 레파지토리 양식 (v4.0.0): 프로젝트 유형·화면 대상과 고른 스택 값 (stack은 이 값들과 호환 도구로 만든다)
+    # 레파지토리 양식: 프로젝트 유형·화면 대상과 고른 스택 값 (stack은 이 값들과 호환 도구로 만든다)
     project_type: str = "frontend"
     target: str = "responsive"
     choices: Dict[str, str] = field(default_factory=dict)
@@ -144,6 +151,17 @@ class ProjectForm:
             design_refs=[] if project_type == "backend" else _lines(data.get("design_refs")),
             apis=_apis(data.get("apis")),
         )
+
+
+def missing_required(form: ProjectForm) -> List[str]:
+    """고르지 않은 필수 칸의 라벨 (컴포넌트 문서는 기본 '넣지 않음'이 있어 빼고, 기본값이 채워진 칸은 비지 않는다)"""
+    choices, fields = form.choices, TYPE_FIELDS[form.project_type]
+    # Spring Boot + MongoDB는 서버가 Spring Data MongoDB를 넣어 ORM을 묻지 않는다
+    no_orm = choices.get("backend_framework") == "Spring Boot" and choices.get("db") == "MongoDB"
+    # 빌드 도구는 Spring Boot일 때만 있다 (parse가 Gradle을 기본으로 채운다)
+    skip = {"component_docs", *({"orm"} if no_orm else set()),
+            *(set() if choices.get("backend_framework") == "Spring Boot" else {"build_tool"})}
+    return [label for key, label in REQUIRED_LABELS.items() if key in fields and key not in skip and not choices.get(key)]
 
 
 def _drop_mismatched(choices: Dict[str, str]) -> None:

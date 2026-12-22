@@ -22,7 +22,7 @@ from auth import verify_api_key
 from common import logger
 from orchestrator import orchestrator
 import project_flow
-from project_setup import ProjectForm
+from project_setup import ProjectForm, missing_required
 from repos import remember_repo
 from task_types import STOPPED_LABEL
 from websocket import manager
@@ -55,6 +55,13 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         logger.warning("새 프로젝트 안내 코멘트 실패", repo=repo, error=str(e))
 
 
+def _reject_missing(data: object, form: ProjectForm) -> None:
+    """화면 양식(project_type을 보낸 요청)에 고르지 않은 필수 칸이 있으면 422로 거부한다 (옛 stack 목록 양식은 그대로 받는다)"""
+    missing = missing_required(form) if isinstance(data, dict) and "project_type" in data else []
+    if missing:
+        raise HTTPException(status_code=422, detail="고르지 않은 칸이 있어요: " + ", ".join(missing))
+
+
 # 저장소 이름 규칙 (GitHub: 영문·숫자·.-_ 100자 이하)
 _REPO_NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
@@ -73,6 +80,7 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     form_data = {**form_data, "overview": form_data.get("overview") or description}
     # 정리한 값만 저장한다 (모르는 값은 기본값, 키처럼 보이는 값은 삭제: 계획 이슈 본문은 공개 저장소에 남는다)
     parsed = ProjectForm.parse(form_data)
+    _reject_missing(form_data, parsed)
     form_data = dataclasses.asdict(parsed)
 
     # 시작 전 점검: 실행기(Docker·이미지)를 못 쓰면 저장소를 만들기 전에 거부한다 (test-2: Colima가 꺼진 채 시작했다)
@@ -177,6 +185,10 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
 
     if priority not in common.VALID_PRIORITIES:
         raise HTTPException(status_code=400, detail="유효하지 않은 중요도입니다")
+
+    # 처음 보는 저장소의 양식도 필수 칸을 모두 골라야 이슈를 만든다
+    if isinstance(body.get("project"), dict):
+        _reject_missing(body["project"], ProjectForm.parse(body["project"]))
 
     logger.info("이슈 생성 요청", repo=repo, title=title, priority=priority)
 

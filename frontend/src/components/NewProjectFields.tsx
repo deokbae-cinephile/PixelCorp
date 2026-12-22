@@ -1,5 +1,5 @@
 import type { ProjectForm } from '../services/api';
-import { CHOICE_FIELDS, PACKAGE_MANAGERS, PROJECT_TYPES, TARGETS, TOOL_REASONS, autoTools, showPackageManager, visibleOnly } from '../services/projectForm';
+import { CHOICE_FIELDS, PACKAGE_MANAGERS, PROJECT_TYPES, TARGETS, TOOL_REASONS, autoTools, choiceError, missingChoices, showPackageManager, visibleOnly } from '../services/projectForm';
 
 const inputClass = 'w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg';
 const radioLabel = 'flex items-center gap-2 min-h-[32px] text-sm cursor-pointer';
@@ -13,33 +13,48 @@ interface NewProjectFieldsProps {
   onExtraStackChange: (next: string) => void;
   /** existing: 처음 보는 기존 저장소의 첫 이슈와 함께, create: 레파지토리 탭에서 저장소를 새로 만들 때 */
   mode?: 'existing' | 'create';
+  /** 제출에 실패한 뒤 true: 고르지 않은 필수 칸마다 오류를 보인다 */
+  showErrors?: boolean;
 }
 
 /** 레파지토리 양식 (처음 보는 저장소의 첫 이슈, 레파지토리 탭). 유형에 맞는 스택 칸만 보이고, 이 값으로 그 저장소의 AGENTS.md를 만든다 */
-export function NewProjectFields({ value, onChange, extraStack, onExtraStackChange, mode = 'existing' }: NewProjectFieldsProps) {
+export function NewProjectFields({ value, onChange, extraStack, onExtraStackChange, mode = 'existing', showErrors = false }: NewProjectFieldsProps) {
   // 값을 바꿀 때마다 보이지 않게 된 칸은 지운다 (유형을 바꾸면 맞지 않는 스택이 남지 않게)
   const set = <K extends keyof ProjectForm>(key: K, v: ProjectForm[K]) => onChange(visibleOnly({ ...value, [key]: v }));
   const tools = autoTools(value);
   const fields = CHOICE_FIELDS.filter(field => field.show(value));
-  const renderChoice = (field: (typeof CHOICE_FIELDS)[number]) => (
-    <fieldset key={field.key}>
-      <legend className="text-sm text-crt-dim mb-1">{field.label}</legend>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {field.options(value).map(option => (
-          <label key={option} className={radioLabel}>
-            <input
-              type="radio"
-              name={`project-${field.key}`}
-              checked={value[field.key] === option}
-              onChange={() => set(field.key, option)}
-              className={radioClass}
-            />
-            {option}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
+  // 오류는 고르면 바로 사라지도록 매번 다시 계산한다 (제출 막기는 부모 양식이 같은 missingChoices로 한다)
+  const missing = showErrors ? missingChoices(value) : [];
+  const renderChoice = (field: (typeof CHOICE_FIELDS)[number]) => {
+    const invalid = missing.includes(field.key);
+    const errorId = `project-${field.key}-error`;
+    return (
+      <fieldset key={field.key} aria-describedby={invalid ? errorId : undefined}>
+        <legend className="text-sm text-crt-dim mb-1">{field.label}</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {field.options(value).map(option => (
+            <label key={option} className={radioLabel}>
+              <input
+                type="radio"
+                name={`project-${field.key}`}
+                checked={value[field.key] === option}
+                onChange={() => set(field.key, option)}
+                aria-invalid={invalid ? true : undefined}
+                className={radioClass}
+              />
+              {option}
+            </label>
+          ))}
+        </div>
+        {/* 저장소 이름 오류와 같은 모양으로, fieldset 설명으로 연결해 그룹에 들어가면 함께 읽힌다 */}
+        {invalid && (
+          <p id={errorId} className="mt-1 text-sm text-crt-fg">
+            {choiceError(field.label)}
+          </p>
+        )}
+      </fieldset>
+    );
+  };
 
   return (
     <fieldset className="space-y-4 border-2 border-crt-line p-3">
@@ -110,15 +125,16 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
         </fieldset>
       )}
 
-      {/* 고르지 않아도 함께 넣는 호환 도구 (서버도 같은 규칙으로 더한다) */}
+      {/* 고르지 않아도 함께 넣는 호환 도구 (서버도 같은 규칙으로 더한다). 제목 하나 아래 도구마다 이유를 한 줄씩 */}
       {tools.length > 0 && (
-        <div className="text-xs text-crt-dim">
-          <p>함께 넣는 도구: {tools.join(' · ')}</p>
-          {/* 도구마다 왜 넣는지 한 줄씩 (대표 요청) */}
-          <ul className="mt-1 space-y-0.5">
+        <div>
+          <p id="project-tools-title" className="text-sm text-crt-dim mb-1">함께 넣는 도구</p>
+          {/* list-none이면 Safari가 목록 역할을 지우므로 role="list"를 밝힌다 */}
+          <ul role="list" aria-labelledby="project-tools-title" className="space-y-0.5 text-xs text-crt-dim">
             {tools.map(tool => (
               <li key={tool}>
-                {tool}: {TOOL_REASONS[tool]}
+                {/* 도구 이름은 굵게, 이름 중간에서 줄이 바뀌지 않게 */}
+                <strong className="font-semibold text-crt-fg whitespace-nowrap">{tool}</strong>: {TOOL_REASONS[tool]}
               </li>
             ))}
           </ul>
