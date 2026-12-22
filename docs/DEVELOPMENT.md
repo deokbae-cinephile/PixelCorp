@@ -22,8 +22,8 @@ uvicorn main:app --reload   # API 문서: http://localhost:8000/docs
 개발자는 OpenCode를 Docker 안에서 돌린다. 화면 작업과 디자인 기준 작성은 브라우저 이미지, 나머지는 개발 이미지에서 돈다. `setup.sh`가 만들고, 이미지 라벨(`pixelcorp.dockerfile-sha256`)에 적은 Dockerfile 해시가 지금 파일과 다르면 다시 만든다. 직접 만들려면:
 ```bash
 cd agent-server/agent_runner
-docker build -t pixelcorp-agent:2.5.1-jdk21 .              # node 22 + JDK 21 + OpenCode 2.5.1 + Playwright Chromium
-docker build -t pixelcorp-designer:2.5.1-jdk21 designer/   # Playwright + JDK 21 + OpenCode + playwright-mcp
+docker build -t pixelcorp-agent:2.5.1-jdk21 .              # node 22 + JDK 21 + bun 1.5.0 + OpenCode 2.5.1 + Playwright Chromium
+docker build -t pixelcorp-designer:2.5.1-jdk21 designer/   # Playwright + JDK 21 + bun 1.5.0 + OpenCode + playwright-mcp
 ```
 개발 실행과 푸시 전 검사 컨테이너는 패키지 캐시(pnpm 저장소·npm·yarn·Gradle·Maven·corepack)를 Docker 볼륨 `pixelcorp-*`으로 이어 쓴다. pnpm 저장소는 작업 폴더와 파일 시스템이 달라 하드링크가 안 되므로 위치를 못 박고 복사로 가져온다(`local_check.CACHE_ENV`).
 
@@ -43,7 +43,7 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 - 커밋은 Conventional Commits(`feat:`·`fix:`·`refactor:`·`test:`·`docs:`·`chore:`)로 쓴다.
 - 버전은 `frontend/package.json`(`npm version X --no-git-tag-version`)과 `CHANGELOG.md`에 함께 올린다. 기능은 부 버전, 버그 수정·문서는 수 버전.
 - PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시한다.
-- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인(통과한 필수 검사가 1개 이상, 조회 실패는 거부) → CodeRabbit 리뷰 확인(리뷰가 있거나 지적이 없어 CodeRabbit 검사만 통과했으면 인정, 아니면 병합 거부) → PR 내용 검사(심볼릭 링크·`venv`·`node_modules`가 있으면 거부) → 확인한 머리 커밋으로 squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스 → 버전 백업까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
+- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인(통과한 필수 검사가 1개 이상, 실패·진행 중·취소·조회 실패는 거부) → CodeRabbit 리뷰 확인(리뷰가 있거나 지적이 없어 CodeRabbit 검사만 통과했으면 인정, 아니면 병합 거부) → PR 내용 검사(머리 커밋에 심볼릭 링크·`venv`·`node_modules`가 있으면 거부, 지우는 PR은 통과) → 확인한 머리 커밋으로 squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스 → 버전 백업까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
 - **버전 백업**: `agent-server/.env`에 `RELEASE_BACKUP_SCRIPT=백업 스크립트 경로`를 적으면 릴리스 직후 그 스크립트를 돌린다(경로는 기기마다 달라 코드에 두지 않음, 비우면 건너뜀). 이 맥은 `~/Documents/Archive/Backup/backup.sh`로, 태그마다 소스와 릴리스 노트를 `~/Documents/Archive/Backup/<저장소>/<태그>/`에 받고 이미 받은 태그는 건너뛴다(매일 자동 실행도 따로 돈다).
 
 ## 3. 테스트
@@ -95,7 +95,7 @@ Tailscale **Serve(tailnet 전용)**만 쓰고 Funnel(인터넷 공개)은 쓰지
 | `agent-server/logs/agent-runs/` | OpenCode 실행 기록 |
 
 ### 자동 시작·재시작
-launchd(`com.pixelcorp.watchdog`)가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 돌린다. 백엔드 `/`(외부 서비스를 부르지 않는 주소)가 응답하지 않으면 `restart --force`로 다시 켜고, 백엔드는 살아 있고 대시보드만 응답하지 않으면 진행 중 작업을 끊지 않게 Caddy만 다시 켠다. `venv`가 없으면 재시작하지 않고, 3번 연속 실패하면 맥 알림을 한 번 띄운다(`logs/watchdog.failures`, `MAC_NOTIFY=0`이면 끔). LM Studio 서버나 Colima가 꺼져 있으면 켠다. `/health`는 GitHub·LM Studio 상태까지 보므로 재시작 기준으로 쓰지 않는다.
+launchd(`com.pixelcorp.watchdog`)가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 돌린다. 백엔드 `/`(외부 서비스를 부르지 않는 주소)가 응답하지 않으면 `restart --force`로 다시 켜고, 백엔드는 살아 있고 대시보드만 응답하지 않으면 진행 중 작업을 끊지 않게 Caddy만 다시 켜고, 8080을 다시 확인해 응답이 없으면 실패로 센다. `venv`가 없으면 재시작하지 않고, 3번 연속 실패하면 맥 알림을 한 번 띄운다(`logs/watchdog.failures`, `MAC_NOTIFY=0`이면 끔). LM Studio 서버나 Colima가 꺼져 있으면 켠다. `/health`는 GitHub·LM Studio 상태까지 보므로 재시작 기준으로 쓰지 않는다.
 
 먼저 **시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한**에 `/bin/bash`를 추가한다(프로젝트가 `~/Documents` 아래라서).
 ```bash
