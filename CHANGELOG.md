@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.2.2 - 2026-12-22
+
+### 변경
+- OpenCode가 대화를 요약(compaction)하기 시작하는 지점을 문맥 한도의 85%(기본)에서 75%로 앞당겼다. `.env`의 `AGENT_COMPACT_AT_PERCENT`로 바꿀 수 있다
+
 ## 1.2.1 - 2026-12-22
 
 ### 변경
