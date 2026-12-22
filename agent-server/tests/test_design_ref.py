@@ -126,3 +126,37 @@ def test_사전_비교를_통과한_커밋이면_QA가_그_결과를_쓴다(tmp_
     assert design_ref.passed_before("o/r", 5, "def") is None
     design_ref.save_result("o/r", 5, tmp_path, 58, ["본문"], sha="abc")
     assert design_ref.passed_before("o/r", 5, "abc") is None
+
+
+# 첫 화면 아래까지 (wavve-copy-5·6: 레퍼런스를 첫 화면(1440×900)만 찍고 비교해 아래 목록 디자인이 반영되지 않았다, 2026-12-22 대표 결정)
+FULL = {
+    **REF, "view_h": 900, "page_h": 3400,
+    "sections": REF["regions"] + [{"y": 1260, "h": 496, "imgs": 40}, {"y": 1800, "h": 496, "imgs": 40},
+                                  {"y": 2340, "h": 524, "imgs": 12}, {"y": 2900, "h": 300, "imgs": 0}],
+    "footer": {"h": 300, "bg": "rgb(27, 27, 27)"},
+}
+
+
+def test_첫_화면_아래_목록이_없으면_점수가_깎이고_차이를_알려준다():
+    app = {**FULL, "page_h": 1300, "sections": REF["regions"], "footer": None}
+    score, diffs = design_ref.compare(FULL, app, home=True)
+    assert score < 100
+    text = "\n".join(diffs)
+    assert "첫 화면 아래" in text and "496" in text and "40장" in text
+
+
+def test_첫_화면_아래까지_같으면_그대로_통과한다():
+    assert design_ref.compare(FULL, dict(FULL), home=True) == (100, [])
+
+
+def test_요약에_첫_화면_아래_영역과_푸터를_넣는다():
+    text = design_ref.summary(FULL)
+    assert "첫 화면 아래" in text and "496px·40장" in text and "푸터" in text and "300px" in text
+
+
+def test_캡처는_끝까지_스크롤해_그림을_불러온_뒤_전체_페이지로_찍는다():
+    js = design_ref.CAPTURE_JS
+    assert "fullPage: true" in js
+    assert "scrollHeight" in js and "scrollTo(0, 0)" in js
+    for key in ("sections", "page_h", "view_h", "footer"):
+        assert key in js
