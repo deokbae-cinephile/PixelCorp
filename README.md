@@ -36,47 +36,19 @@ GitHub 이슈 하나를 등록하면 맥에서 도는 로컬 모델이 기획·�
 ## 기술 스택
 - **프론트엔드:** React 19, Vite, TypeScript, Tailwind CSS, `@dnd-kit/react`, Zod
 - **에이전트 서버:** Python 3.11+, FastAPI, PyGithub, SQLite
-- **LLM:** LM Studio / Ollama (OpenAI 호환, 기획자·디자이너·개발자 모델과 preset은 설정 창에서 선택, 기본 qwen4-35b-a3b·preset `Qwen4 35B A3B`, 문맥 131072)
+- **LLM:** LM Studio(OpenAI 호환 API, 로컬 모델)
 - **테스트:** Vitest, Testing Library, axe, Playwright, pytest
 - **배포:** GitHub Actions(CI), Caddy + Tailscale Serve(tailnet 전용)
 
 ## 프로젝트 구조
 ```
-frontend/                  React 대시보드
-├─ src/components/         StageBoard, IssueModal(+NewProjectFields), IssueDetailModal, KickoffPanel(착수 질문), AgentSummary(현황판), Secretary(비서), SettingsModal(모델 설정), ConnectionStatus
-├─ src/hooks/              useWebSocket, useModalFocus, usePullToRefresh(당겨서 새로고침)
-├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), stages(단계 이름), projectForm(양식 목록), wsMessages, format
-├─ src/__tests__/          Vitest + Testing Library (+ axe)
-├─ e2e/                    Playwright
-└─ public/                 글꼴, 아이콘, 매니페스트
-
-agent-server/              FastAPI 에이전트 오케스트레이터
-├─ main.py                 앱 생성·시작/종료, 라우터 연결
-├─ common.py               공용 설정(저장소 목록·에이전트 시작·상수)
-├─ routers/                issues(이슈·새 프로젝트·진행 기록), kickoff(착수 질문·답변), inspection(저장소 점검), settings(역할별 모델·preset), system(헬스·비서 현황·WebSocket)
-├─ repo_health.py          저장소 점검 판정 규칙(심각·경고·주의·정상)
-├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행 (+ recovery.py 복구 순찰, after_merge.py 병합 뒤 처리, task_types.py)
-├─ kickoff.py              기획 문답 형식(객관식 질문·답변·진행 상태)
-├─ durations.py            이슈 소요 시간 계산(전체·단계별)
-├─ delivery.py             개발 단계의 PR 감시(CodeRabbit 리뷰 요청·CI·리뷰 반영·병합)
-├─ auto_qa.py              자동 QA(병합 뒤 기본 브랜치 CI 확인)
-├─ inspection_fix.py       점검 이슈 자동 처리(재점검·API 조치·봇 PR 정리)
-├─ project_flow.py         새 프로젝트 자동 진행(설정·뼈대·문서·ROADMAP 작업 이슈)
-├─ scaffold.py             개발 뼈대(공식 생성 도구 + CI + dependabot.yml + .coderabbit.yaml)
-├─ project_docs.py         새 프로젝트 기본 문서 5종(서버가 템플릿으로)
-├─ onboarding.py, project_setup.py  프로젝트 문서 작성 이슈([프로젝트 설정]), 양식 → AGENTS.md
-├─ agent_runner.py         OpenCode 실행기(Docker 안, 화면 작업은 브라우저 이미지)
-├─ designer.py             디자인 기준(DESIGN.md) 작성: 디자이너가 브라우저로 레퍼런스를 캡처·분석
-├─ design_ref.py           디자인 고정(레퍼런스 값 docs/design/)·디자인 QA(앱과 기계 비교)
-├─ agents/                 planner(기획자: 기획), design_spec(디자이너: 디자인 명세), development(개발자)
-├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
-├─ git_client/, llm/       GitHub·LLM 클라이언트
-└─ tests/                  pytest
-
-scripts/                   setup.sh(처음 설정), pixelcorp(실행 명령: on·off·status·open), pixelcorp-on.applescript·install-launcher.sh(더블클릭 실행 앱 원본과 다시 만들기), start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
-templates/                 AGENTS.md(10년 차 시니어 지침)·ROADMAP·기본 문서 틀
-docs/                      설치·사용·흐름·구조·API·개발 문서 (아래 관련 문서)
+frontend/       React 대시보드
+agent-server/   FastAPI 에이전트 서버(오케스트레이터·에이전트·PR 감시)
+scripts/        설치·실행·자동 시작·병합·릴리스 스크립트
+templates/      새 프로젝트에 넣는 AGENTS.md·ROADMAP·기본 문서 틀
+docs/           설치·사용·흐름·구조·API·개발 문서
 ```
+파일별 역할은 [ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있어요.
 
 ## 개발 환경 설정
 화면을 어떻게 쓰는지는 [사용 가이드(USER-GUIDE.md)](./docs/USER-GUIDE.md)를 보세요. 처음 설치한다면 [설치 안내(SETUP.md)](./docs/SETUP.md)를 차례로 따라 하면 돼요. 요약하면 이래요.
@@ -89,7 +61,7 @@ docs/                      설치·사용·흐름·구조·API·개발 문서 (�
 
 # 2) agent-server/.env 맨 위의 두 줄을 적고 setup.sh를 한 번 더 실행해요
 #    GITHUB_TOKEN=...        GitHub 토큰 (범위: repo, workflow)
-#    DEVELOPMENT_MODEL=...   LM Studio에 받아 둔 모델 이름 (이 한 줄만 바꾸면 모델이 바뀌어요)
+#    DEVELOPMENT_MODEL=...   LM Studio에 받아 둔 모델 이름 (세 역할의 기본 모델, 역할별로는 설정 창에서)
 
 # 3) 켜기·끄기·상태·화면 열기 (프로젝트 폴더의 "PixelCorp on" 앱을 더블클릭해도 켜져요)
 pixelcorp on

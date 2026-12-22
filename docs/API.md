@@ -46,7 +46,7 @@
 ### `POST /api/issues`
 본문 `{repo, title, description, priority?, project?}`. `priority`는 `높음|보통|낮음`(기본 보통). 등록하면 대기 줄에 선다. 처음 보는 저장소면 `project`(레파지토리 양식, 아래 `POST /api/projects`와 같음)로 AGENTS.md를 만들고 프로젝트 문서 작성을 먼저 한다.
 
-점검 이슈(본문 첫 줄 `<!-- inspection: 항목 -->`)는 같은 표식의 열린 이슈(또는 15분 안에 만든 이슈)가 있으면 새로 만들지 않고 그 번호를 `existing: true`로 돌려준다.
+점검 이슈(본문 첫 줄 `<!-- inspection: 항목 -->`)는 같은 표식의 열린 이슈(또는 10분 안에 만든 이슈)가 있으면 새로 만들지 않고 그 번호를 `existing: true`로 돌려준다.
 
 ### `POST /api/update-stage`
 본문 `{issue_id, stage, repo?}`. `stage`는 `pending·kickoff·design·development·qa·closed`.
@@ -134,7 +134,6 @@
 | `issue_created` | | 이슈 등록 |
 | `issue_updated` | `issue_id`, `repo`, `new_stage` | 단계가 바뀜 |
 | `priority_updated` | `issue_id`, `repo`, `priority` | 중요도가 바뀜 |
-| `stage_changed` | | 목록 다시 읽기 |
 | `question_updated` | `issue`, `repo`, `status` | 착수 질문을 함 / 답함 |
 | `agent_started`·`agent_finished`·`agent_failed` | `stage`, `issue`, `repo` | 에이전트 실행 |
 | `delivery_update` | `message` | PR 감시 진행 |
