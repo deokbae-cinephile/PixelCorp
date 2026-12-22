@@ -44,7 +44,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 - **PR 감시**: `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청하고(별 10개 미만 공개 저장소는 자동 리뷰가 없다), CI 실패·리뷰 지적은 개발자가 고친다(최대 3번). **CI 통과 + 리뷰 받음 + 새 지적 없음**이면 squash 병합한다. 병합 뒤 자동 QA(기본 브랜치 CI)가 통과하면 종료한다. 화면 작업은 레퍼런스와 기계 비교하는 디자인 QA(80점)도 거친다.
 - **멈춤**: 서버가 넘기지 못한 이슈는 그 칸에 두고 `status/stopped`와 사유 코멘트, 맥 알림·비서로 알린다. 상세 창 **다시 진행**이나 다른 칸으로 옮기면 다시 진행한다.
 - **자동 진행**: 대기 줄은 등록순, 중요도 높음만 맨 앞. 같은 저장소의 개발은 앞 PR이 끝난 뒤 시작한다. 새 프로젝트는 ROADMAP 1단계 작업을 이슈로 만들어 차례로 진행하고, 단계가 끝나면 다음 단계를 이어 간다.
-- **모델**: 역할마다 대시보드 설정 창에서 고른 모델·preset을 쓴다(기본 Qwen4-35B-A3B, preset `Qwen4 35B A3B`, LM Studio 문맥 131072). 모든 요청 본문에 그 역할의 `preset`을 싣는다(LM Studio는 API 요청에 모델 기본 preset을 적용하지 않는다).
+- **모델**: 역할마다 대시보드 설정 창에서 고른 모델·preset을 쓴다(기본 Qwen4-35B-A3B, preset `Qwen4 35B A3B`, LM Studio 문맥 131072). 모든 요청 본문에 그 역할의 `preset`을 싣는다(LM Studio는 API 요청에 모델 기본 preset을 적용하지 않는다). 그 preset이 LM Studio에 없으면 싣지 않는다(없는 preset은 요청이 거절된다).
 - **운영**: 개발자 MacBook Pro에서 `pixelcorp on`(또는 `scripts/start-servers.sh start`)으로 실행한다.
 
 ---

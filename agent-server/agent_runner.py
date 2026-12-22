@@ -122,7 +122,8 @@ def opencode_config(model: str, role: str = "developer") -> dict:
     # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) OpenCode가 보내는 요청마다 preset을 싣는다
     # 역할 설정의 preset (화면 구현은 개발자, DESIGN.md 작성은 디자이너 설정을 쓴다)
     import settings
-    if preset := settings.preset_for({"designer": "designer"}.get(role, "developer")):
+    # LM Studio에 없는 preset은 싣지 않는다 (싣으면 모든 요청이 거절된다)
+    if preset := settings.request_preset({"designer": "designer"}.get(role, "developer")):
         cfg["providers"]["lmstudio"]["settings"]["extraBody"] = {"preset": preset}
     if role in BROWSER_ROLES:
         cfg["mcp"] = {"servers": {"playwright": {

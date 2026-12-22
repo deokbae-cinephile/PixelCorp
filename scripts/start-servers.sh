@@ -240,6 +240,15 @@ except Exception:
       echo "  ❌ 모델 $_model: LM Studio에 없음. 쓸 수 있는 이름: $(printf '%s' "$_models" | tr '\n' ' ')"
     fi
 
+    # preset: 역할마다 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
+    _missing=$(cd "$PROJECT_DIR/agent-server" && venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv()
+import settings
+have = settings.presets()
+print(" ".join(sorted({settings.preset_for(r) for r in settings.ROLES if settings.preset_for(r) not in have})))' 2>/dev/null)
+    if [ -n "$_missing" ]; then
+      echo "  ℹ️  preset $_missing: LM Studio에 없음 (모델 기본 설정으로 동작, 만드는 법은 docs/SETUP.md 1절)"
+    fi
+
     # Tailscale(선택): Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다
     if ! command -v tailscale >/dev/null 2>&1; then
       echo "  ℹ️  Tailscale: 없음 (이 맥에서만 http://127.0.0.1:8080 으로 사용)"

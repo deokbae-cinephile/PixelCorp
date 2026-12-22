@@ -45,6 +45,13 @@ def preset_for(role: str) -> str:
     return (_load().get(role) or {}).get("preset") or os.getenv("LLM_REQUIRED_PRESET", "").strip() or DEFAULT_PRESET
 
 
+def request_preset(role: str) -> str:
+    """요청 본문에 실제로 실을 preset: 고른 preset이 이 맥의 LM Studio에 있을 때만, 없으면 빈 값(모델 기본 설정).
+    LM Studio는 없는 preset을 받으면 요청을 거절한다(Cannot find preset) → 다른 맥에서는 모든 작업이 멈췄다"""
+    preset = preset_for(role)
+    return preset if preset in presets() else ""
+
+
 def roles() -> Dict[str, Dict[str, str]]:
     return {r: {"model": model_for(r), "preset": preset_for(r)} for r in ROLES}
 

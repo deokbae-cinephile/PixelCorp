@@ -49,7 +49,8 @@ class BaseAgent(ABC):
         self.llm = llm_client
         self.github = github_client
         self.model = settings.model_for(self.ROLE)
-        self.preset = settings.preset_for(self.ROLE)
+        # LM Studio에 없는 preset은 싣지 않는다 (싣으면 요청이 거절된다)
+        self.preset = settings.request_preset(self.ROLE)
 
     @staticmethod
     def resolve_model(env_name: str = "") -> str:

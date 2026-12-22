@@ -23,6 +23,7 @@ colima start
 - Docker Desktop을 쓰면 `docker colima`는 빼고 Docker Desktop만 켜 두면 돼요.
 - Node.js 24 이상, Python 3.11 이상이 필요해요.
 - LM Studio 앱을 한 번 실행해 두세요(`lms` 명령이 생겨요).
+- **(선택) 추론 preset 만들기**: LM Studio에서 preset을 새로 만들어 이름을 `Qwen4 35B A3B`로 저장하면 그 값으로 돌아요. 권장 값은 temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰이에요. 만들지 않아도 돌아요(그 이름의 preset이 없으면 서버가 preset 없이 모델 기본 설정과 temperature 0.7로 보내요). 다른 이름으로 만들었다면 대시보드 설정 창에서 고르면 돼요.
 
 ## 2. GitHub 토큰 만들기
 
@@ -83,6 +84,7 @@ DEVELOPMENT_MODEL=LM_Studio의_모델_이름
 | `❌ Docker: 연결 안 됨` | `colima start`(또는 Docker Desktop 켜기) |
 | `❌ 실행 이미지 … 없음` | `./scripts/setup.sh` 다시 실행 |
 | `❌ 모델 …: LM Studio에 없음` | 함께 나온 목록의 이름으로 `DEVELOPMENT_MODEL`을 고치고 `pixelcorp restart` |
+| `ℹ️ preset …: LM Studio에 없음` | 문제는 아니에요(모델 기본 설정으로 돌아요). 권장 값으로 돌리려면 1절의 preset을 만들어요 |
 | `⚠️ LM Studio 서버가 꺼져 있어…` | `pixelcorp on`. 안 되면 LM Studio 앱을 한 번 실행 |
 | 화면이 안 열려요 | `pixelcorp on` 후 `pixelcorp status` |
 | 카드에 빨간 **멈춤** | 상세보기에서 사유를 읽고 해결한 뒤 **다시 진행** |
@@ -135,7 +137,7 @@ pixelcorp on && pixelcorp open
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
 | `PLANNER_MODEL`, `DESIGNER_MODEL` | 기획자·디자이너만 다른 모델(설정 창에서 고르면 그 값이 먼저) | `DEVELOPMENT_MODEL` |
-| `LLM_REQUIRED_PRESET` | 설정 창에서 preset을 고르지 않은 역할이 요청에 실을 preset | 빈 값(그러면 `Qwen4 35B A3B`) |
+| `LLM_REQUIRED_PRESET` | 설정 창에서 preset을 고르지 않은 역할이 요청에 실을 preset(LM Studio에 없는 이름이면 싣지 않음) | 빈 값(그러면 `Qwen4 35B A3B`) |
 | `LLM_BASE_URL`, `LLM_API_KEY` | LM Studio 주소와 키 | `http://localhost:1234/v1`, `lm-studio` |
 | `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델 미리 올려 두기와 그때의 문맥 길이 | `0`, `131072` |
 | `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` | 한 번 답의 최대 토큰과 온도(preset을 쓰면 온도는 안 보냄) | `32768`, `0.7` |
