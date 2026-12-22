@@ -12,7 +12,7 @@
 - 설정 창의 모델 칸을 글자를 치는 입력칸에서 LM Studio에 설치된 모델만 고르는 셀렉트로 바꿨다(preset 칸과 같은 모양, 화살표 표시). LM Studio가 꺼져 목록이 비면 안내 문구를 보인다
 - 설정 톱니바퀴 아이콘이 혼자 밝게 튀지 않게 보조 글자색과 얇은 선으로 맞췄다
 - PR 감시 멈춤 코멘트·맥 알림·PR 본문의 옛 QA·착수 표현을 기획·PR 감시로 바로잡았다
-- 문서(README·AGENTS·USER-GUIDE·WORKFLOW·ARCHITECTURE·API·SETUP·DEVELOPMENT)를 지금 동작에 맞추고 지난 경위와 겹치는 설명을 지워 짧게 정리했다. README 대시보드 캡처를 새로 찍었다
+- 문서(README·AGENTS·USER-GUIDE·WORKFLOW·ARCHITECTURE·API·SETUP·DEVELOPMENT)를 지금 동작에 맞추고 지난 경위와 겹치는 설명을 지워 짧게 정리했다. README 대시보드 캡처를 새로 찍고, 착수 질문 캡처는 README에서 빼 질문 없는 대시보드 캡처만 둔다
 
 ### 수정
 - 카드를 디자인 칸으로 끌어 놓으면 400 오류가 나던 것(`/api/update-stage`가 `design` 단계를 받지 않음)
