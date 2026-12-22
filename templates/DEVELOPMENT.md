@@ -56,7 +56,7 @@ pnpm dev
 
 ## 4. PR(Pull Request) 체크리스트
 - [ ] `pnpm lint` 및 `pnpm typecheck` 통과 확인
-- [ ] 관련 기능의 단위 테스트 또는 Playwright E2E(`chromium`) 통과 확인
+- [ ] 관련 기능의 단위 테스트 통과 확인 (Playwright E2E는 CI에서 확인)
 - [ ] 불필요한 `'use client'` 선언이 남발되지 않았는지 확인
 - [ ] Server Actions 사용 시 입력값 검증(Zod 등) 및 권한 체크 포함 확인
 - [ ] UI 변경 시 전/후 스크린샷 첨부

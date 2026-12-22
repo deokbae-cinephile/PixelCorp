@@ -155,6 +155,8 @@ export interface ProjectForm {
   orm?: string;
   /** Java 빌드 도구 (Spring Boot일 때만, v4.1.0) */
   build_tool?: string;
+  /** 컴포넌트 문서 도구 (Storybook 또는 넣지 않음, 화면 프레임워크를 고른 뒤) */
+  component_docs?: string;
 }
 
 // 설정: 기획자·디자이너·개발자의 모델과 preset (LM Studio 목록에서 고른다)

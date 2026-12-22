@@ -15,7 +15,7 @@ export const TARGETS: { id: ScreenTarget; label: string }[] = [
   { id: 'mobile', label: 'Mobile Only' }
 ];
 
-type ChoiceKey = 'monorepo_tool' | 'frontend' | 'style' | 'state' | 'backend_framework' | 'baas' | 'db' | 'orm' | 'build_tool';
+type ChoiceKey = 'monorepo_tool' | 'frontend' | 'style' | 'state' | 'backend_framework' | 'baas' | 'db' | 'orm' | 'build_tool' | 'component_docs';
 
 const hasFront = (t: ProjectType) => t !== 'backend';
 const hasBack = (t: ProjectType) => t !== 'frontend';
@@ -46,6 +46,8 @@ export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: Pro
   },
   { key: 'backend_framework', label: '백엔드 프레임워크', options: () => ['Spring Boot', 'NestJS'], show: backReady },
   { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: frontChosen },
+  // Storybook은 고를 때만 넣는다 (2026-12-22 대표 결정: 자동으로 넣으면 기반 설정이 길어진다)
+  { key: 'component_docs', label: '컴포넌트 문서', options: () => ['넣지 않음', 'Storybook'], show: frontChosen },
   { key: 'db', label: 'DB', options: () => ['PostgreSQL', 'MySQL', 'MongoDB'], show: f => backReady(f) && !!f.backend_framework },
   // ORM은 백엔드 프레임워크 언어에 맞는 것만
   {
@@ -73,7 +75,8 @@ export function autoTools(form: ProjectForm): string[] {
   const front = hasFront(form.project_type) ? form.frontend : undefined;
   const back = hasBack(form.project_type) ? form.backend_framework : undefined;
   if (front) {
-    tools.push('Vitest', 'Playwright', 'Storybook');
+    tools.push('Vitest', 'Playwright');
+    if (form.component_docs === 'Storybook') tools.push('Storybook');
     if (form.baas === '목 데이터(MSW)') tools.push('MSW');
   }
   if (back === 'Spring Boot') tools.push('Spring Security', 'JUnit 5', 'Spring Web');
@@ -91,6 +94,8 @@ export function visibleOnly(form: ProjectForm): ProjectForm {
   // 백엔드 프레임워크 칸이 보이면 Spring Boot를 기본으로 고른다 (대표 결정), 빌드 도구는 Gradle (서버 기본값과 같다)
   if (backReady(next) && !next.backend_framework) next.backend_framework = 'Spring Boot';
   if (backReady(next) && usesJava(next) && !next.build_tool) next.build_tool = 'Gradle';
+  // 컴포넌트 문서는 넣지 않음이 기본이다
+  if (frontChosen(next) && !next.component_docs) next.component_docs = '넣지 않음';
   if (!PACKAGE_MANAGERS.includes(next.package_manager)) next.package_manager = 'npm';
   // 백엔드는 화면이 없어 화면 대상·디자인 레퍼런스를 쓰지 않는다
   if (next.project_type === 'backend') {

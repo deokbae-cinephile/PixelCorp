@@ -32,9 +32,11 @@ CHOICES = {
     "db": {"PostgreSQL", "MySQL", "MongoDB"},
     "orm": {"Prisma", "Drizzle ORM", "Spring Data JPA", "MyBatis"},
     "build_tool": set(JAVA_BUILD),
+    # 컴포넌트 문서 도구는 고를 때만 넣는다 (2026-12-22 대표 결정: 자동으로 넣으면 기반 설정이 길어진다)
+    "component_docs": {"Storybook", "넣지 않음"},
 }
 # 유형마다 보이는 항목 (유형에 맞지 않는 값은 버린다)
-_FRONT_FIELDS = {"frontend", "style", "state", "baas"}
+_FRONT_FIELDS = {"frontend", "style", "state", "baas", "component_docs"}
 _BACK_FIELDS = {"backend_framework", "db", "orm", "build_tool"}
 TYPE_FIELDS = {
     "frontend": _FRONT_FIELDS,
@@ -164,7 +166,9 @@ def auto_tools(choices: Dict[str, str], project_type: str = "frontend") -> List[
     tools: List[str] = []
     front, back = choices.get("frontend"), choices.get("backend_framework")
     if front:
-        tools += ["Vitest", "Playwright", "Storybook"]
+        tools += ["Vitest", "Playwright"]
+        if choices.get("component_docs") == "Storybook":
+            tools.append("Storybook")
         if choices.get("baas") == "목 데이터(MSW)":
             tools.append("MSW")
     if back == "Spring Boot":

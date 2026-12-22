@@ -445,9 +445,11 @@ def test_roadmap_asks_for_bundled_tasks():
     assert "공통 영역" in body
     # 디자인 기준은 준비 단계에서 정했으니 ROADMAP에 다시 넣지 않는다
     assert "DESIGN.md" in body
+    # 기반 설정은 둘로 나눈다 (wavve-copy-5: 한 작업에 모든 도구를 넣어 40분 제한을 넘었다, 2026-12-22 대표 결정)
+    assert "프로젝트 기반 설정 1" in body and "프로젝트 기반 설정 2" in body
 
 
-@pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
+@pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "프로젝트 기반 설정 1: 린트·포맷·단위 테스트·CI·환경변수", "프로젝트 기반 설정 2: 화면 테스트(Playwright)·목 데이터(MSW)", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
 def test_bundled_setup_tasks_are_not_screen_work(title):
     assert pf.is_screen_task(title) is False
 

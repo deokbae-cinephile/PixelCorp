@@ -308,6 +308,8 @@ def test_agent_task_gives_overview_and_speed_rules():
     assert "서버가 바꾸니 건드리지 마세요" in task and "상태를 완료로 바꾸세요" not in task
     # 시작할 때 인수인계를 읽고, 끝낼 때 꼭 갱신한다
     assert "인수인계를 믿고" in task and "꼭 갱신하세요" in task
+    # 화면 테스트(E2E)는 직접 돌리지 않고 CI에 맡긴다 (wavve-copy-5 #9: webServer 120초 시간 초과로 두 번 헛돌았다)
+    assert "E2E" in task and "CI에 맡기세요" in task
 
 
 def test_server_marks_roadmap_row_done(tmp_path):
