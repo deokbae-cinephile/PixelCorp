@@ -31,6 +31,7 @@ Write a precise design spec for ONLY the areas this task covers, in Korean, in M
 Rules:
 - Use the measured reference values as they are (colors, header height, menu labels, icon count, content left edge, banner box). Do not invent a different layout.
 - Copy the reference section titles and labels as they are in 요소와 순서, and give sample items that fit the service overview (no unrelated themes, no lorem ipsum).
+- Follow the layout type in DESIGN.md. If it is full-page (sections span the whole viewport width), say so for every area and give only the side padding in px: do not add a max-width container. If it is fixed width, give the max-width and centering.
 - Keep DESIGN.md values. Do not change design tokens.
 - Be concrete: numbers and HEX, no vague words like "적당히", "깔끔하게".
 - Do not ask questions. If something is unknown, choose the option closest to the reference and say it is an assumption.
