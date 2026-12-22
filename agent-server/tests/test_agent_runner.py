@@ -170,13 +170,43 @@ def test_script_continues_same_conversation_when_server_steers():
     (["→ Read a.ts"], 600, 700, "no_write"),
     (["← Write a.ts"], 0, 1900, "time"),
     (["→ Read a.ts", "← Write a.ts"], 30, 120, ""),
+    # 재테스트 #9: webfetch가 꺼져 셸 curl로 문서·GitHub 이슈 검색을 30번 조회했다
+    (["$ curl -s https://mswjs.io/docs", "$ curl -s https://api.github.com/search/issues?q=msw", "$ wget -qO- https://x"], 0, 60, "web"),
 ])
 def test_detect_stray(lines, idle, elapsed, expected):
-    assert agent_runner.detect_stray(lines, idle, elapsed, set()) == expected
+    assert agent_runner.detect_stray(lines, idle, elapsed, {}) == expected
 
 
-def test_detect_stray_uses_each_reason_once():
-    assert agent_runner.detect_stray(["→ Read a"], 600, 700, {"no_write"}) == ""
+def test_같은_이유는_일정_시간이_지나야_다시_보낸다():
+    assert agent_runner.detect_stray(["→ Read a"], 600, 700, {"no_write": 650}) == ""
+    assert agent_runner.detect_stray(["→ Read a"], 600, 700 + agent_runner.STEER_REPEAT_SECONDS, {"no_write": 700}) == "no_write"
+
+
+def test_마무리_지시는_횟수_한도와_상관없이_한_번_보낸다():
+    """재테스트 #9: 초반 6분에 바로잡기 2번을 다 써서 이후 감시가 꺼지고 마무리 지시가 한 번도 안 나갔다"""
+    full = agent_runner.MAX_STEERS
+    assert agent_runner.detect_stray(["→ Read a"], 600, 1900, {}, steers=full) == "time"
+    assert agent_runner.detect_stray(["→ Read a"], 600, 1900, {"time": 1850}, steers=full) == ""
+    assert agent_runner.detect_stray(["→ Read a"], 600, 1900, {"time": 1850}, steers=full - 1) == "no_write"
+
+
+def test_컨테이너가_pnpm_저장소를_복사로_쓰고_corepack_내려받기를_캐시한다(tmp_path, monkeypatch):
+    """재테스트 #9: 하드링크가 안 돼 pnpm 저장소를 안 쓰고(reused 0, downloaded 345) corepack이 실행마다 pnpm을 받았다"""
+    import local_check
+    seen = {}
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (tmp_path / "staged").mkdir()
+    monkeypatch.setattr(agent_runner.local_check, "stage_source", lambda p: tmp_path / "staged")
+    monkeypatch.setattr(agent_runner.local_check, "package_manager", lambda p: "pnpm")
+    monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
+    monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: [])
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, time_limit=None: seen.setdefault("cmd", cmd) and "done")
+    agent_runner._run_once(repo, "작업", "m", "developer")
+    for cmd in (seen["cmd"], local_check.docker_command(tmp_path, "c")):
+        joined = " ".join(cmd)
+        assert "npm_config_package_import_method=copy" in joined and "npm_config_store_dir=" in joined
+        assert "/root/.cache/node/corepack" in joined
 
 
 def test_config_sends_required_preset_in_every_request(monkeypatch, tmp_path):
@@ -233,8 +263,8 @@ def test_디자인_기준_작성은_의존성을_설치하지_않는다():
 
 def test_마무리_지시는_정해진_제한_시간의_4분의_3에서_보낸다():
     """QA 수정은 20분 제한이라 30분 기준 마무리 지시가 오기 전에 끝나 버린다 (wavve-copy #15: 40분 다 쓰고 바뀐 파일 0개)"""
-    assert agent_runner.detect_stray(["← Write a.ts"], 0, 950, set(), wrap_up=900) == "time"
-    assert agent_runner.detect_stray(["← Write a.ts"], 0, 850, set(), wrap_up=900) == ""
+    assert agent_runner.detect_stray(["← Write a.ts"], 0, 950, {}, wrap_up=900) == "time"
+    assert agent_runner.detect_stray(["← Write a.ts"], 0, 850, {}, wrap_up=900) == ""
 
 
 def test_실행에_제한_시간을_따로_줄_수_있다():

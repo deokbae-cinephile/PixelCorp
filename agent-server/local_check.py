@@ -34,7 +34,12 @@ INSTALL = {"npm": "npm ci", "yarn": "yarn install --frozen-lockfile", "pnpm": "p
 RUN = {"npm": "npm run", "yarn": "yarn", "pnpm": "pnpm", "bun": "bun run"}
 # 패키지 매니저별 내려받기 캐시 위치 (Docker 볼륨으로 이어 써서 다음 검사가 빨라진다)
 CACHE_VOLUMES = ["pixelcorp-pnpm-store:/root/.local/share/pnpm/store", "pixelcorp-npm-cache:/root/.npm", "pixelcorp-yarn-cache:/usr/local/share/.cache/yarn",
-                 "pixelcorp-gradle-cache:/root/.gradle", "pixelcorp-maven-cache:/root/.m2"]
+                 "pixelcorp-gradle-cache:/root/.gradle", "pixelcorp-maven-cache:/root/.m2",
+                 # corepack이 받은 pnpm·yarn을 이어 쓴다 (재테스트 #9: 실행마다 pnpm을 다시 내려받았다)
+                 "pixelcorp-corepack-cache:/root/.cache/node/corepack"]
+# pnpm 저장소 볼륨은 /app과 다른 파일 시스템이라 하드링크가 안 된다. 그러면 pnpm이 이 볼륨을 버리고 새 저장소를 만들어
+# 매번 다 내려받으므로(재테스트 #9: reused 0, downloaded 345) 저장소 위치를 못 박고 복사로 가져오게 한다
+CACHE_ENV = ["-e", "npm_config_store_dir=/root/.local/share/pnpm/store", "-e", "npm_config_package_import_method=copy"]
 
 
 def enabled() -> bool:
@@ -152,7 +157,7 @@ def stage_source(repo_path: Path) -> Path:
 
 
 def docker_command(source: Path, container: str) -> List[str]:
-    cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
+    cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1", *CACHE_ENV,
            "--mount", f"type=bind,src={source.resolve()},dst=/src,readonly", "-w", "/app"]
     for volume in CACHE_VOLUMES:
         cmd += ["-v", volume]

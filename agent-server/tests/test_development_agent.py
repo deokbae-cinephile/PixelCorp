@@ -580,20 +580,47 @@ async def test_pr_fix_of_project_docs_issue_keeps_only_markdown(development_agen
 
 
 @pytest.mark.asyncio
-async def test_시간_초과로_끝난_수정은_검사를_통과할_때만_남긴다(development_agent, tmp_path):
-    """시간 초과로 끝나도 고친 것이 푸시 전 검사를 통과하면 살리고, 통과하지 못하면 버린다 (2026-12-19 대표 결정)"""
-    timed_out = Mock(ok=False, changed=["a.ts"], timed_out=True, summary="시간 초과")
+async def test_시간_초과로_끝난_수정은_버리지_않고_검사_고치기로_넘긴다(development_agent, tmp_path):
+    """재테스트 #9: 시간 초과 뒤 검사 실패면 앞서 고친 것까지 전부 버렸다. 이제 변경을 남기고 검사는 _check_and_fix가 한 번만 돌린다"""
+    timed_out = Mock(ok=False, changed=["a.ts"], timed_out=True, summary="시간 초과", result="")
+    check = Mock(return_value=(False, "lint 실패"))
     with patch("agent_runner.run", Mock(return_value=timed_out)), \
          patch("local_check.enabled", return_value=True), \
-         patch("local_check.run", return_value=(True, "")):
+         patch("local_check.run", check):
         assert await development_agent._run_agent(tmp_path, "고쳐", time_limit=1200) == ["a.ts"]
-    with patch("agent_runner.run", Mock(return_value=timed_out)), \
-         patch("local_check.enabled", return_value=True), \
-         patch("local_check.run", return_value=(False, "lint 실패")), \
-         patch.object(development_agent, "_discard_changes") as discard:
-        with pytest.raises(RuntimeError, match="시간"):
-            await development_agent._run_agent(tmp_path, "고쳐", time_limit=1200)
-    discard.assert_called_once_with(tmp_path)
+    check.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_검사_실패_고치기는_짧은_지시와_20분_한도로_돌린다(development_agent, tmp_path):
+    """재테스트 #9: 고치기 회차가 처음 작업 지시 전체를 다시 받아 문서를 다시 읽고 40분 한도로 32분을 썼다"""
+    from agents.development import FIX_TIME_LIMIT
+    development_agent._last_result = "로그인 화면을 만들었습니다"
+    development_agent._run_agent = AsyncMock(return_value=["a.ts"])
+    with patch("local_check.enabled", return_value=True), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("local_check.run", side_effect=[(False, "### lint\nerror in a.ts"), (True, "")]), \
+         patch("local_check.fix_known_failure", return_value=""), \
+         patch("agents.development.subprocess.run", return_value=Mock(stdout=" a.ts | 3 ++-\n")):
+        await development_agent._check_and_fix(tmp_path, ["a.ts"], "", "## 작업: 긴 처음 지시 " + "x" * 5000)
+    retry = development_agent._run_agent.await_args.args[1]
+    assert "긴 처음 지시" not in retry
+    assert "error in a.ts" in retry and "a.ts | 3" in retry and "로그인 화면을 만들었습니다" in retry
+    assert "{checks}" in retry and "E2E" in retry and "curl" in retry
+    assert development_agent._run_agent.await_args.kwargs["time_limit"] == FIX_TIME_LIMIT == 1200
+
+
+def test_PR_수정_지시도_E2E는_CI에_맡기고_E2E_실패를_고칠_때만_한_번_돌린다():
+    issue = {"title": "목록", "body": ""}
+    task = DevelopmentAgent._agent_fix_task(1, issue, ["lint 실패"], [])
+    assert "CI에 맡기세요" in task and "curl" in task
+    task = DevelopmentAgent._agent_fix_task(1, issue, ["e2e: Playwright 테스트 실패"], [])
+    assert "한 번만" in task and "CI에 맡기세요" not in task
+
+
+def test_작업_지시는_셸로_웹_문서를_찾지_말라고_한다():
+    task = DevelopmentAgent._agent_task(9, {"title": "기반 설정", "body": ""}, "")
+    assert "curl" in task
 
 
 @pytest.mark.asyncio
