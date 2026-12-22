@@ -146,6 +146,31 @@ def test_ci_scripts_follow_repository_workflow_order_without_e2e(tmp_path):
     assert local_check.ci_scripts(tmp_path, scripts) == ["lint", "format:check", "typecheck", "build"]
 
 
+def test_ci_scripts_read_if_present_and_bun_runs(tmp_path):
+    """새 저장소 CI는 `npm run --if-present lint` 꼴로 부른다. 플래그를 건너뛰고 스크립트 이름을 읽는다"""
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_text("      - run: npm run --if-present format:check\n      - run: pnpm run --if-present build\n"
+                               "      - run: bun run lint\n")
+    scripts = {"lint": "", "format:check": "", "build": ""}
+    assert local_check.ci_scripts(tmp_path, scripts) == ["format:check", "build", "lint"]
+
+
+def test_bun_저장소는_bun이_든_실행_이미지에서_검사하고_서식을_정리한다(tmp_path, monkeypatch):
+    """검사 이미지(node:22)에는 bun이 없어 bun 저장소는 실행 이미지에서 돈다. 서식 정리도 KeyError 없이 bunx를 쓴다"""
+    repo = _pkg(tmp_path, {"build": "vite build"}, "bun.lock")
+    assert local_check.image_for(repo) == local_check.JAVA_IMAGE
+    assert "bun install --frozen-lockfile" in local_check.check_script(repo)
+    (repo / "package.json").write_text(json.dumps({"scripts": {}, "devDependencies": {"prettier": "3"}}))
+    monkeypatch.setattr(local_check, "stage_source", lambda p: p)
+    runs = []
+    monkeypatch.setattr(local_check.subprocess, "run", lambda cmd, **k: runs.append(cmd) or Mock(returncode=1, stdout="", stderr=""))
+    monkeypatch.setattr(local_check.shutil, "rmtree", lambda *a, **k: None)
+    assert local_check.run_format(repo) == []
+    docker = next(c for c in runs if c[0] == "docker")
+    assert local_check.JAVA_IMAGE in docker and "bunx prettier --write ." in docker[-1]
+
+
 def test_ci_scripts_fall_back_to_default_without_workflow(tmp_path):
     assert local_check.ci_scripts(tmp_path, {"build": "", "lint": "", "dev": ""}) == ["lint", "build"]
 

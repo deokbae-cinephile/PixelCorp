@@ -89,8 +89,9 @@ def ci_scripts(repo_path: Path, scripts: dict) -> List[str]:
                 elif line.strip():
                     block = None
         for cmd in commands:
-            tokens = cmd.split()
-            if len(tokens) < 2 or tokens[0] not in ("pnpm", "npm", "yarn"):
+            # --if-present 같은 플래그는 건너뛰고 스크립트 이름만 본다
+            tokens = [t for t in cmd.split() if not t.startswith("-")]
+            if len(tokens) < 2 or tokens[0] not in ("pnpm", "npm", "yarn", "bun"):
                 continue
             name = tokens[2] if tokens[1] == "run" and len(tokens) > 2 else tokens[1]
             if name in scripts and "e2e" not in name and name not in found:
@@ -113,7 +114,10 @@ def has_project(repo_path: Path) -> bool:
 
 
 def image_for(repo_path: Path) -> str:
-    return JAVA_IMAGE if java_build(repo_path) else IMAGE
+    # 검사 이미지(node:22)에는 JDK·bun이 없어, Java나 bun 저장소는 둘 다 든 개발 실행 이미지에서 검사한다
+    if java_build(repo_path) or package_manager(repo_path) == "bun":
+        return JAVA_IMAGE
+    return IMAGE
 
 
 def check_script(repo_path: Path) -> str:
@@ -266,7 +270,7 @@ def run_format(repo_path: Path) -> List[str]:
     if "format" in scripts:
         fmt = f"{RUN[pm]} format"
     elif "prettier" in {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}:
-        fmt = {"npm": "npx", "yarn": "yarn", "pnpm": "pnpm exec"}[pm] + " prettier --write ."
+        fmt = {"npm": "npx", "yarn": "yarn", "pnpm": "pnpm exec", "bun": "bunx"}[pm] + " prettier --write ."
     else:
         return []
     staged = stage_source(repo_path)
@@ -278,7 +282,7 @@ def run_format(repo_path: Path) -> List[str]:
                "--mount", f"type=bind,src={staged.resolve()},dst=/app", "-w", "/app"]
         for volume in CACHE_VOLUMES:
             cmd += ["-v", volume]
-        cmd += [IMAGE, "sh", "-c", f"set -e; corepack enable >/dev/null 2>&1 || true; {INSTALL[pm]}; {fmt}"]
+        cmd += [image_for(repo_path), "sh", "-c", f"set -e; corepack enable >/dev/null 2>&1 || true; {INSTALL[pm]}; {fmt}"]
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:

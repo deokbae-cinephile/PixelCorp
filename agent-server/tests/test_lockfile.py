@@ -41,6 +41,15 @@ def test_out_of_sync_lockfile_is_refreshed_without_scripts(tmp_path):
     assert calls == [["pnpm", "install", "--lockfile-only", "--ignore-scripts", "--ignore-pnpmfile"]]
 
 
+def test_bun_잠금_파일도_스크립트_없이_다시_만든다(tmp_path):
+    (tmp_path / "package.json").write_text('{"dependencies": {}}')
+    (tmp_path / "bun.lock").write_text("{}\n")
+    calls = []
+    with patch.object(workspace, "_run", side_effect=lambda cmd, cwd, env=None: calls.append(cmd) or ""):
+        workspace.refresh_lockfile(tmp_path)
+    assert calls[0] == ["bun", "install", "--lockfile-only", "--ignore-scripts"]
+
+
 def test_lockfile_already_in_sync_returns_none(tmp_path):
     repo = _repo(tmp_path)
     with patch.object(workspace, "_run", side_effect=_fake_pnpm([])):
