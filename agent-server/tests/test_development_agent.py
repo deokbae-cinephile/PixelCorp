@@ -610,6 +610,78 @@ async def test_검사_실패_고치기는_짧은_지시와_20분_한도로_돌�
     assert development_agent._run_agent.await_args.kwargs["time_limit"] == FIX_TIME_LIMIT == 1200
 
 
+@pytest.mark.asyncio
+async def test_두_번째_고치기_회차도_원래_작업_요약을_받는다(development_agent, tmp_path):
+    """첫 고치기 회차의 요약이 _last_result를 덮어써 두 번째 회차가 원래 작업 요약을 잃었다"""
+    development_agent._last_result = "로그인 화면을 만들었습니다"
+
+    async def run(path, task, *a, **k):
+        development_agent._last_result = "lint 하나 고침"
+        return ["a.ts"]
+
+    development_agent._run_agent = AsyncMock(side_effect=run)
+    with patch("local_check.enabled", return_value=True), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("local_check.run", side_effect=[(False, "lint"), (False, "lint"), (True, "")]), \
+         patch("local_check.fix_known_failure", return_value=""), \
+         patch("agents.development.subprocess.run", return_value=Mock(stdout="")):
+        await development_agent._check_and_fix(tmp_path, ["a.ts"], "", "작업")
+    second = development_agent._run_agent.await_args_list[1].args[1]
+    assert "로그인 화면을 만들었습니다" in second and "lint 하나 고침" not in second
+
+
+@pytest.mark.asyncio
+async def test_시간_초과한_PR_수정이_끝내_검사에_실패하면_버리고_실패로_돌려준다(development_agent, tmp_path):
+    """시간 초과 뒤 고치기 회차까지 검사에 실패한 PR 수정을 그대로 푸시하고 성공으로 돌려줬다"""
+    development_agent._last_timed_out = True
+    development_agent._run_agent = AsyncMock(return_value=["a.ts"])
+    with patch("local_check.enabled", return_value=True), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("local_check.run", return_value=(False, "lint")), \
+         patch("local_check.fix_known_failure", return_value=""), \
+         patch("agents.development.subprocess.run", return_value=Mock(stdout="")), \
+         patch.object(development_agent, "_revert_paths") as revert:
+        with pytest.raises(RuntimeError, match="버렸"):
+            await development_agent._check_and_fix(tmp_path, ["a.ts"], "", "작업", True)
+    revert.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_PR_수정만_시간_초과면_검사_실패를_엄격히_본다(development_agent, tmp_path):
+    """첫 구현은 시간 초과여도 변경을 남겨 고치기로 넘기고, PR 수정은 끝내 실패하면 버린다"""
+    development_agent.workspace = Mock()
+    development_agent._prepare_branch = Mock(return_value=tmp_path)
+
+    async def timed_out_run(*a, **k):
+        development_agent._last_timed_out = True
+        return ["a.ts"]
+
+    development_agent._run_agent = AsyncMock(side_effect=timed_out_run)
+    check = AsyncMock(side_effect=lambda p, c, *a: c)
+    with patch.object(development_agent, "_keep_in_scope", side_effect=lambda p, c, *a: c), \
+         patch.object(development_agent, "_check_and_fix", check):
+        await development_agent._publish("o", "r", "t", "b", [], "fix: x", True, "", "고쳐", discard_on_timeout=True)
+        assert check.await_args.args[4] is True
+        await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "만들어")
+        assert check.await_args.args[4] is False
+
+
+@pytest.mark.asyncio
+async def test_자동_QA_실패는_기본_브랜치에서_새_브랜치로_고쳐_PR을_올린다(development_agent):
+    development_agent.github.get_issue = Mock(return_value={"title": "로그인", "body": "본문", "state": "open", "labels": []})
+    development_agent.github.default_branch = Mock(return_value="main")
+    development_agent.github.create_pr = Mock(return_value={"number": 12, "url": "u"})
+    development_agent.project_rules = AsyncMock(return_value="")
+    with patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(return_value=["a.ts"])) as publish:
+        result = await development_agent.fix_main_ci("o/r", 3, ["test: 2 failed"])
+    args, kwargs = publish.await_args.args, publish.await_args.kwargs
+    # 기본 브랜치에서 새 브랜치를 만들고(existing=False) PR 수정 지시로 고친다
+    assert args[6] is False and "test: 2 failed" in args[8] and kwargs["discard_on_timeout"] is True
+    assert result["status"] == "success" and result["data"]["pr_number"] == 12
+    assert development_agent.github.create_pr.call_args.kwargs["head"] == args[3]
+
+
 def test_PR_수정_지시도_E2E는_CI에_맡기고_E2E_실패를_고칠_때만_한_번_돌린다():
     issue = {"title": "목록", "body": ""}
     task = DevelopmentAgent._agent_fix_task(1, issue, ["lint 실패"], [])

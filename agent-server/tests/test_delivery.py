@@ -253,6 +253,36 @@ def test_ci_status_success_failure_pending_and_none():
     assert "build" in failed["failures"][0] and "오류 3개" in failed["failures"][0]
 
 
+def test_취소된_CI는_실패가_아니라_따로_구분한다():
+    """새 저장소 CI의 cancel-in-progress: 뒤이은 main 푸시가 병합 커밋 CI를 취소했는데 실패로 보고 재작업했다"""
+    st = _client_with(runs=[_run("test"), _run("build", conclusion="cancelled")]).get_ci_status("o/r", "s")
+    assert st["ci"] == "cancelled" and st["failures"] == []
+    # 진짜 실패가 함께 있으면 실패다
+    st = _client_with(runs=[_run("build", conclusion="cancelled"), _run("test", conclusion="failure")]).get_ci_status("o/r", "s")
+    assert st["ci"] == "failure"
+
+
+@pytest.mark.asyncio
+async def test_병합_커밋_CI가_취소되면_기본_브랜치_최신_커밋_CI로_다시_확인한다(monkeypatch):
+    import auto_qa
+    # 고치기 전에는 취소를 대기로 보고 제한 시간까지 돌았다
+    monkeypatch.setenv("AUTO_QA_TIMEOUT_SECONDS", "1")
+    states = {"merge123": {"ci": "cancelled", "failures": []}, "later999": {"ci": "success", "failures": []}}
+    gh = Mock(branch_head_sha=Mock(return_value="later999"), get_ci_status=Mock(side_effect=lambda repo, sha: states[sha]))
+    passed, detail = await auto_qa.verify(gh, "o/r", sleep=AsyncMock(), sha="merge123")
+    assert passed is True and "later99" in detail
+
+
+@pytest.mark.asyncio
+async def test_최신_커밋_CI도_취소됐으면_판단하지_않는다(monkeypatch):
+    import auto_qa
+    # 고치기 전에는 취소를 대기로 보고 제한 시간까지 돌았다
+    monkeypatch.setenv("AUTO_QA_TIMEOUT_SECONDS", "1")
+    gh = Mock(branch_head_sha=Mock(return_value="merge123"), get_ci_status=Mock(return_value={"ci": "cancelled", "failures": []}))
+    passed, _ = await auto_qa.verify(gh, "o/r", sleep=AsyncMock(), sha="merge123")
+    assert passed is None
+
+
 def test_dependabot_update_job_is_not_counted_as_ci():
     """기본 브랜치의 Dependabot 업데이트 작업(검사 이름 Dependabot) 실패는 프로젝트 CI 실패가 아니다"""
     st = _client_with(runs=[_run("test"), _run("Dependabot", conclusion="failure")]).get_ci_status("o/r", "s")
@@ -364,21 +394,39 @@ def _auto_qa_patches(orch, ci, comments=()):
 
 
 @pytest.mark.asyncio
-async def test_auto_qa_failure_sends_back_to_pending_with_reason_for_developer():
-    from agents.development import DevelopmentAgent
+async def test_자동_QA가_실패하면_기획부터_다시_하지_않고_개발자가_고친_PR을_감시한다():
+    """2026-12-22 대표 결정: 대기로 돌려 기획부터 다시 하지 않고, 실패 내용으로 개발자가 고치기만 한다"""
+    import auto_qa
     orch = Orchestrator()
+    fix = AsyncMock(return_value={"status": "success", "data": {"pr_number": 12, "branch": "agent/issue-3-fix"}})
     p = _auto_qa_patches(orch, {"ci": "failure", "failures": ["test: 2 failed"]})
-    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as stop, p[7]:
+    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as stop, p[7], \
+         patch.object(orch.github, "get_issue", return_value={"state": "open", "labels": ["stage/qa"]}), \
+         patch("agents.development.DevelopmentAgent.fix_main_ci", fix, create=True), \
+         patch.object(orch, "_deliver", new=AsyncMock()) as deliver:
         await orch._run_auto_qa("o/r", 3)
-    replace.assert_called_once_with("o/r", 3, "stage/", "stage/pending")
-    process.assert_awaited_once_with("pending", 3, "o/r", chained=True)
+    process.assert_not_awaited()
     stop.assert_not_awaited()
-    rework = comment.call_args.args[2]
-    # 기획자(다시 착수할 때)와 개발자가 재작업 사유로 읽는 형식이다
-    import kickoff
-    assert "test: 2 failed" in kickoff.rework_reasons([{"body": rework}])[0]
-    context = DevelopmentAgent._issue_context([{"body": rework}])
-    assert "test: 2 failed" in context
+    assert fix.await_args.args == ("o/r", 3, ["test: 2 failed"])
+    replace.assert_called_once_with("o/r", 3, "stage/", "stage/qa")
+    assert deliver.await_args.args[1:] == ("o/r", {"pr_number": 12, "branch": "agent/issue-3-fix"})
+    # 한도를 세는 표식을 남긴다
+    assert auto_qa.rework_count([{"body": c.args[2]} for c in comment.call_args_list]) == 1
+
+
+@pytest.mark.asyncio
+async def test_자동_QA_실패를_고치지_못하면_대표에게():
+    orch = Orchestrator()
+    fix = AsyncMock(return_value={"status": "error", "message": "에이전트가 파일을 바꾸지 못했습니다", "data": None})
+    p = _auto_qa_patches(orch, {"ci": "failure", "failures": ["x"]})
+    with p[0], p[1], p[2], p[3], p[4], p[5] as process, p[6] as stop, p[7], \
+         patch.object(orch.github, "get_issue", return_value={"state": "open", "labels": ["stage/qa"]}), \
+         patch("agents.development.DevelopmentAgent.fix_main_ci", fix, create=True), \
+         patch.object(orch, "_deliver", new=AsyncMock()) as deliver:
+        await orch._run_auto_qa("o/r", 3)
+    process.assert_not_awaited()
+    deliver.assert_not_awaited()
+    assert "파일을 바꾸지 못했습니다" in stop.await_args.args[2]
 
 
 @pytest.mark.asyncio
