@@ -85,3 +85,10 @@ def test_디자인_명세도_레이아웃_방식을_따른다():
 def test_레퍼런스가_없으면_재지_말고_서비스에_맞게_정한다():
     task = designer.design_doc_task([])
     assert "innerWidth" not in task and "레이아웃 방식" in task
+
+
+def test_창_폭을_바꾸고_축소해서_레이아웃을_판단한다():
+    """한 폭에서만 재면 넓은 고정 폭과 풀페이지를 구분하지 못한다: 창 폭을 바꿔 영역 폭이 따라 늘어나는지 본다 (2026-12-22 대표 결정)"""
+    task = designer.design_doc_task(["https://example.com"])
+    assert "browser_resize" in task and "1280" in task and "2560" in task
+    assert "zoom" in task
