@@ -1,5 +1,5 @@
 -- pixelcorp on: 더블클릭하면 터미널을 열어 서버를 모두 켜고(이미 켜져 있으면 상태만 보이고) 대시보드를 엽니다.
--- 이 파일이 원본이고, 프로젝트 맨 위의 "PixelCorp on.app"은 ./scripts/install-launcher.sh 가 이 파일로 만든 것입니다.
+-- 이 파일이 원본이고, 프로젝트 맨 위의 "<앱 이름> on.app"은 ./scripts/install-launcher.sh 가 이 파일로 만든 것입니다.
 
 -- 앱은 프로젝트 폴더 바로 아래에 있다: 그 폴더의 실행 명령을 쓴다 (어느 경로에 받아도 그대로 돌게)
 set appPath to POSIX path of (path to me)
@@ -14,7 +14,7 @@ on error
 	try
 		do shell script "test -x " & quoted form of runner
 	on error
-		display dialog "PixelCorp 프로젝트를 찾지 못했어요. 프로젝트 폴더에서 ./scripts/setup.sh 를 먼저 실행해 주세요." buttons {"확인"} default button 1 with icon caution
+		display dialog "__APP_NAME__ 프로젝트를 찾지 못했어요. 프로젝트 폴더에서 ./scripts/setup.sh 를 먼저 실행해 주세요." buttons {"확인"} default button 1 with icon caution
 		return
 	end try
 end try

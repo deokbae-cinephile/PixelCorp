@@ -65,7 +65,7 @@ guard_busy() {
 
 case "${1:-start}" in
   start)
-    echo "🚀 PixelCorp 서버 시작 중..."
+    echo "🚀 서버 시작 중..."
 
     # 콘솔 로그가 5MB를 넘었으면 .1로 넘긴다 (직전 파일 하나만 남김)
     for _log in "$LOG_DIR/backend.log" "$LOG_DIR/caddy.log"; do
@@ -104,6 +104,8 @@ case "${1:-start}" in
     echo $! > "$LOG_DIR/backend.pid"
 
     # 2. 프론트엔드 빌드 (정적 파일 서빙용)
+    # 앱 이름(폴더 이름 또는 APP_NAME)이 바뀌었으면 그림과 실행 앱부터 새로 만든다 (그대로면 바로 넘어간다)
+    "$PROJECT_DIR/scripts/rebrand.sh"
     echo "  → 프론트엔드 빌드 중..."
     cd "$PROJECT_DIR/frontend"
     npm run build > "$LOG_DIR/build.log" 2>&1
