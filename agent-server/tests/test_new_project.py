@@ -304,3 +304,59 @@ def test_project_api_refuses_to_start_when_runner_is_not_ready():
         create.assert_not_called()
     finally:
         main.app.dependency_overrides.clear()
+
+
+# --- 레파지토리 양식: BaaS 조건과 필수 칸 (2026-12-22 대표 결정) ---
+def test_BaaS는_프론트엔드_유형만_받는다():
+    """백엔드가 있는 풀스택·모노레포는 BaaS 값을 버린다 (화면도 그 유형에서는 BaaS 칸을 숨긴다)"""
+    front = ProjectForm.parse({"project_type": "frontend", "frontend": "React", "baas": "Supabase"})
+    assert front.choices.get("baas") == "Supabase"
+    full = ProjectForm.parse({"project_type": "fullstack", "frontend": "React", "baas": "목 데이터(MSW)",
+                              "backend_framework": "NestJS"})
+    assert "baas" not in full.choices and "MSW" not in full.stack
+
+
+def test_고르지_않은_필수_칸을_알려_준다():
+    """컴포넌트 문서(기본 넣지 않음)와 기본값이 있는 Java 빌드 도구를 뺀 고르는 칸은 비어 있으면 안 된다"""
+    from project_setup import missing_required
+    assert missing_required(ProjectForm.parse({"project_type": "frontend", "frontend": "React"})) == ["스타일", "상태 관리", "BaaS / 간이 서버"]
+    assert missing_required(ProjectForm.parse({"project_type": "monorepo"})) == [
+        "모노레포 도구", "프론트엔드 프레임워크", "스타일", "상태 관리", "백엔드 프레임워크", "DB", "ORM / 데이터 접근"]
+    # 백엔드 유형은 Spring Boot·Gradle이 기본이고, Spring Boot + MongoDB는 ORM을 묻지 않는다
+    assert missing_required(ProjectForm.parse({"project_type": "backend"})) == ["DB", "ORM / 데이터 접근"]
+    assert missing_required(ProjectForm.parse({"project_type": "backend", "db": "MongoDB"})) == []
+    done = {"project_type": "frontend", "frontend": "Vue", "style": "Sass", "state": "Pinia", "baas": "Supabase"}
+    assert missing_required(ProjectForm.parse(done)) == []
+
+
+def test_프로젝트_API는_필수_칸이_비면_422로_거부한다():
+    """화면 양식(project_type을 보낸 요청)에 고르지 않은 필수 칸이 있으면 저장소를 만들기 전에 거부한다"""
+    from fastapi.testclient import TestClient
+    import main
+    from auth import verify_api_key
+    main.app.dependency_overrides[verify_api_key] = lambda: True
+    try:
+        with patch("agent_runner.problems", return_value=[]), \
+             patch.object(main.orchestrator.github, "create_repo") as create:
+            res = TestClient(main.app).post("/api/projects", json={
+                "name": "new", "project": {"project_type": "frontend", "frontend": "React", "style": "Sass"}})
+        assert res.status_code == 422
+        assert "상태 관리" in res.json()["detail"] and "BaaS / 간이 서버" in res.json()["detail"]
+        create.assert_not_called()
+    finally:
+        main.app.dependency_overrides.clear()
+
+
+def test_처음_보는_저장소의_이슈도_필수_칸이_비면_422로_거부한다():
+    from fastapi.testclient import TestClient
+    import main
+    from auth import verify_api_key
+    main.app.dependency_overrides[verify_api_key] = lambda: True
+    try:
+        with patch.object(main.orchestrator.github, "create_issue") as create:
+            res = TestClient(main.app).post("/api/issues", json={
+                "repo": "o/brandnew", "title": "첫 이슈", "project": {"project_type": "backend", "backend_framework": "NestJS"}})
+        assert res.status_code == 422 and "DB" in res.json()["detail"]
+        create.assert_not_called()
+    finally:
+        main.app.dependency_overrides.clear()

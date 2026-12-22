@@ -1,6 +1,6 @@
 import type { ProjectForm, ProjectType, ScreenTarget } from './api';
 
-// 레파지토리 양식 (v4.0.0, 2026-12-22 대표 결정): 유형을 고르면 그 유형에 맞는 스택 칸만 보인다.
+// 레파지토리 양식 (2026-12-22 대표 결정): 유형을 고르면 그 유형에 맞는 스택 칸만 보인다.
 // 보이는 조건과 호환 도구 규칙은 서버(project_setup.py)와 같다. 서버도 유형에 맞지 않는 값은 버린다
 export const PROJECT_TYPES: { id: ProjectType; label: string }[] = [
   { id: 'frontend', label: '프론트엔드' },
@@ -15,7 +15,7 @@ export const TARGETS: { id: ScreenTarget; label: string }[] = [
   { id: 'mobile', label: 'Mobile Only' }
 ];
 
-type ChoiceKey = 'monorepo_tool' | 'frontend' | 'style' | 'state' | 'backend_framework' | 'baas' | 'db' | 'orm' | 'build_tool' | 'component_docs';
+export type ChoiceKey = 'monorepo_tool' | 'frontend' | 'style' | 'state' | 'backend_framework' | 'baas' | 'db' | 'orm' | 'build_tool' | 'component_docs';
 
 const hasFront = (t: ProjectType) => t !== 'backend';
 const hasBack = (t: ProjectType) => t !== 'frontend';
@@ -32,7 +32,7 @@ function ormOptions(f: ProjectForm): string[] {
   return f.db === 'MongoDB' ? ['Prisma'] : ['Prisma', 'Drizzle ORM'];
 }
 
-/** 고르는 칸: 라벨, 선택지, 보이는 조건. 배열 순서가 화면 순서다 (2026-12-22 대표 결정: 유형 → 화면 대상 → 프론트엔드 → 스타일 → 상태 → 컴포넌트 문서 → 백엔드 → BaaS → DB → ORM → 빌드 도구 → 패키지 매니저) */
+/** 고르는 칸: 라벨, 선택지, 보이는 조건. 배열 순서가 화면 순서다 (2026-12-22 대표 결정: 앞 값이 뒤 칸의 선택지를 정하는 순서. 유형 → 모노레포 도구 → 화면 대상 → 프론트엔드 → 스타일 → 상태 → 컴포넌트 문서 → BaaS → 백엔드 → DB → ORM → 빌드 도구 → 패키지 매니저) */
 export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: ProjectForm) => string[]; show: (form: ProjectForm) => boolean }[] = [
   { key: 'monorepo_tool', label: '모노레포 도구', options: () => ['Turborepo', 'Nx'], show: f => f.project_type === 'monorepo' },
   { key: 'frontend', label: '프론트엔드 프레임워크', options: () => ['React', 'Next.js', 'Vue'], show: frontReady },
@@ -51,8 +51,9 @@ export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: Pro
     options: f => (f.frontend === 'Vue' ? ['넣지 않음', 'Storybook', 'Histoire'] : ['넣지 않음', 'Storybook']),
     show: frontChosen
   },
+  // BaaS는 백엔드가 없는 프론트엔드 유형만 묻는다 (풀스택·모노레포는 백엔드가 서버를 맡는다, 서버도 그 유형의 값은 버린다)
+  { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: f => f.project_type === 'frontend' && frontChosen(f) },
   { key: 'backend_framework', label: '백엔드 프레임워크', options: () => ['Spring Boot', 'NestJS'], show: backReady },
-  { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: frontChosen },
   { key: 'db', label: 'DB', options: () => ['PostgreSQL', 'MySQL', 'MongoDB'], show: f => backReady(f) && !!f.backend_framework },
   // ORM은 백엔드 프레임워크 언어에 맞는 것만
   {
@@ -62,9 +63,21 @@ export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: Pro
     // ORM은 DB를 고른 뒤에, 고를 것이 있을 때만 (Spring Boot + MongoDB는 서버가 Spring Data MongoDB를 넣는다)
     show: f => backReady(f) && !!f.backend_framework && !!f.db && ormOptions(f).length > 0
   },
-  // Java 빌드 도구는 Spring Boot일 때만 (패키지 매니저와 따로, v4.1.0)
+  // Java 빌드 도구는 Spring Boot일 때만 (패키지 매니저와 따로)
   { key: 'build_tool', label: 'Java 빌드 도구', options: () => ['Gradle', 'Maven'], show: f => backReady(f) && usesJava(f) }
 ];
+
+/** 고르지 않으면 제출을 막는 칸: 보이는 고르는 칸 중 기본값('넣지 않음')이 있는 컴포넌트 문서를 뺀 것 (서버 project_setup.missing_required와 같은 규칙) */
+export function missingChoices(form: ProjectForm): ChoiceKey[] {
+  return CHOICE_FIELDS.filter(field => field.key !== 'component_docs' && field.show(form) && !form[field.key]).map(field => field.key);
+}
+
+/** 고르지 않은 칸의 오류 문구 (라벨 끝 글자에 받침이 있으면 '을', 없거나 한글이 아니면 '를') */
+export function choiceError(label: string): string {
+  const code = label.charCodeAt(label.length - 1) - 0xac00;
+  const hasFinal = code >= 0 && code <= 11171 && code % 28 !== 0;
+  return `${label}${hasFinal ? '을' : '를'} 골라 주세요.`;
+}
 
 /** JS/TS 패키지 매니저 */
 export const PACKAGE_MANAGERS = ['pnpm', 'npm', 'bun', 'yarn'];

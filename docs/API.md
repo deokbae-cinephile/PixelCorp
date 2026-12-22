@@ -65,11 +65,12 @@
 `project`(레파지토리 양식, [WORKFLOW.md](WORKFLOW.md#레파지토리-양식)):
 ```json
 {"project_type": "frontend", "target": "responsive", "frontend": "Next.js", "style": "Tailwind CSS",
- "state": "TanStack Query", "baas": "목 데이터(MSW)", "package_manager": "pnpm",
+ "state": "TanStack Query", "component_docs": "넣지 않음", "baas": "목 데이터(MSW)", "package_manager": "pnpm",
  "overview": "영화 OTT", "features": "메인 배너\n검색", "design_refs": "https://example.com", "apis": "", "stack": []}
 ```
-- 받는 칸: `project_type`(frontend·backend·fullstack·monorepo), `target`(responsive·pc·mobile), `monorepo_tool`, `frontend`, `style`, `state`, `baas`, `backend_framework`, `db`, `orm`, `build_tool`(Gradle·Maven), `package_manager`(npm·pnpm·yarn·bun), `overview`, `stack`(기타 스택), `features`, `design_refs`, `apis`.
-- 유형·프레임워크·DB에 맞지 않는 값은 버린다. 백엔드 유형은 프레임워크가 없으면 Spring Boot, 화면 대상과 디자인 레퍼런스는 버린다. 호환 도구는 서버가 더한다. `apis`에서 키처럼 보이는 값은 `[키 삭제됨]`이 된다.
+- 받는 칸: `project_type`(frontend·backend·fullstack·monorepo), `target`(responsive·pc·mobile), `monorepo_tool`, `frontend`, `style`, `state`, `component_docs`(넣지 않음·Storybook·Histoire, Histoire는 Vue만), `baas`(frontend 유형만), `backend_framework`, `db`, `orm`, `build_tool`(Gradle·Maven), `package_manager`(npm·pnpm·yarn·bun), `overview`, `stack`(기타 스택), `features`, `design_refs`, `apis`.
+- 유형·프레임워크·DB에 맞지 않는 값은 버린다. 백엔드 유형은 프레임워크가 없으면 Spring Boot, Spring Boot는 빌드 도구가 없으면 Gradle, 컴포넌트 문서는 없으면 넣지 않음이다. 백엔드 유형은 화면 대상과 디자인 레퍼런스를 버린다.
+- **필수 값**: `project_type`을 보낸 양식은 그 유형에 맞는 `monorepo_tool`(모노레포)·`frontend`·`style`·`state`·`baas`(frontend)·`backend_framework`·`db`·`orm`(Spring Boot + MongoDB는 빼고)이 모두 있어야 한다. 빠지면 저장소를 만들기 전에 422(`detail`에 빠진 칸 이름)로 거부한다. `POST /api/issues`의 `project`도 같다. 호환 도구는 서버가 더한다. `apis`에서 키처럼 보이는 값은 `[키 삭제됨]`이 된다.
 - 응답 `{status, repo, issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈다.
 - Docker가 꺼졌거나 실행 이미지가 없으면 시작 전에 503으로 거부한다.
 
