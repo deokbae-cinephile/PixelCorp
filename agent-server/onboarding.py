@@ -53,7 +53,8 @@ _BODIES = {
     ),
     2: (
         "`AGENTS.md`(문답 기록 포함)를 바탕으로 프로젝트 전체 WBS를 만들어 `docs/ROADMAP.md`로 저장합니다.\n\n"
-        "- 틀은 `templates/ROADMAP.md`를 그대로 따릅니다 (아래 첨부).\n"
+        "- 틀은 `templates/ROADMAP.md`(아래 첨부)의 **절과 표 형식만** 따릅니다. 틀의 예시 행, `<…>` 자리표시, `YYYY`는 그대로 두지 말고 이 프로젝트 내용으로 바꿉니다(기준 일자는 오늘). "
+        "**1단계에는 AGENTS.md의 주요 기능마다 화면 작업**이 있어야 합니다(서버가 확인하고, 빠지면 다시 쓰게 합니다).\n"
         "- 실제 웹 배포(Vercel·Netlify 등)는 아직 하지 않으므로 배포 작업은 넣지 않습니다(배포는 나중에 따로 계획).\n"
         "- **단계는 셋이고, `AGENTS.md`의 프로젝트 유형에 맞게 정합니다**(2026-12-22 대표 결정, 절 제목은 `### 1단계. …`·`### 2단계. …`·`### 3단계. …` 형식 그대로).\n"
         "  - **프론트엔드**: 1단계 프로토타입(기반 설정과 화면·흐름, 목 데이터) → 2단계 MVP(정해진 방향대로 화면 수정, **기능 구현**, 데이터 연결) → 3단계 고도화(성능·접근성·SEO·운영).\n"
@@ -91,6 +92,34 @@ _BODIES = {
         "- PR이 병합되면 자동으로 종료됩니다."
     ),
 }
+
+
+# AGENTS.md "- **기능**:" 아래 목록 (templates/AGENTS.md 5절)
+_FEATURES = re.compile(r"^\s*-\s*\*\*기능\*\*:?\s*\n((?:[ \t]+-[^\n]*\n?)+)", re.M)
+# 틀(templates/ROADMAP.md)에서 그대로 남으면 안 되는 자리표시 문구
+_TEMPLATE_LEFTOVERS = ("YYYY", "예시입니다", "<주요 기능", "[████░░░░░░] 40%")
+# 기능 이름에 흔해서 작업에 있는지 가르는 데 쓰지 않는 낱말
+_GENERIC_WORDS = {"영화", "화면", "기능", "페이지", "서비스", "보기", "관리"}
+
+
+def features_of(agents_md: str) -> List[str]:
+    """AGENTS.md의 주요 기능 목록 (없거나 '작업하면서 정합니다'면 빈 목록)"""
+    m = _FEATURES.search(agents_md or "")
+    items = [line.strip()[1:].strip() for line in m.group(1).splitlines() if line.strip().startswith("-")] if m else []
+    return [i for i in items if i and "정합니다" not in i]
+
+
+def roadmap_problems(roadmap: str, agents_md: str) -> List[str]:
+    """ROADMAP이 틀을 베꼈거나 1단계에 주요 기능 작업이 없으면 고칠 점 목록 (wavve-copy-7: 틀 예시 행만 남아 1단계가 메인 화면뿐이었다)"""
+    problems = [f"틀의 자리표시 문구 `{w}`가 남아 있어요. 이 프로젝트의 값으로 바꾸거나 지우세요."
+                for w in _TEMPLATE_LEFTOVERS if w in (roadmap or "")]
+    m = re.search(r"^#{2,4}\s*1단계.*?(?=^#{2,4}\s*2단계|\Z)", roadmap or "", re.M | re.S)
+    stage1 = m.group(0) if m else ""
+    for feature in features_of(agents_md):
+        words = [w for w in re.split(r"[\s·/,()]+", feature) if len(w) >= 2 and w not in _GENERIC_WORDS]
+        if words and not any(w in stage1 for w in words):
+            problems.append(f"1단계에 주요 기능 '{feature}' 작업이 없어요. 이 기능의 화면 작업을 1단계에 넣으세요.")
+    return problems
 
 
 def issue_spec(step: int, parent: int = 0) -> Dict[str, str]:
