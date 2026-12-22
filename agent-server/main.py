@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+import app_name
 from common import APP_VERSION, logger
 from health import get_health_status
 from orchestrator import orchestrator
@@ -35,7 +36,7 @@ async def lifespan(_app: FastAPI):
     await orchestrator.stop()
 
 
-app = FastAPI(title="PixelCorp Agent Server", version=APP_VERSION, lifespan=lifespan)
+app = FastAPI(title=f"{app_name.get()} Agent Server", version=APP_VERSION, lifespan=lifespan)
 
 # 기능별 라우터 연결 (/api/*, /health*, /ws)
 for module in (system, issues, kickoff, inspection, settings_router):

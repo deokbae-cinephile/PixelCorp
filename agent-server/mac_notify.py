@@ -7,6 +7,8 @@ osascript의 display notification을 쓴다. 기다리지 않고 띄우며, 실�
 
 import os
 import subprocess
+
+import app_name
 import sys
 import time
 from typing import Dict
@@ -33,7 +35,7 @@ def notify(title: str, message: str, key: str = "") -> bool:
     if now - _sent.get(key, 0) < DEDUP_SECONDS:
         return False
     _sent[key] = now
-    script = f"display notification {_quote(message[:200])} with title {_quote('PixelCorp')} subtitle {_quote(title[:80])}"
+    script = f"display notification {_quote(message[:200])} with title {_quote(app_name.get())} subtitle {_quote(title[:80])}"
     try:
         subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True

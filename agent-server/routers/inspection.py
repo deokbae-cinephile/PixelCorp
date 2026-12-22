@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends
 
+import app_name
 from auth import verify_api_key
 from common import logger
 from orchestrator import orchestrator
@@ -25,7 +26,7 @@ router = APIRouter()
 # 저장소마다 GitHub 호출이 10번 안팎이라 결과를 잠시 함께 쓴다 (화면의 "다시 점검"은 refresh=true로 새로 읽는다)
 REPO_HEALTH_CACHE_SECONDS = float(os.getenv("REPO_HEALTH_CACHE_SECONDS", "300"))
 # 점검에서 뺄 저장소 이름 (쉼표 구분). 대시보드 자신(PixelCorp)은 점검 대상이 아니다. 프로필 저장소(계정명/계정명)는 항상 뺀다
-INSPECTION_EXCLUDE = {n.strip() for n in os.getenv("INSPECTION_EXCLUDE", "PixelCorp").split(",") if n.strip()}
+INSPECTION_EXCLUDE = {n.strip() for n in os.getenv("INSPECTION_EXCLUDE", app_name.get()).split(",") if n.strip()}
 _cache: dict = {"at": 0.0, "body": None}
 _lock = asyncio.Lock()
 
