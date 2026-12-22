@@ -198,6 +198,7 @@ pixelcorp on && pixelcorp open
 | `AGENT_LLM_URL` | 컨테이너에서 LM Studio로 닿는 주소 | `http://host.docker.internal:1234/v1` |
 | `AGENT_TIMEOUT_SECONDS`, `AGENT_FIX_TIMEOUT_SECONDS` | 실행 한 번, PR 수정 한 번의 제한 시간 | `2400`, `1200` |
 | `AGENT_CONTEXT_TOKENS`, `AGENT_OUTPUT_TOKENS` | OpenCode의 문맥 한도와 출력 한도 | `100000`, `8192` |
+| `AGENT_COMPACT_AT_PERCENT` | OpenCode가 대화를 요약하기 시작하는 지점(문맥 한도의 %) | `75` |
 | `AGENT_WORKSPACE_ROOT`, `DESIGNER_WORKSPACE_ROOT` | 작업 폴더(홈 아래여야 colima가 연결) | `workspaces/`, `workspaces-designer/` |
 | `LOCAL_CHECK`, `LOCAL_FIX_ROUNDS` | 푸시 전 검사와 실패 시 모델 수정 횟수 | `1`, `2` |
 | `LOCAL_CHECK_IMAGE`, `LOCAL_CHECK_JAVA_IMAGE`, `LOCAL_CHECK_TIMEOUT_SECONDS` | 검사 이미지(JS, Java)와 제한 시간 | `node:22-bookworm`, `AGENT_IMAGE` 값, `1200` |

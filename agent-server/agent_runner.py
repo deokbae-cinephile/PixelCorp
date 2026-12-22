@@ -46,6 +46,19 @@ _UNUSED_TOOLS = ("webfetch", "websearch", "subagent", "task", "todowrite", "todo
 # OpenCode에 알려 줄 문맥 한도(토큰). 너무 작으면 요약이 잦아 파일을 다시 읽느라 느려지고(60000에서 확인),
 # 너무 크면 LM Studio가 메모리 부족으로 거절한다(88k에서 colima 16GB일 때). colima 8GB 기준 100000
 CONTEXT_TOKENS = int(os.getenv("AGENT_CONTEXT_TOKENS", "100000"))
+
+
+def _compaction_buffer() -> str:
+    """OpenCode가 대화를 요약하기 시작할 지점: 문맥 한도의 AGENT_COMPACT_AT_PERCENT%(기본 75).
+    OpenCode는 '비워 둘 몫(buffer)'으로 받으므로 100에서 뺀 값을 넘긴다 (2026-12-22 대표 결정, 전에는 기본 85%)"""
+    try:
+        at = int(os.getenv("AGENT_COMPACT_AT_PERCENT", "75"))
+    except ValueError:
+        at = 75
+    # 1~99%만 받는다 (OpenCode의 buffer 형식). 벗어나면 기본값
+    if not 1 <= at <= 99:
+        at = 75
+    return f"{100 - at}%"
 # 한 번 답의 출력 한도(생각 포함). qwen이 본문 없이 생각만 한도까지 이어 가는 일이 있어(리허설 #11, 16384토큰에 약 5분)
 # 짧게 둔다. 한도에 닿으면 OpenCode가 "작게 나눠 하라"며 이어서 진행한다
 OUTPUT_TOKENS = int(os.getenv("AGENT_OUTPUT_TOKENS", "8192"))
@@ -115,7 +128,7 @@ def opencode_config(model: str, role: str = "developer") -> dict:
         ],
         # 문맥 한도를 알려야 OpenCode가 넘기 전에 대화를 요약한다(없으면 요약하지 않아 88k 토큰까지 불어나
         # LM Studio가 메모리 부족으로 요청을 계속 거절했다, 리허설)
-        "compaction": {"auto": True},
+        "compaction": {"auto": True, "buffer": _compaction_buffer()},
     }
     # 역할과 관계없이 같은 모델이라 같은 문맥 한도를 알린다 (AGENT_CONTEXT_TOKENS는 LM Studio 문맥 길이보다 작게)
     cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": CONTEXT_TOKENS, "input": CONTEXT_TOKENS, "output": OUTPUT_TOKENS}}}

@@ -242,3 +242,15 @@ def test_실행에_제한_시간을_따로_줄_수_있다():
     with patch.object(agent_runner, "_run_once", return_value=done) as once:
         agent_runner.run(Path("."), "작업", "m", time_limit=1200)
     assert once.call_args.kwargs.get("time_limit") == 1200
+
+
+def test_문맥_한도의_75퍼센트에서_대화를_요약한다(monkeypatch):
+    """OpenCode는 buffer(비워 둘 몫)만큼 남았을 때 요약한다: 75%에서 요약하려면 25%를 비워 둔다 (2026-12-22 대표 결정)"""
+    import importlib
+    monkeypatch.delenv("AGENT_COMPACT_AT_PERCENT", raising=False)
+    assert agent_runner.opencode_config("q")["compaction"] == {"auto": True, "buffer": "25%"}
+    monkeypatch.setenv("AGENT_COMPACT_AT_PERCENT", "80")
+    assert agent_runner.opencode_config("q")["compaction"]["buffer"] == "20%"
+    # 잘못된 값은 기본 75%로
+    monkeypatch.setenv("AGENT_COMPACT_AT_PERCENT", "120")
+    assert agent_runner.opencode_config("q")["compaction"]["buffer"] == "25%"
