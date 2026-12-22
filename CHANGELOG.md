@@ -3,6 +3,16 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.1.1 - 2026-12-22
+
+### 변경
+- PR은 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 받은 뒤에만 병합한다. `scripts/ship.sh`가 리뷰가 없으면 병합을 거부하고, AGENTS.md·DEVELOPMENT에 절차를 적었다(별 10개 미만 공개 저장소라 자동 리뷰가 없다)
+- 문서 전체 검수: README의 프로젝트 구조는 최상위 폴더만 두고 ARCHITECTURE로 링크, 지원하지 않는 Ollama 표기 삭제, USER-GUIDE의 스택 나열을 WORKFLOW 링크로 줄임
+
+### 수정
+- API.md: 점검 이슈 중복 기준을 코드대로 10분으로, 서버가 보내지 않는 `stage_changed` 메시지 삭제
+- 문서마다 달랐던 작업 하나의 소요 시간을 20~50분으로 통일
+
 ## 1.1.0 - 2026-12-22
 
 ### 추가
