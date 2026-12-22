@@ -147,6 +147,14 @@ def test_Storybook은_컴포넌트_문서_칸에서_고를_때만_넣는다():
     assert "Storybook" not in back.stack and "component_docs" not in back.choices
 
 
+def test_Vue는_컴포넌트_문서로_Histoire를_고를_수_있다():
+    vue = ProjectForm.parse({"project_type": "frontend", "frontend": "Vue", "component_docs": "Histoire"})
+    assert "Histoire" in vue.stack
+    # Histoire는 Vue 전용이라 React에서는 버린다
+    react = ProjectForm.parse({"project_type": "frontend", "frontend": "React", "component_docs": "Histoire"})
+    assert "Histoire" not in react.stack and "component_docs" not in react.choices
+
+
 def test_JS_풀스택은_Auth_js_Spring_Boot는_Spring_Security():
     assert "Auth.js" in auto_tools({"frontend": "React", "backend_framework": "NestJS"}, "fullstack")
     spring = auto_tools({"frontend": "React", "backend_framework": "Spring Boot"}, "fullstack")

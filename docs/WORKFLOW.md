@@ -171,19 +171,19 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 
 ### 레파지토리 양식
 
-등록 창의 **레파지토리** 탭(`POST /api/projects`). 칸은 앞에서 고른 값에 따라 차례로 나타난다(화면 `services/projectForm.ts`, 서버 `project_setup.py`가 같은 규칙으로 맞지 않는 값을 버린다).
+등록 창의 **레파지토리** 탭(`POST /api/projects`). 칸은 아래 표 순서대로, 앞에서 고른 값에 따라 나타난다(화면 `services/projectForm.ts`, 서버 `project_setup.py`가 같은 규칙으로 맞지 않는 값을 버린다).
 
 | 항목 | 선택지 | 보이는 조건 |
 |---|---|---|
 | 프로젝트 유형 | 프론트엔드 · 백엔드 · 풀스택 · 모노레포 | 항상 |
+| 모노레포 도구 | Turborepo · Nx | 모노레포(유형 바로 다음) |
 | 화면 대상 | 반응형 웹 · PC Only · Mobile Only | 백엔드가 아닐 때 |
-| 모노레포 도구 | Turborepo · Nx | 모노레포 |
 | 프론트엔드 프레임워크 | React · Next.js · Vue | 프론트엔드·풀스택, 모노레포는 도구를 고른 뒤 |
 | 스타일 | Tailwind CSS · vanilla-extract · Sass | 프론트엔드 프레임워크를 고른 뒤 |
 | 상태 관리 | React·Next.js: TanStack Query · Zustand · Jotai / Vue: TanStack Query · Pinia | 프론트엔드 프레임워크를 고른 뒤 |
-| BaaS / 간이 서버 | Supabase · 목 데이터(MSW) | 프론트엔드 프레임워크를 고른 뒤 |
-| 컴포넌트 문서 | 넣지 않음(기본) · Storybook | 프론트엔드 프레임워크를 고른 뒤 |
+| 컴포넌트 문서 | 넣지 않음(기본) · Storybook · Histoire(Vue만) | 프론트엔드 프레임워크를 고른 뒤 |
 | 백엔드 프레임워크 | Spring Boot(기본) · NestJS | 백엔드는 바로, 풀스택·모노레포는 프론트엔드를 고른 뒤 |
+| BaaS / 간이 서버 | Supabase · 목 데이터(MSW) | 프론트엔드 프레임워크를 고른 뒤 |
 | DB | PostgreSQL · MySQL · MongoDB | 백엔드 프레임워크를 고른 뒤 |
 | ORM | NestJS: Prisma · Drizzle ORM(MongoDB면 Prisma만) / Spring Boot: Spring Data JPA · MyBatis(MongoDB면 묻지 않음) | DB를 고른 뒤 |
 | Java 빌드 도구 | Gradle(기본) · Maven | Spring Boot일 때 |
@@ -192,7 +192,7 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 
 그 밖에 저장소 이름, 공개 여부(기본 공개), 서비스 개요, 기타 스택, 주요 기능, 외부 API(이름·문서 주소만. 키처럼 보이는 값은 서버가 `[키 삭제됨]`으로 바꾼다)를 받는다.
 
-**호환 도구 자동 추가**(`project_setup.auto_tools`): 프론트엔드 프레임워크가 있으면 Vitest·Playwright, 컴포넌트 문서에서 고르면 Storybook, 목 데이터면 MSW. Spring Boot면 Spring Security·JUnit 5·Spring Web, JS/TS 풀스택(Next.js나 NestJS가 있는 풀스택·모노레포)이면 Auth.js.
+**호환 도구 자동 추가**(`project_setup.auto_tools`): 프론트엔드 프레임워크가 있으면 Vitest·Playwright, 컴포넌트 문서에서 고르면 Storybook이나 Histoire, 목 데이터면 MSW. Spring Boot면 Spring Security·JUnit 5·Spring Web, JS/TS 풀스택(Next.js나 NestJS가 있는 풀스택·모노레포)이면 Auth.js. 양식은 도구마다 넣는 이유를 한 줄씩 보인다(`TOOL_REASONS`).
 
 **개발 뼈대**(`scaffold.py`, 공식 생성 도구를 서버가 직접 실행):
 - 프론트엔드: create-vite(React·Vue)·create-next-app. NestJS 백엔드: Nest CLI. 모노레포: create-turbo·create-nx-workspace.
