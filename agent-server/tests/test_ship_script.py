@@ -205,10 +205,23 @@ def test_심볼릭_링크가_있으면_병합하지_않는다(tmp_path):
     assert "pr merge" not in calls
 
 
-def test_node_modules가_바뀐_파일에_있으면_병합하지_않는다(tmp_path):
-    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_DIFF": "frontend/node_modules/x/index.js\\n"})
+def test_node_modules가_머리_커밋에_있으면_병합하지_않는다(tmp_path):
+    tree = "100644 blob 1111\\tfrontend/node_modules/x/index.js\\n"
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_TREE": tree})
     assert result.returncode != 0 and "node_modules" in result.stderr
     assert "pr merge" not in calls
+
+
+def test_venv_링크를_지우는_정리_PR은_병합한다(tmp_path):
+    """바뀐 파일 목록에는 지운 파일도 들어 있어 정리 PR까지 막았다. 머리 커밋에 없으면 통과다"""
+    _result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_DIFF": "agent-server/venv\\n"})
+    assert "pr merge fix/x" in calls
+
+
+def test_필수_검사가_취소됐으면_병합하지_않는다(tmp_path):
+    checks = "backend\\tpass\\t1s\\thttps://x\\t\\ne2e\\tcancel\\t1s\\thttps://x\\t\\n"
+    result, calls = _ship(tmp_path, REVIEWED, extra_env={"FAKE_CHECKS": checks})
+    assert result.returncode != 0 and "pr merge" not in calls
 
 
 def test_venv_폴더가_머리_커밋에_있으면_병합하지_않는다(tmp_path):
