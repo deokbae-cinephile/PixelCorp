@@ -149,6 +149,15 @@ function App() {
             <span>{refreshing ? '새로 읽는 중...' : armed ? '놓으면 새로 읽어요' : '당겨서 새로고침'}</span>
           </div>
         {/* 하단 고정 비서·설정(56px 두 개)과 버튼이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
+        {isLoading ? (
+          // 처음 불러오는 동안은 헤더 아래 전체를 불러오는 중 화면으로 (현황판의 '-'가 0건처럼 보이지 않게)
+          <main className="flex-1 flex flex-col items-center justify-center gap-3 pb-36 min-h-[60dvh]">
+            <div role="status" className="flex flex-col items-center gap-3 text-crt-dim">
+              <span className="inline-block w-8 h-8 border-2 border-crt-fg border-t-transparent rounded-full animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <p className="glow animate-pulse motion-reduce:animate-none">대시보드를 불러오는 중...</p>
+            </div>
+          </main>
+        ) : (
         <main className="flex-1 pb-36">
           {/* 현황판: 대기 · 기획 · 디자인 · 개발 · 종료 이슈 수, 누르면 그 칸으로 이동 */}
           <AgentSummary issues={issues} onSelect={anchor => navigate({ anchor })} />
@@ -160,17 +169,12 @@ function App() {
 
           {/* 칸반 보드 */}
           <div className="px-4 py-6 sm:px-6 lg:px-8">
-            {isLoading ? (
-              <p role="status" className="text-center text-crt-dim animate-pulse py-12">
-                이슈를 불러오는 중...
-              </p>
-            ) : (
-              <ErrorBoundary>
-                <StageBoard issues={issues} setIssues={setIssues} />
-              </ErrorBoundary>
-            )}
+            <ErrorBoundary>
+              <StageBoard issues={issues} setIssues={setIssues} />
+            </ErrorBoundary>
           </div>
         </main>
+        )}
         </div>
 
         {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기 */}
