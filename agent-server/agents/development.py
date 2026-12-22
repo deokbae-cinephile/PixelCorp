@@ -622,7 +622,7 @@ class DevelopmentAgent(BaseAgent):
             verdict = design_ref.compare(ref, app, home=design_ref.is_home_task(title))
             score, diffs = verdict
             logger.info(f"사전 비교 {score}점 (기준 {design_ref.PASS_SCORE}점, {round_no}번 고친 뒤)")
-            # 목표는 90점(디자이너 명세의 목표), 멈추는 최소 기준은 80점 그대로 (2026-12-22 대표 결정)
+            # 목표와 최소 통과 모두 90점 (2026-12-22 대표 결정)
             if score >= DESIGN_TARGET_SCORE or round_no == DESIGN_SELF_ROUNDS:
                 return changed, verdict
             retry = (f"{agent_task}\n\n## 레퍼런스와 비교했더니 {score}점입니다(목표 {DESIGN_TARGET_SCORE}점, 최소 {design_ref.PASS_SCORE}점). 아래 차이를 레퍼런스 값대로 고치세요\n"
