@@ -746,7 +746,7 @@ async def test_다음_단계를_시작하지_못하면_계획_이슈에_사유�
     assert "멈춤" in notify.call_args.args[0]
 
 
-# --- 1단계는 끝에 한 번 리뷰 (v3.10.0, 2026-12-19 대표 결정) ---
+# --- 1단계 작업은 리뷰 없이 CI만 보고, 단계가 끝나면 바로 다음 단계로 간다 ---
 def test_작업_이슈의_단계를_본문으로_안다():
     assert pf.item_stage("<!-- plan-item: parent=1 order=2 -->\n작업\n\n#1 계획의 2번째 작업") == 1
     assert pf.item_stage("<!-- plan-item: parent=1 order=9 -->\n작업\n\n#1 계획 2단계의 1번째 작업") == 2

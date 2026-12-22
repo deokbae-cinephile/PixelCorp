@@ -339,7 +339,7 @@ class ProjectMixin:
         self._plan_job(repo, issue_number, self._advance_project(repo, issue_number))
 
     def _plan_job(self, repo: str, issue_number: int, work):
-        """계획 이슈의 오래 걸리는 일(준비, 프로토타입 리뷰 대기)을 백그라운드로 돌린다 (같은 계획에서 이미 돌고 있으면 하지 않는다)"""
+        """계획 이슈의 오래 걸리는 일(새 프로젝트 준비)을 백그라운드로 돌린다 (같은 계획에서 이미 돌고 있으면 하지 않는다)"""
         key = self.issue_key(repo, issue_number)
         if key in self._deliveries and not self._deliveries[key].done():
             work.close()

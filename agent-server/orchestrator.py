@@ -504,7 +504,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             if use_review:
                 what = "CodeRabbit 리뷰를 요청하고 CI와 리뷰를 기다리고 있어요"
             elif first_stage:
-                what = "CI를 기다리고 있어요(1단계라 리뷰는 프로토타입이 끝난 뒤 한 번에 받아요)"
+                what = "CI를 기다리고 있어요(1단계 작업이라 리뷰는 받지 않아요)"
             else:
                 what = "CI를 기다리고 있어요(초기 세팅이라 리뷰는 받지 않아요)"
             await progress(f"PR #{data['pr_number']}을 올렸어요. {what}.")
