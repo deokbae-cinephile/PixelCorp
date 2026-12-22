@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.3.1 - 2026-12-22
+
+### 수정
+- v1.3.0에 작업용 링크 `agent-server/venv`가 잘못 들어가, 받아 오면 진짜 venv가 지워지던 것. 링크를 빼고 `.gitignore`가 같은 이름의 링크도 막게 했다(`venv`, `node_modules`)
+
 ## 1.3.0 - 2026-12-22
 
 ### 추가
