@@ -58,6 +58,17 @@ def is_home_task(title: str) -> bool:
     return bool(_HOME.search(title or ""))
 
 
+def is_top_task(title: str) -> bool:
+    """화면을 위·아래로 나눈 작업 중 위쪽 작업 (아래 목록은 다음 '(하단)' 작업이 만든다)"""
+    return "상단" in (title or "")
+
+
+def same_font(a: str, b: str) -> bool:
+    """첫 글꼴 이름이 같거나 한쪽이 다른 쪽의 변형(예: 'Pretendard Variable'과 'Pretendard')이면 같은 계열"""
+    x, y = first_font(a), first_font(b)
+    return bool(x) and (x == y or x.startswith(y + " ") or y.startswith(x + " "))
+
+
 def qa_dir(repo: str, issue_number: int) -> Path:
     """디자인 QA 캡처를 남기는 곳 (상세 창에서 레퍼런스와 나란히 보여 준다)"""
     root = Path(os.getenv("DESIGN_QA_DIR", str(Path(__file__).resolve().parent / "logs" / "design-qa")))
@@ -147,8 +158,9 @@ def first_font(family: str) -> str:
     return (family or "").split(",")[0].strip().strip("\"'").lower()
 
 
-def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, List[str]]:
-    """레퍼런스와 앱 값을 비교해 (점수 0~100, 고칠 차이 목록). home이면 첫 화면 영역 배치도 본다"""
+def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool, top: bool = False) -> Tuple[int, List[str]]:
+    """레퍼런스와 앱 값을 비교해 (점수 0~100, 고칠 차이 목록). home이면 첫 화면 영역 배치도 본다.
+    top(위쪽 작업)이면 영역 배치와 첫 화면 아래는 보지 않는다 (wavve-copy-8 #12: 다음 작업 몫인 아래 목록 때문에 감점됐다)"""
     got, total, diffs = 0.0, 0.0, []
 
     def part(weight: float, earned: float, diff: str = ""):
@@ -171,7 +183,7 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, 
         part(20, 20 if best <= 60 else 10 if best <= 100 else 0,
              f"포인트 색(버튼·활성 메뉴): 레퍼런스 {', '.join(ref_acc[:3])}, 지금 {', '.join(app_acc[:3]) or '없음'}")
     if ref.get("font"):
-        same = first_font(ref["font"]) == first_font(app.get("font", ""))
+        same = same_font(ref["font"], app.get("font", ""))
         part(15, 15 if same else 0, f"글꼴: 레퍼런스 {ref['font']}, 지금 {app.get('font') or '알 수 없음'}")
     ref_h, app_h = int(ref.get("header_height") or 0), int(app.get("header_height") or 0)
     if ref_h:
@@ -207,7 +219,7 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, 
                 earned += 4 if (ref_hero.get("radius", 0) > 2) == (app_hero.get("radius", 0) > 2) else 0
             part(20, earned, f"첫 화면 큰 그림(배너): 레퍼런스 {_box(ref_hero)}, 지금 {_box(app_hero) if app_hero else '없음'}")
         ref_r, app_r = ref.get("regions") or [], app.get("regions") or []
-        if ref_r:
+        if ref_r and not top:
             ratio = min(len(ref_r), len(app_r)) / max(len(ref_r), len(app_r))
             heights = "·".join(str(r.get("h")) for r in ref_r[:8])
             part(10, round(10 * ratio), f"첫 화면 영역: 레퍼런스는 위에서부터 {len(ref_r)}개(높이 {heights}px), 지금 {len(app_r)}개")
@@ -220,7 +232,7 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, 
                  f"첫 화면의 이미지 영역(배너·포스터 목록) 비율: 레퍼런스 {visual(ref_r):.0%}, 지금 {visual(app_r):.0%}")
         # 첫 화면 아래(목록·프로모·푸터): 레퍼런스를 끝까지 찍은 값이 있을 때만 본다
         ref_b, app_b = below(ref), below(app)
-        if ref_b:
+        if ref_b and not top:
             ratio = min(len(ref_b), len(app_b)) / max(len(ref_b), len(app_b), 1)
             part(10, round(10 * ratio), f"첫 화면 아래 영역: 레퍼런스는 {len(ref_b)}개({_rows(ref_b)}), 지금 {len(app_b)}개"
                  + (f"({_rows(app_b)})" if app_b else ""))

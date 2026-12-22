@@ -644,7 +644,7 @@ class DevelopmentAgent(BaseAgent):
             if not app:
                 logger.warning("사전 비교: 앱 화면을 찍지 못해 건너뜁니다 (디자인 QA가 이어받음)")
                 return changed, verdict
-            verdict = design_ref.compare(ref, app, home=design_ref.is_home_task(title))
+            verdict = design_ref.compare(ref, app, home=design_ref.is_home_task(title), top=design_ref.is_top_task(title))
             score, diffs = verdict
             logger.info(f"사전 비교 {score}점 (기준 {design_ref.PASS_SCORE}점, {round_no}번 고친 뒤)")
             # 목표와 최소 통과 모두 90점 (2026-12-22 대표 결정)
