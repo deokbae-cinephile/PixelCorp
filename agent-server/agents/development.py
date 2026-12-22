@@ -28,7 +28,7 @@ import agent_runner
 import designer
 import project_flow
 import kickoff
-from task_types import DESIGN_SPEC_HEADER, DEV_STARTED, PLAN_HEADER, has_header
+from task_types import DESIGN_SPEC_HEADER, DEV_STARTED, PLAN_HEADER, has_header, issue_is_closed
 import mac_notify
 from logger import get_logger
 
@@ -238,6 +238,15 @@ class DevelopmentAgent(BaseAgent):
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
+
+        # 실행기는 중간에 멈출 수 없어, 개발하는 사이 대표가 종료했으면 PR을 만들지 않는다 (브랜치만 남는다)
+        try:
+            closed = issue_is_closed(await self.gh("get_issue", repo, issue_number))
+        except Exception as e:
+            logger.warning(f"이슈 상태를 다시 읽지 못했습니다 (PR을 만듭니다): {e}")
+            closed = False
+        if closed:
+            return {"status": "info", "message": f"개발하는 사이 이슈가 종료되어 PR을 만들지 않았어요 (브랜치 {branch_name})", "data": {"branch": branch_name}}
 
         # PR 생성 (CI·CodeRabbit 감시와 병합은 오케스트레이터가 이어받는다)
         try:

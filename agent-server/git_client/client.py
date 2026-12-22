@@ -503,6 +503,8 @@ class GitHubClient:
                 "state": pr.state,
                 "merged": pr.merged,
                 "mergeable": pr.mergeable,
+                # 병합된 PR의 병합 커밋 (자동 QA가 이 커밋의 CI를 본다)
+                "merge_sha": pr.merge_commit_sha if pr.merged else "",
             }
         except GithubException as e:
             self._handle_github_error(e, "PR 정보 조회")
@@ -734,14 +736,15 @@ class GitHubClient:
             self._check_rate_limit()
             pr = self.client.get_repo(repo).get_pull(pr_number)
             if pr.merged:
-                return {"merged": True, "message": "이미 병합됨"}
+                return {"merged": True, "message": "이미 병합됨", "sha": pr.merge_commit_sha or ""}
             if pr.mergeable is False:
                 return {"merged": False, "message": "충돌 등으로 병합할 수 없습니다"}
             kwargs = {"merge_method": "squash", "delete_branch": True}
             if title:
                 kwargs["commit_title"] = title
             result = pr.merge(**kwargs)
-            return {"merged": bool(result.merged), "message": result.message}
+            # 병합 커밋을 돌려준다 (자동 QA가 확인 시점의 최신 커밋이 아니라 이 커밋을 본다)
+            return {"merged": bool(result.merged), "message": result.message, "sha": result.sha or ""}
         except GithubException as e:
             self._handle_github_error(e, "PR 병합")
             raise

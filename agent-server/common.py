@@ -3,7 +3,6 @@
 라우터는 `common.이름`으로 불러 쓴다 (테스트가 여기 값을 바꿔 끼우면 모든 라우터에 반영되도록)
 """
 
-import asyncio
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ from dotenv import load_dotenv
 from logger import get_logger
 from orchestrator import Stage, orchestrator
 from repos import load_known_repos
+from task_types import spawn
 
 load_dotenv()
 
@@ -74,9 +74,8 @@ def all_repos() -> list:
 def start_agent(stage: str, issue_number: int, repo: str):
     """에이전트 단계일 때만 오케스트레이터에 작업 등록 (없는 단계는 무시)"""
     if stage in AGENT_STAGES:
-        asyncio.create_task(
-            orchestrator.process_stage(stage=stage, issue_number=issue_number, repo=repo)
-        )
+        # 참조를 남기고 실패를 로그로 남긴다 (그냥 create_task면 예외가 조용히 사라진다)
+        spawn(orchestrator.process_stage(stage=stage, issue_number=issue_number, repo=repo))
 
 
 async def read_json(request) -> dict:

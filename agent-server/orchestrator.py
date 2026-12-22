@@ -61,7 +61,7 @@ load_dotenv()
 from task_types import (
     MANUAL_RESTART_PREFIX, LEGACY_STAGES, PRIORITY_ORDER, HIGH_PRIORITY, PriorityTaskQueue,
     BOT_FIX_STOPPED_HEADER, BOSS_STOP_HEADER, DEPLOYED_HEADER, MAX_CHAIN_PER_STAGE, MAX_RECOVERY_ATTEMPTS,
-    PLAN_HEADER, STOPPED_LABEL, Stage, Task, has_header,
+    PLAN_HEADER, STOPPED_LABEL, Stage, Task, has_header, issue_is_closed, log_failure, spawn,
 )
 from recovery import RecoveryMixin
 from after_merge import AfterMergeMixin
@@ -168,6 +168,18 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             self._issue_locks.pop(key, None)
         for k in [k for k in self._chain_counts if k.startswith(f"{key}:")]:
             del self._chain_counts[k]
+        for k in [k for k in self._recovery_attempts if k.startswith(f"{key}:")]:
+            del self._recovery_attempts[k]
+        # 작업 키는 "owner/repo:단계:번호"
+        for k in [k for k in self._blocked_since if k.startswith(f"{repo}:") and k.endswith(f":{issue_number}")]:
+            del self._blocked_since[k]
+        # 줄에 남은 이 이슈의 작업을 빼고, PR 감시·병합 뒤 처리는 멈춘다 (종료한 이슈를 되살리지 않게)
+        owner, name = repo.split("/", 1)
+        self.task_queue.remove_issue(owner, name, issue_number)
+        self._queued_tasks = {k for k in self._queued_tasks if not (k.startswith(f"{repo}:") and k.endswith(f":{issue_number}"))}
+        job = self._deliveries.get(key)
+        if job is not None and not job.done():
+            job.cancel()
         try:
             self.cache.delete(issue_number, repo=repo)
         except Exception as e:
@@ -188,9 +200,9 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._load_cache_to_memory()
 
         # 작업 큐에서 작업을 가져와서 에이전트 실행
-        asyncio.create_task(self._worker())
+        spawn(self._worker())
         # 재시작·장애로 끊긴 작업을 스스로 찾아 이어서 한다 (사람이 칸을 다시 옮기지 않아도 되게)
-        asyncio.create_task(self._recovery_loop())
+        spawn(self._recovery_loop())
 
     def _load_cache_to_memory(self):
         """SQLite 캐시에서 메모리로 결과 로드 (서버 재시작 시 복원)"""
@@ -274,6 +286,11 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
     async def _execute_task(self, task: Task) -> None:
         """작업을 실행"""
         repo = f"{task.repo_owner}/{task.repo_name}"
+
+        # 줄에 서 있는 사이 대표가 종료한 이슈는 손대지 않는다 (라벨을 되돌려 종료 이슈가 되살아났다)
+        if await self._issue_closed(repo, task.issue_number):
+            logger.info(f"이슈 #{task.issue_number}: 종료된 이슈라 {task.stage.value} 작업을 건너뜁니다")
+            return
 
         # 프로젝트 계획 이슈는 착수 대신 새 프로젝트 진행(설정 → 뼈대 → 문서 → 작업 이슈)을 백그라운드로 이어 간다
         if task.stage == Stage.PENDING and await self._is_project_plan(repo, task.issue_number):
@@ -369,6 +386,10 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         # 개발자가 PR을 올렸으면 단계를 QA로 옮기고 CI·리뷰 반영·병합 감시를 따로 띄운다.
         # 오래 걸리므로 워커를 막지 않고, 병합된 뒤에 다음 처리(자동 종료·자동 QA)로 넘긴다
         if task.stage == Stage.DEVELOPMENT and result.get('status') == 'success' and data.get('pr_number'):
+            # 개발하는 사이 대표가 종료했으면 QA로 옮기지도, PR을 감시(병합)하지도 않는다
+            if await self._issue_closed(repo, task.issue_number):
+                logger.info(f"이슈 #{task.issue_number}: 개발 중에 종료되어 PR #{data['pr_number']}을 감시하지 않습니다")
+                return
             await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", "stage/qa")
             await self._broadcast_stage(task.issue_number, repo, "qa")
             self._start_delivery(task, repo, data)
@@ -450,10 +471,21 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._delivery_since[key] = time.time()
 
         def _done(_j, k=key):
-            self._deliveries.pop(k, None)
-            self._delivery_since.pop(k, None)
+            # 대표가 종료해 거둔 뒤 새로 띄운 감시를 지우지 않도록 같은 작업일 때만 뺀다
+            if self._deliveries.get(k) is _j:
+                self._deliveries.pop(k, None)
+                self._delivery_since.pop(k, None)
 
         job.add_done_callback(_done)
+        job.add_done_callback(log_failure)
+
+    async def _issue_closed(self, repo: str, issue_number: int) -> bool:
+        """대표가 종료한 이슈인지 다시 읽어 본다 (읽지 못하면 막지 않는다)"""
+        try:
+            return issue_is_closed(await asyncio.to_thread(self.github.get_issue, repo, issue_number))
+        except Exception as e:
+            logger.warning(f"이슈 상태 확인 실패 (진행, 이슈 #{issue_number}): {e}")
+            return False
 
     async def _deliver(self, task: Task, repo: str, data: Dict[str, Any]):
         """QA 단계: CI 통과·CodeRabbit 리뷰 반영·병합까지 감시하고, 병합되면 병합 뒤 처리로 넘긴다. 못 넘기면 이유를 남기고 멈춘다"""
@@ -468,7 +500,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         async def is_active() -> bool:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            return "stage/qa" in issue.get("labels", [])
+            # 라벨만 보면 닫힌 이슈도 이어 간다: 이슈가 열려 있어야 한다
+            return "stage/qa" in issue.get("labels", []) and not issue_is_closed(issue)
 
         # 프로젝트 문서 이슈(초기 세팅)의 PR은 CodeRabbit을 기다리지 않고 CI만 보고 병합한다
         # 조회에 실패해도 감시는 기본값(리뷰 기다림, 0회차부터)으로 진행한다
@@ -536,7 +569,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             await self._notify("agent_failed", task, repo, error=result.message)
             return
 
-        await self._after_merge(repo, issue_number, result.message)
+        await self._after_merge(repo, issue_number, result.message, result.merge_sha)
 
     def _design_checker(self, repo: str, issue_number: int, title: str, branch: str, progress):
         """디자인 QA: PR 브랜치의 앱을 레퍼런스와 같은 크기로 찍어 docs/design/reference.json과 비교한다.
@@ -581,13 +614,13 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             return score, diffs
         return check
 
-    async def _after_merge(self, repo: str, issue_number: int, merge_message: str):
-        """PR이 병합된 뒤의 처리: 릴리스 → 배포 완료 코멘트 → 종료(중요도 높음은 자동 QA를 거쳐)"""
+    async def _after_merge(self, repo: str, issue_number: int, merge_message: str, merge_sha: str = ""):
+        """PR이 병합된 뒤의 처리: 릴리스 → 배포 완료 코멘트 → 종료(자동 QA는 병합 커밋 merge_sha의 CI를 본다)"""
         release_note = await self._release_after_merge(repo)
         try:
             await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{DEPLOYED_HEADER}\n\n{merge_message}{release_note}")
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            await self._finish_after_merge(repo, issue_number, issue.get("body"))
+            await self._finish_after_merge(repo, issue_number, issue.get("body"), merge_sha)
         except Exception as e:
             logger.info(f"병합 뒤 다음 단계로 넘기지 못했습니다 (이슈 #{issue_number}, 복구 순찰이 이어서 넘긴다): {e}")
 
