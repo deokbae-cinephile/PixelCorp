@@ -198,13 +198,16 @@ class DevelopmentAgent(BaseAgent):
             if not record or not agents_md:
                 return {"status": "error", "message": "반영할 문답이나 AGENTS.md가 없습니다.", "data": None}
             changes = [{"path": "AGENTS.md", "content": onboarding.append_qna(agents_md, record, date.today().isoformat())}]
+        elif step == 2:
+            # ROADMAP: 틀을 베꼈거나 주요 기능이 1단계에 없으면 다시 쓰게 한다 (wavve-copy-7)
+            changes = await self._write_roadmap(system, prompt, rules)
         else:
             # chat은 메시지 목록을 받는다 (문자열을 넘기면 서버가 거부한다)
             response = await self._ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}])
 
             # 응답에서 파일 변경 파싱
             changes = self._parse_changes(response)
-            if step in (2, 3) and changes:
+            if step == 3 and changes:
                 changes = self._fix_onboarding_docs(changes, step)
 
         if not changes and not agent_task:
@@ -273,6 +276,28 @@ class DevelopmentAgent(BaseAgent):
                 "pr_number": pr_data.get("number"),
             },
         }
+
+    async def _write_roadmap(self, system: str, prompt: str, agents_md: str, rounds: int = 2) -> List[Dict[str, Any]]:
+        """ROADMAP을 쓰게 하고, 틀 문구가 남았거나 1단계에 주요 기능 작업이 없으면 문제를 알려 다시 쓰게 한다 (최대 rounds번)"""
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        changes: List[Dict[str, Any]] = []
+        for attempt in range(rounds + 1):
+            response = await self._ask(messages)
+            changes = self._fix_onboarding_docs(self._parse_changes(response), 2) if response else []
+            roadmap = next((c.get("content", "") for c in changes if c.get("path") == "docs/ROADMAP.md"), "")
+            problems = onboarding.roadmap_problems(roadmap, agents_md) if roadmap else ["docs/ROADMAP.md를 쓰지 않았어요."]
+            if not problems or attempt == rounds:
+                if problems:
+                    logger.warning(f"ROADMAP 검사 미달인 채로 진행합니다: {problems}")
+                return changes
+            logger.info(f"ROADMAP 검사 미달, 다시 씁니다({attempt + 1}/{rounds}): {problems}")
+            # 앞 답변을 보여 주고 고칠 점만 덧붙인다
+            messages = messages[:2] + [
+                {"role": "assistant", "content": response},
+                {"role": "user", "content": "아래를 고쳐 docs/ROADMAP.md 전체를 같은 형식으로 다시 출력하세요. 틀의 예시 행과 자리표시 문구는 지우고 이 프로젝트의 작업으로 채웁니다.\n"
+                 + "\n".join(f"- {p}" for p in problems)},
+            ]
+        return changes
 
     @staticmethod
     def _fix_onboarding_docs(changes: List[Dict[str, Any]], step: int) -> List[Dict[str, Any]]:

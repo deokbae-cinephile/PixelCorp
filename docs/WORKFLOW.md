@@ -217,7 +217,7 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 | AGENTS.md | 🏗️ AGENTS.md를 준비했어요 | 양식으로 `templates/AGENTS.md`를 채워 병합(있으면 유지) |
 | 기본 문서 | 🏗️ 기본 문서를 준비했어요 | README·CHANGELOG(v0.1.0)·CLAUDE.md·docs/DEVELOPMENT·docs/DEPLOYMENT를 서버가 만들고 v0.1.0 릴리스 |
 | 디자인 기준 | 🎨 디자인 기준을 정했어요 | 서버가 레퍼런스를 찍어 `docs/design/`에 값을 고정하고, **디자이너**가 레퍼런스를 직접 열어 캡처·분석해 `docs/DESIGN.md`를 쓴다. 레이아웃 방식(풀페이지·고정 폭)은 창 폭을 1280·1920·2560px로 바꿔 가며 영역 폭이 따라 늘어나는지 재고, 화면을 축소해 아래쪽 구성까지 본 뒤 맨 앞에 적는다. 백엔드 유형은 건너뛴다 |
-| ROADMAP | ▶️ 프로젝트 문서를 준비했어요 | 문서 이슈가 ROADMAP을 써서 병합한다 |
+| ROADMAP | ▶️ 프로젝트 문서를 준비했어요 | 문서 이슈가 ROADMAP을 써서 병합한다. 틀 문구(`YYYY`·`<주요 기능>`)가 남았거나 1단계에 AGENTS.md 주요 기능 작업이 없으면 서버가 고칠 점을 알려 다시 쓰게 한다(최대 2번, `onboarding.roadmap_problems`) |
 | 작업 등록 | 🗺️ 로드맵 작업을 등록했어요 | ROADMAP의 1단계 작업을 이슈로 만들고 계획 이슈를 닫는다 |
 
 ### 유형별 단계
