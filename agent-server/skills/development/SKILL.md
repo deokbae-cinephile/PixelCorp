@@ -6,8 +6,8 @@ description: 개발. 이슈와 대표의 요청으로 코드를 만들어 브랜
 # 개발 (Development Agent, `agents/development.py`)
 
 ## 개요
-- **모델**: `DEVELOPMENT_MODEL`
-- **입력**: 이슈, 기획자가 남긴 기획서(`## 📋 기획서` 코멘트), 대상 저장소의 `AGENTS.md`(스택·명령·규칙), 저장소 파일
+- **모델**: 대시보드 설정의 개발자 모델·preset(없으면 `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL`)
+- **입력**: 이슈, 기획자가 남긴 기획서(`## 📋 기획서` 코멘트), 화면 작업이면 디자이너의 디자인 명세(`## 🎨 디자인 명세`), 대상 저장소의 `AGENTS.md`(스택·명령·규칙), 저장소 파일
 - **출력**: 파일 변경 → 작업 브랜치 커밋·푸시 → PR(`main`에 직접 병합하지 않음)
 - **PR 이후**: 서버(`delivery.py`)가 CI와 CodeRabbit을 감시한다. 실패·지적은 이 에이전트(`fix_pull_request`)가 고쳐 같은 브랜치에 다시 푸시하고(최대 3회), CI가 통과하고 CodeRabbit 리뷰를 받았으면 서버가 squash 병합한다. CI가 없는 저장소는 `.github/workflows/ci.yml`을 먼저 추가한다.
 - **프로젝트 문서 작성**(코드 이름 onboarding): 전체 작업 계획·기본 문서 단계는 `templates/` 틀 문서를 받아 그 형식대로 만들고, 1단계 끝에는 문답 기록을 `AGENTS.md`에 덧붙인다.

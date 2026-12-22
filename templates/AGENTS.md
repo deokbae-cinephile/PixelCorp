@@ -83,3 +83,4 @@
 - 작업 진행 및 완료 시 `docs/ROADMAP.md`에 기록하며 진행합니다.
 - 프로젝트 세팅 및 개발 과정에서 다음 문서를 최신 상태로 유지합니다. 그리고 승인이 있기 전까지는 **절대 문서 내용을 삭제하지 않습니다.**
 - `AGENTS.md`, `CHANGELOG.md`, `README.md`, `docs/ROADMAP.md`를 최신 상태로 유지합니다.
+- `docs/DESIGN.md`와 `docs/design/`은 디자인 레퍼런스에서 고정한 기준이라 고치지 않습니다. 서식 검사(Prettier 등)를 추가하면 이 두 경로를 제외 목록(`.prettierignore` 등)에 넣습니다.

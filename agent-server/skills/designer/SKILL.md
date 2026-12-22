@@ -6,7 +6,7 @@ description: 화면 작업의 디자인 명세를 쓰는 디자이너 (디자인
 # 디자이너
 
 ## 개요
-- **단계**: 디자인(`stage/design`). 화면 작업만 거친다(v4.0.0).
+- **단계**: 디자인(`stage/design`). 화면 작업만 거친다.
 - **모델**: 대시보드 설정의 디자이너 모델·preset(없으면 `DESIGNER_MODEL` → 개발자와 같은 모델).
 - **입력**: 이슈·최신 기획서, `docs/DESIGN.md`, 레퍼런스 측정값(`docs/design/reference.json`), 화면 대상(반응형·PC Only·Mobile Only), 저장소 `AGENTS.md`.
 - **출력**: 이슈 코멘트 `## 🎨 디자인 명세`. 개발자가 이 명세대로 만들면 디자인 QA(레퍼런스와 기계 비교) 90점 이상이 나오게 쓴다.
