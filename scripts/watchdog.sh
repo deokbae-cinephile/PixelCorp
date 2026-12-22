@@ -72,12 +72,16 @@ if [ "$backend" = "200" ]; then
   log "대시보드만 응답 없음($dashboard): Caddy만 다시 켭니다"
   key=$(grep '^PIXELCORP_API_KEY=' "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'")
   caddy stop >/dev/null 2>&1
-  if PIXELCORP_API_KEY="$key" PIXELCORP_DIST="$PROJECT_DIR/frontend/dist" \
-      caddy start --config "$PROJECT_DIR/scripts/Caddyfile" >> "$PROJECT_DIR/logs/caddy.log" 2>&1; then
+  PIXELCORP_API_KEY="$key" PIXELCORP_DIST="$PROJECT_DIR/frontend/dist" \
+    caddy start --config "$PROJECT_DIR/scripts/Caddyfile" >> "$PROJECT_DIR/logs/caddy.log" 2>&1
+  # 켜기 명령이 성공해도 대시보드가 여전히 응답하지 않을 수 있어, 8080을 다시 확인한 결과로 성공을 판단한다
+  # (켜기만 보고 실패 횟수를 지우면 계속 응답이 없어도 알림이 가지 않는다)
+  dashboard=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/)
+  if [ "$dashboard" = "200" ]; then
     log "Caddy를 다시 켰습니다"
     rm -f "$FAILS_FILE"
   else
-    failed "Caddy를 다시 켜지 못했습니다 (logs/caddy.log 확인)"
+    failed "Caddy를 다시 켰지만 대시보드가 응답하지 않습니다($dashboard, logs/caddy.log 확인)"
   fi
   exit 0
 fi

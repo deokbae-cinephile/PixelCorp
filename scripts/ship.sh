@@ -27,10 +27,11 @@ fi
 
 # 필수 검사가 하나라도 실패했으면 병합하지 않는다 (CodeRabbit은 리뷰 도구라 제외)
 # 조회가 실패하거나 검사가 하나도 없으면 통과로 치지 않는다: 통과한 필수 검사가 1개 이상이어야 한다
+# 취소(cancel)된 검사는 끝까지 돌지 않은 것이라 실패와 같이 막는다
 CHECKS_RC=0
 CHECKS=$(gh pr checks "$BRANCH" --repo "$REPO" 2>/dev/null) || CHECKS_RC=$?
 REQUIRED=$(printf '%s\n' "$CHECKS" | awk -F'\t' 'NF > 1 && tolower($1) !~ /^coderabbit/')
-if [ -z "$REQUIRED" ] || printf '%s\n' "$REQUIRED" | grep -q -E $'\t(fail|pending)\t' \
+if [ -z "$REQUIRED" ] || printf '%s\n' "$REQUIRED" | grep -q -E $'\t(fail|pending|cancel)\t' \
   || ! printf '%s\n' "$REQUIRED" | grep -q $'\tpass\t'; then
   echo "CI가 통과하지 않았거나 진행 중이거나 검사가 없습니다. 병합하지 않았습니다." >&2
   exit 1
@@ -54,16 +55,16 @@ if [ "$REVIEW_CHECK" != "pass" ] && { ! [[ "$REVIEWS" =~ ^[0-9]+$ ]] || [ "$REVI
 fi
 
 # PR 내용 검사: 심볼릭 링크(모드 120000)나 venv·node_modules 경로가 들어 있으면 병합하지 않는다
-# (worktree에서 venv를 링크로 만들어 커밋한 사고가 있었다). 확인한 머리 커밋 그대로만 병합한다
+# (worktree에서 venv를 링크로 만들어 커밋한 사고가 있었다). 확인한 머리 커밋 그대로만 병합한다.
+# 바뀐 파일 목록(gh pr diff)은 지운 파일도 넣어 venv 링크를 지우는 정리 PR까지 막으므로, 머리 커밋의 tree만 본다
 refuse_content() { echo "PR 내용 검사: $1 병합하지 않았습니다." >&2; exit 1; }
-FILES=$(gh pr diff "$BRANCH" --repo "$REPO" --name-only) || refuse_content "바뀐 파일 목록을 읽지 못했습니다."
 HEAD_SHA=$(gh pr view "$BRANCH" --repo "$REPO" --json headRefOid -q .headRefOid) || HEAD_SHA=""
 [ -n "$HEAD_SHA" ] || refuse_content "PR 머리 커밋을 읽지 못했습니다."
 git fetch -q origin "$BRANCH" || refuse_content "브랜치를 받아 오지 못했습니다."
 TREE=$(git ls-tree -r "$HEAD_SHA") || refuse_content "머리 커밋의 파일 목록을 읽지 못했습니다."
 LINKS=$(printf '%s\n' "$TREE" | awk -F'\t' '$1 ~ /^120000 / {print $2}')
 [ -z "$LINKS" ] || refuse_content "심볼릭 링크가 있습니다: $(echo $LINKS)."
-BAD=$(printf '%s\n%s\n' "$FILES" "$(printf '%s\n' "$TREE" | cut -f2)" | grep -E '(^|/)(\.?venv|node_modules)(/|$)' | sort -u)
+BAD=$(printf '%s\n' "$TREE" | cut -f2 | grep -E '(^|/)(\.?venv|node_modules)(/|$)' | sort -u)
 [ -z "$BAD" ] || refuse_content "venv·node_modules 경로가 있습니다: $(echo $BAD | head -c 300)."
 
 gh pr merge "$BRANCH" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA" >/dev/null

@@ -5,7 +5,10 @@ FROM mcr.microsoft.com/playwright:v1.66.0-noble
 COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="/opt/java/openjdk/bin:${PATH}"
-RUN npm install -g @opencode/cli@2.5.1 @playwright/mcp@latest pnpm \
+# 패키지 매니저 bun을 공식 이미지에서 버전을 고정해 가져온다 (bun 저장소의 화면 작업용)
+COPY --from=oven/bun:1.5.0 /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s bun /usr/local/bin/bunx \
+    && npm install -g @opencode/cli@2.5.1 @playwright/mcp@latest pnpm \
     && git config --system user.name "pixelcorp-agent" \
     && git config --system user.email "agent@localhost"
 WORKDIR /app

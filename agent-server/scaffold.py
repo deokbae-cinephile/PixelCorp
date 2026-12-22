@@ -182,18 +182,21 @@ def install_command(pm: str) -> List[str]:
     return {"npm": ["npm", "install"], "yarn": ["yarn", "install"], "pnpm": ["pnpm", "install"], "bun": ["bun", "install"]}.get(pm, ["npm", "install"])
 
 
-def ci_workflow(pm: str, scripts: List[str], pnpm_version: str = "", java: Optional[Tuple[str, str]] = None) -> str:
-    """있는 스크립트만 도는 CI (설치 → lint → typecheck → test → build). pm이 비면 Node 작업을 빼고,
-    java=(폴더, 빌드 도구)면 Java 작업을 더한다"""
-    run = {"npm": "npm run", "yarn": "yarn", "pnpm": "pnpm", "bun": "bun run"}.get(pm, "npm run")
+def ci_workflow(pm: str, pnpm_version: str = "", java: Optional[Tuple[str, str]] = None) -> str:
+    """설치 → lint → typecheck → test → build → E2E CI. 스크립트는 --if-present로 늘 넣어 뼈대 뒤에 더한 것도 돈다.
+    pm이 비면 Node 작업을 빼고, java=(폴더, 빌드 도구)면 Java 작업을 더한다"""
+    # yarn(classic)·bun의 run에는 --if-present가 없어 npm run으로 돌린다 (node_modules/.bin을 똑같이 쓴다)
+    run = "pnpm run --if-present" if pm == "pnpm" else "npm run --if-present"
     install = {"npm": "npm ci", "yarn": "yarn install --frozen-lockfile", "pnpm": "pnpm install --frozen-lockfile",
                "bun": "bun install --frozen-lockfile"}.get(pm, "npm ci")
     head = (
-        f"# 새 프로젝트 기본 CI ({app_name.get()}가 만듦): 패키지에 있는 스크립트와 Java 빌드만 돌린다\n"
+        f"# 새 프로젝트 기본 CI ({app_name.get()}가 만듦): 패키지에 있는 스크립트와 Java 빌드를 돌린다\n"
         "name: CI\n\n"
+        # 문서만 바뀐 PR도 필수 검사가 돌아야 병합이 막히지 않으므로 paths-ignore를 두지 않는다
         "on:\n  pull_request:\n  push:\n    branches: [main]\n\n"
         "permissions:\n  contents: read\n\n"
-        "concurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n\n"
+        # 새 푸시가 오면 PR의 이전 실행만 취소한다 (main 병합 커밋 CI는 끝까지 돈다)
+        "concurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n\n"
         "jobs:\n"
     )
     jobs = ""
@@ -218,8 +221,15 @@ def ci_workflow(pm: str, scripts: List[str], pnpm_version: str = "", java: Optio
     steps.append(f"      - name: 의존성 설치\n        run: {install}\n")
     names = {"lint": "린트", "typecheck": "타입 검사", "test": "테스트", "build": "빌드"}
     for script in ("lint", "typecheck", "test", "build"):
-        if script in scripts:
-            steps.append(f"      - name: {names[script]}\n        run: {run} {script}\n")
+        steps.append(f"      - name: {names[script]}\n        run: {run} {script}\n")
+    # E2E는 매 PR마다 돈다. test:e2e가 있을 때만 Playwright 브라우저를 깔고 돌린다
+    steps.append(
+        "      - name: E2E 테스트\n        run: |\n"
+        "          if node -e \"process.exit(require('./package.json').scripts?.['test:e2e'] ? 0 : 1)\"; then\n"
+        "            npx playwright install --with-deps chromium\n"
+        f"            {run} test:e2e\n"
+        "          fi\n"
+    )
     return head + "  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n" + "".join(steps) + jobs
 
 
@@ -286,17 +296,15 @@ def build_scaffold(repo_path: Path, form: ProjectForm) -> List[str]:
         names = _write_java(form, repo_path / java[0] if java[0] else repo_path)
         written += [java[0]] if java[0] else names
 
-    scripts: List[str] = []
     pnpm_version = ""
     if js:
         # 잠금 파일을 만든다 (CI가 고정 설치를 하도록). 설치물은 커밋하지 않는다
         _run(install_command(form.package_manager), repo_path, env)
-        scripts = list(json.loads((repo_path / "package.json").read_text(encoding="utf-8")).get("scripts", {}))
         pnpm_version = _run(["pnpm", "--version"], repo_path, env).strip() if form.package_manager == "pnpm" else ""
 
     workflows = repo_path / ".github" / "workflows"
     workflows.mkdir(parents=True, exist_ok=True)
-    (workflows / "ci.yml").write_text(ci_workflow(form.package_manager if js else "", scripts, pnpm_version, java), encoding="utf-8")
+    (workflows / "ci.yml").write_text(ci_workflow(form.package_manager if js else "", pnpm_version, java), encoding="utf-8")
     (repo_path / ".github" / "dependabot.yml").write_text(dependabot_yml(npm=js, java=java), encoding="utf-8")
     (repo_path / ".coderabbit.yaml").write_text(coderabbit_yml(), encoding="utf-8")
     if js:

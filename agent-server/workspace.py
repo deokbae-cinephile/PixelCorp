@@ -66,6 +66,7 @@ LOCKFILE_COMMANDS = [
     ("pnpm-lock.yaml", ["pnpm", "install", "--lockfile-only", "--ignore-scripts", "--ignore-pnpmfile"]),
     ("package-lock.json", ["npm", "install", "--package-lock-only", "--ignore-scripts"]),
     ("yarn.lock", ["yarn", "install", "--ignore-scripts"]),
+    ("bun.lock", ["bun", "install", "--lockfile-only", "--ignore-scripts"]),
 ]
 
 

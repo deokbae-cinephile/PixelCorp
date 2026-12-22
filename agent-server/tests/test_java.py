@@ -88,8 +88,8 @@ def test_백엔드_Spring_Boot_뼈대는_맨_위에_만들고_wrapper를_실행_
 
 
 def test_Java_CI는_server_폴더에서_빌드한다():
-    ci = scaffold.ci_workflow("pnpm", ["lint", "build"], "10.0.0", java=("server", "Maven"))
-    assert "setup-node" in ci and "pnpm lint" in ci
+    ci = scaffold.ci_workflow("pnpm", "10.0.0", java=("server", "Maven"))
+    assert "setup-node" in ci and "pnpm run --if-present lint" in ci
     assert "working-directory: server" in ci and "./mvnw -B verify" in ci and "cache: maven" in ci
 
 

@@ -189,7 +189,25 @@ def test_유형별_공식_생성_도구를_쓴다():
     assert "create-nx-workspace@latest" in nx
     vue = scaffold.generator_command(ProjectForm.parse({"project_type": "fullstack", "frontend": "Vue", "backend_framework": "NestJS"}), "app")
     assert "vite@latest" in vue and "vue-ts" in vue
-    assert "bun install --frozen-lockfile" in scaffold.ci_workflow("bun", ["build"])
+    assert "bun install --frozen-lockfile" in scaffold.ci_workflow("bun")
+
+
+@pytest.mark.parametrize("pm,run", [("npm", "npm run --if-present"), ("pnpm", "pnpm run --if-present"),
+                                    ("yarn", "npm run --if-present"), ("bun", "npm run --if-present")])
+def test_새_저장소_CI는_뼈대에_없던_스크립트도_있으면_돌린다(pm, run):
+    """뼈대 때 build만 있던 저장소(vue-ts)도 나중에 더한 lint·typecheck·test를 CI가 돌린다"""
+    ci = scaffold.ci_workflow(pm)
+    for script in ("lint", "typecheck", "test", "build"):
+        assert f"run: {run} {script}\n" in ci
+
+
+def test_새_저장소_CI는_매_PR마다_E2E를_돌리고_main_병합_커밋은_취소하지_않는다():
+    ci = scaffold.ci_workflow("npm")
+    # test:e2e가 있을 때만 브라우저를 깔고 돌린다
+    assert "scripts?.['test:e2e']" in ci and "npx playwright install --with-deps chromium" in ci and "npm run --if-present test:e2e" in ci
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in ci
+    # 문서만 바뀐 PR도 필수 검사가 돌아 병합이 막히지 않게 paths-ignore를 두지 않는다
+    assert "paths-ignore" not in ci
 
 
 # --- 화면 대상 ---

@@ -449,6 +449,26 @@ def test_roadmap_asks_for_bundled_tasks():
     assert "프로젝트 기반 설정 1" in body and "프로젝트 기반 설정 2" in body
 
 
+def test_ROADMAP_틀의_기반_설정_예시는_아직_안_한_작업이다():
+    """틀의 예시 상태가 DONE이면 모델이 베껴 parse_roadmap이 기반 설정 작업을 건너뛴다"""
+    from pathlib import Path
+    from project_flow import parse_roadmap
+    template = (Path(__file__).resolve().parents[2] / "templates" / "ROADMAP.md").read_text(encoding="utf-8")
+    tasks = " ".join(task for _, task in parse_roadmap(template))
+    assert "프로젝트 기반 설정 1" in tasks and "프로젝트 기반 설정 2" in tasks
+
+
+def test_프론트엔드_유형_ROADMAP에는_백엔드_작업을_넣지_않는다():
+    """'화면이 있는 유형은 2단계에 @backend' 지시가 프론트엔드만 프로젝트에도 백엔드 작업을 넣게 했다"""
+    import onboarding
+    from pathlib import Path
+    body = onboarding.issue_spec(2)["body"]
+    assert "프론트엔드 유형에는 백엔드 작업" in body
+    template = (Path(__file__).resolve().parents[2] / "templates" / "ROADMAP.md").read_text(encoding="utf-8")
+    backend_row = next(line for line in template.splitlines() if "@backend" in line)
+    assert "풀스택·모노레포만" in backend_row
+
+
 @pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "프로젝트 기반 설정 1: 린트·포맷·단위 테스트·CI·환경변수", "프로젝트 기반 설정 2: 화면 테스트(Playwright)·목 데이터(MSW)", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
 def test_bundled_setup_tasks_are_not_screen_work(title):
     assert pf.is_screen_task(title) is False
