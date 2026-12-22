@@ -1,5 +1,5 @@
 import type { ProjectForm } from '../services/api';
-import { CHOICE_FIELDS, PACKAGE_MANAGERS, PROJECT_TYPES, TARGETS, autoTools, showPackageManager, visibleOnly } from '../services/projectForm';
+import { CHOICE_FIELDS, PACKAGE_MANAGERS, PROJECT_TYPES, TARGETS, TOOL_REASONS, autoTools, showPackageManager, visibleOnly } from '../services/projectForm';
 
 const inputClass = 'w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg';
 const radioLabel = 'flex items-center gap-2 min-h-[32px] text-sm cursor-pointer';
@@ -20,6 +20,26 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
   // 값을 바꿀 때마다 보이지 않게 된 칸은 지운다 (유형을 바꾸면 맞지 않는 스택이 남지 않게)
   const set = <K extends keyof ProjectForm>(key: K, v: ProjectForm[K]) => onChange(visibleOnly({ ...value, [key]: v }));
   const tools = autoTools(value);
+  const fields = CHOICE_FIELDS.filter(field => field.show(value));
+  const renderChoice = (field: (typeof CHOICE_FIELDS)[number]) => (
+    <fieldset key={field.key}>
+      <legend className="text-sm text-crt-dim mb-1">{field.label}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {field.options(value).map(option => (
+          <label key={option} className={radioLabel}>
+            <input
+              type="radio"
+              name={`project-${field.key}`}
+              checked={value[field.key] === option}
+              onChange={() => set(field.key, option)}
+              className={radioClass}
+            />
+            {option}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 
   return (
     <fieldset className="space-y-4 border-2 border-crt-line p-3">
@@ -55,6 +75,9 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
         </div>
       </fieldset>
 
+      {/* 모노레포는 유형 바로 다음에 모노레포 도구를 묻는다 */}
+      {fields.filter(field => field.key === 'monorepo_tool').map(renderChoice)}
+
       {/* 화면이 없는 백엔드는 화면 대상을 묻지 않는다 */}
       {value.project_type !== 'backend' && (
         <fieldset>
@@ -70,25 +93,7 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
         </fieldset>
       )}
 
-      {CHOICE_FIELDS.filter(field => field.show(value)).map(field => (
-        <fieldset key={field.key}>
-          <legend className="text-sm text-crt-dim mb-1">{field.label}</legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {field.options(value).map(option => (
-              <label key={option} className={radioLabel}>
-                <input
-                  type="radio"
-                  name={`project-${field.key}`}
-                  checked={value[field.key] === option}
-                  onChange={() => set(field.key, option)}
-                  className={radioClass}
-                />
-                {option}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      ))}
+      {fields.filter(field => field.key !== 'monorepo_tool').map(renderChoice)}
 
       {/* Spring Boot 백엔드만이면 JS/TS 코드가 없어 패키지 매니저를 묻지 않는다 */}
       {showPackageManager(value) && (
@@ -106,7 +111,19 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
       )}
 
       {/* 고르지 않아도 함께 넣는 호환 도구 (서버도 같은 규칙으로 더한다) */}
-      {tools.length > 0 && <p className="text-xs text-crt-dim">함께 넣는 도구: {tools.join(' · ')}</p>}
+      {tools.length > 0 && (
+        <div className="text-xs text-crt-dim">
+          <p>함께 넣는 도구: {tools.join(' · ')}</p>
+          {/* 도구마다 왜 넣는지 한 줄씩 (대표 요청) */}
+          <ul className="mt-1 space-y-0.5">
+            {tools.map(tool => (
+              <li key={tool}>
+                {tool}: {TOOL_REASONS[tool]}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div>
         <label htmlFor="project-extra-stack" className="block text-sm text-crt-dim mb-1">기타 스택 (쉼표로 구분)</label>

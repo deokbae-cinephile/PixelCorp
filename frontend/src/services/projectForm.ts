@@ -32,7 +32,7 @@ function ormOptions(f: ProjectForm): string[] {
   return f.db === 'MongoDB' ? ['Prisma'] : ['Prisma', 'Drizzle ORM'];
 }
 
-/** 고르는 칸: 라벨, 선택지, 보이는 조건 */
+/** 고르는 칸: 라벨, 선택지, 보이는 조건. 배열 순서가 화면 순서다 (2026-12-22 대표 결정: 유형 → 화면 대상 → 프론트엔드 → 스타일 → 상태 → 컴포넌트 문서 → 백엔드 → BaaS → DB → ORM → 빌드 도구 → 패키지 매니저) */
 export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: ProjectForm) => string[]; show: (form: ProjectForm) => boolean }[] = [
   { key: 'monorepo_tool', label: '모노레포 도구', options: () => ['Turborepo', 'Nx'], show: f => f.project_type === 'monorepo' },
   { key: 'frontend', label: '프론트엔드 프레임워크', options: () => ['React', 'Next.js', 'Vue'], show: frontReady },
@@ -44,8 +44,6 @@ export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: Pro
     options: f => (f.frontend === 'Vue' ? ['TanStack Query', 'Pinia'] : ['TanStack Query', 'Zustand', 'Jotai']),
     show: frontChosen
   },
-  { key: 'backend_framework', label: '백엔드 프레임워크', options: () => ['Spring Boot', 'NestJS'], show: backReady },
-  { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: frontChosen },
   // 컴포넌트 문서 도구는 고를 때만 넣는다 (2026-12-22 대표 결정: 자동으로 넣으면 기반 설정이 길어진다). Histoire는 Vue 전용
   {
     key: 'component_docs',
@@ -53,6 +51,8 @@ export const CHOICE_FIELDS: { key: ChoiceKey; label: string; options: (form: Pro
     options: f => (f.frontend === 'Vue' ? ['넣지 않음', 'Storybook', 'Histoire'] : ['넣지 않음', 'Storybook']),
     show: frontChosen
   },
+  { key: 'backend_framework', label: '백엔드 프레임워크', options: () => ['Spring Boot', 'NestJS'], show: backReady },
+  { key: 'baas', label: 'BaaS / 간이 서버', options: () => ['Supabase', '목 데이터(MSW)'], show: frontChosen },
   { key: 'db', label: 'DB', options: () => ['PostgreSQL', 'MySQL', 'MongoDB'], show: f => backReady(f) && !!f.backend_framework },
   // ORM은 백엔드 프레임워크 언어에 맞는 것만
   {
@@ -73,6 +73,19 @@ export const PACKAGE_MANAGERS = ['pnpm', 'npm', 'bun', 'yarn'];
 export function showPackageManager(form: ProjectForm): boolean {
   return frontChosen(form) || (backReady(form) && form.backend_framework === 'NestJS');
 }
+
+/** 함께 넣는 도구마다 왜 넣는지 (양식에 한 줄씩 보인다) */
+export const TOOL_REASONS: Record<string, string> = {
+  Vitest: '함수·컴포넌트를 빠르게 검사하는 단위 테스트',
+  Playwright: '실제 브라우저로 화면 흐름을 검사하는 E2E 테스트(CI에서 실행)',
+  MSW: '백엔드 없이 가짜 API 응답으로 화면을 만들고 테스트',
+  Storybook: '컴포넌트를 따로 띄워 보고 문서로 남김',
+  Histoire: 'Vue 컴포넌트를 따로 띄워 보고 문서로 남김',
+  'Auth.js': 'JS/TS 풀스택의 로그인(소셜 로그인·세션) 처리',
+  'Spring Security': 'Spring Boot의 로그인·권한 처리',
+  'JUnit 5': 'Java 코드의 단위·통합 테스트',
+  'Spring Web': 'REST API(컨트롤러)를 만드는 Spring 기본 모듈'
+};
 
 /** 고르지 않아도 함께 넣는 호환 도구 (서버 auto_tools와 같은 규칙) */
 export function autoTools(form: ProjectForm): string[] {

@@ -311,6 +311,25 @@ describe('IssueModal', () => {
     expect(project.apis).toBe('TMDB https://developer.themoviedb.org');
   });
 
+  it('레파지토리 양식은 대표가 정한 순서로 칸을 보인다 (풀스택·모노레포)', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: '레파지토리' }));
+    const order = () => within(screen.getByRole('group', { name: '레파지토리 설정' })).getAllByRole('group').map(g => g.querySelector('legend')?.textContent);
+    await user.click(screen.getByRole('radio', { name: '풀스택' }));
+    await user.click(screen.getByRole('radio', { name: 'Vue' }));
+    await user.click(screen.getByRole('radio', { name: 'Spring Boot' }));
+    await user.click(screen.getByRole('radio', { name: 'PostgreSQL' }));
+    expect(order()).toEqual([
+      '프로젝트 유형', '화면 대상', '프론트엔드 프레임워크', '스타일', '상태 관리', '컴포넌트 문서',
+      '백엔드 프레임워크', 'BaaS / 간이 서버', 'DB', 'ORM / 데이터 접근', 'Java 빌드 도구', '패키지 매니저'
+    ]);
+    // 모노레포는 유형 바로 다음에 모노레포 도구를 묻는다
+    await user.click(screen.getByRole('radio', { name: '모노레포' }));
+    await user.click(screen.getByRole('radio', { name: 'Turborepo' }));
+    expect(order().slice(0, 4)).toEqual(['프로젝트 유형', '모노레포 도구', '화면 대상', '프론트엔드 프레임워크']);
+  });
+
   it('Vue를 고르면 컴포넌트 문서에 Histoire가 보이고, React에서는 보이지 않는다', async () => {
     const user = userEvent.setup();
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
@@ -320,6 +339,9 @@ describe('IssueModal', () => {
     await user.click(screen.getByRole('radio', { name: 'Vue' }));
     await user.click(screen.getByRole('radio', { name: 'Histoire' }));
     expect(screen.getByText(/함께 넣는 도구: Vitest · Playwright · Histoire/)).toBeInTheDocument();
+    // 도구마다 왜 넣는지 보인다
+    expect(screen.getByText(/Vitest: 함수·컴포넌트를 빠르게 검사하는 단위 테스트/)).toBeInTheDocument();
+    expect(screen.getByText(/Histoire: Vue 컴포넌트를 따로 띄워 보고 문서로 남김/)).toBeInTheDocument();
   });
 
   it('Spring Boot를 고르면 Java 빌드 도구를 따로 고르고 그대로 만든다', async () => {
