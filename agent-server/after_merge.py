@@ -14,7 +14,7 @@ import mac_notify
 from logger import get_logger
 from task_types import (
     has_header,
-    AUTO_QA_STARTED, BOT_FIX_PREFIX, BOT_FIX_STOPPED_HEADER, Stage, Task,
+    AUTO_QA_STARTED, BOT_FIX_PREFIX, BOT_FIX_STOPPED_HEADER, Stage, Task, log_failure,
 )
 
 logger = get_logger("orchestrator")
@@ -38,6 +38,7 @@ class AfterMergeMixin:
         job = asyncio.create_task(self._fix_bot_pull(repo, pr_number, branch, reason))
         self._deliveries[key] = job
         job.add_done_callback(lambda _j: self._deliveries.pop(key, None))
+        job.add_done_callback(log_failure)
         return True
 
     async def _fix_bot_pull(self, repo: str, pr_number: int, branch: str, reason: str = "ci"):
@@ -75,12 +76,16 @@ class AfterMergeMixin:
         self._delivery_since[key] = time.time()
 
         def _done(_j, k=key):
-            self._deliveries.pop(k, None)
-            self._delivery_since.pop(k, None)
+            # 대표가 종료해 거둔 뒤 새로 띄운 작업을 지우지 않도록 같은 작업일 때만 뺀다
+            if self._deliveries.get(k) is _j:
+                self._deliveries.pop(k, None)
+                self._delivery_since.pop(k, None)
 
         job.add_done_callback(_done)
+        # 예외가 묻히지 않게 로그로 남긴다
+        job.add_done_callback(log_failure)
 
-    async def _finish_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
+    async def _finish_after_merge(self, repo: str, issue_number: int, body: Optional[str], merge_sha: str = ""):
         """병합이 끝난 이슈를 마무리한다: 온보딩이면 닫고 다음 차례, 점검 이슈는 해결이 확인되면 닫고, 중요도 높음은 자동 QA를 거친다"""
         if onboarding.step_of(body):
             await self._close_onboarding_issue(repo, issue_number, body)
@@ -101,24 +106,29 @@ class AfterMergeMixin:
         # 중요도와 관계없이 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다. 보통 이슈를 병합으로 바로 끝내 main CI 실패를 놓치고
         # 다음 PR이 그 실패를 떠안았다 (wavve-copy #14 → #15, 2026-12-19 대표 결정. 그 전에는 높음만 확인).
         # 실패해 대기로 돌아간 이슈는 먼저 등록돼 있어 다음 작업보다 앞에 선다
-        await self._run_auto_qa(repo, issue_number)
+        await self._run_auto_qa(repo, issue_number, merge_sha)
 
-    async def _run_auto_qa(self, repo: str, issue_number: int):
+    async def _run_auto_qa(self, repo: str, issue_number: int, merge_sha: str = ""):
         """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 멈추고 대표에게"""
         # 도는 동안 대시보드가 PR 감시(CI 대기)와 구분해 "병합 결과를 확인하는 중"으로 보인다
         key = self.issue_key(repo, issue_number)
         self._verifying.add(key)
         try:
-            await self._auto_qa_steps(repo, issue_number)
+            await self._auto_qa_steps(repo, issue_number, merge_sha)
         finally:
             self._verifying.discard(key)
 
-    async def _auto_qa_steps(self, repo: str, issue_number: int):
+    async def _auto_qa_steps(self, repo: str, issue_number: int, merge_sha: str = ""):
         await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{AUTO_QA_STARTED}: 병합된 기본 브랜치의 CI를 확인하고 있어요.")
         try:
-            passed, detail = await auto_qa.verify(self.github, repo)
+            # 확인 시점의 기본 브랜치 최신 커밋이 아니라 이 PR의 병합 커밋을 본다 (모르면 최신 커밋)
+            passed, detail = await auto_qa.verify(self.github, repo, sha=merge_sha)
         except Exception as e:
             passed, detail = None, f"자동 QA를 하지 못했어요: {e}"
+        # 확인하는 사이 대표가 종료했으면 대기로 되돌리거나 멈춤으로 표시하지 않는다 (종료한 이슈를 되살리지 않게)
+        if not passed and await self._issue_closed(repo, issue_number):
+            logger.info(f"이슈 #{issue_number}: 자동 QA 중에 종료되어 재작업하지 않습니다")
+            return
         if passed:
             await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, detail)
             return

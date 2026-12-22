@@ -38,7 +38,7 @@ async def test_auto_qa_is_listed_as_verifying_while_running():
     orch = Orchestrator()
     seen = []
 
-    async def steps(repo, number):
+    async def steps(repo, number, merge_sha=""):
         seen.append(orch.status()["verifying"])
 
     with patch.object(orch, "_auto_qa_steps", side_effect=steps), patch.object(orch.github, "remaining_requests", return_value=None):

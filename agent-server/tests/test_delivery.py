@@ -333,7 +333,7 @@ async def test_보통_중요도도_병합_뒤_기본_브랜치_CI를_확인한�
          patch.object(orch, "_close_without_qa", new=AsyncMock()) as close:
         await orch._finish_after_merge("o/r", 3, "일반 이슈")
 
-    auto_qa.assert_awaited_once_with("o/r", 3)
+    auto_qa.assert_awaited_once_with("o/r", 3, "")
     close.assert_not_awaited()
 
 

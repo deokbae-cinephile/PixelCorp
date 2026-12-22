@@ -1,7 +1,7 @@
 """
 자동 QA: 중요도 높음 이슈의 PR이 병합된 뒤 대표 대신 확인한다 (2026-12-15 대표 결정)
 
-병합으로 생긴 기본 브랜치 최신 커밋의 CI를 끝까지 지켜본다.
+병합으로 생긴 병합 커밋의 CI를 끝까지 지켜본다 (병합 커밋을 모르면 기본 브랜치 최신 커밋).
 - 통과: 종료
 - 실패: 실패 내용을 재작업 사유로 남기고 대기로 돌려보낸다 (개발 에이전트가 사유를 읽고 고친다). 같은 이슈에서 한도를 넘으면 대표에게
 - 시간 초과: 판단할 수 없어 대표에게
@@ -33,16 +33,18 @@ def _cfg():
     }
 
 
-async def verify(github: Any, repo: str, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> Tuple[Optional[bool], str]:
-    """기본 브랜치 CI로 확인한다 → (통과 True / 실패 False / 판단 불가 None, 설명)"""
+async def verify(github: Any, repo: str, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+                 sha: str = "") -> Tuple[Optional[bool], str]:
+    """병합 커밋 sha의 CI로 확인한다 → (통과 True / 실패 False / 판단 불가 None, 설명)"""
     cfg = _cfg()
-    sha = await asyncio.to_thread(github.branch_head_sha, repo)
+    # 확인 시점의 최신 커밋은 뒤이은 병합일 수 있다: 이 PR의 병합 커밋을 보고, 모를 때만(복구 순찰) 최신 커밋을 본다
+    sha = sha or await asyncio.to_thread(github.branch_head_sha, repo)
     start = time.monotonic()
     while True:
         status = await asyncio.to_thread(github.get_ci_status, repo, sha)
         elapsed = time.monotonic() - start
         if status["ci"] == "success":
-            return True, f"기본 브랜치 최신 커밋 `{sha[:7]}`의 CI가 통과했어요."
+            return True, f"기본 브랜치 커밋 `{sha[:7]}`의 CI가 통과했어요."
         if status["ci"] == "failure":
             return False, "\n".join(status.get("failures") or ["CI 실패"])
         if status["ci"] == "none" and elapsed >= cfg["grace"]:

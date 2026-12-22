@@ -2,9 +2,38 @@
 오케스트레이터가 다루는 작업 단위와, 서버가 이슈 코멘트에 남기는 머리말(복구 순찰이 상태를 알아보는 표식) 상수
 """
 
+import asyncio
 import os
 from dataclasses import dataclass
 from enum import Enum
+
+from logger import get_logger
+
+logger = get_logger("orchestrator")
+
+# 띄워 둔 백그라운드 작업 (참조를 남기지 않으면 끝나기 전에 사라질 수 있고 예외도 묻힌다)
+_background: set = set()
+
+
+def log_failure(job: "asyncio.Task") -> None:
+    """끝난 백그라운드 작업의 예외를 로그로 남긴다 (done 콜백용, 취소는 실패로 보지 않는다)"""
+    if not job.cancelled() and job.exception() is not None:
+        logger.warning(f"백그라운드 작업 실패: {job.exception()!r}")
+
+
+def spawn(coro) -> "asyncio.Task":
+    """백그라운드 작업을 띄우고 끝날 때까지 참조를 들고 있는다. 실패하면 로그를 남긴다"""
+    job = asyncio.create_task(coro)
+    _background.add(job)
+    job.add_done_callback(_background.discard)
+    job.add_done_callback(log_failure)
+    return job
+
+
+def issue_is_closed(issue) -> bool:
+    """대표가 종료한 이슈인지 (GitHub 이슈가 닫혔거나 종료 라벨). 읽은 값이 이상하면 열린 것으로 본다"""
+    labels = issue.get("labels") if isinstance(issue, dict) else None
+    return isinstance(issue, dict) and (issue.get("state") == "closed" or (isinstance(labels, list) and "stage/closed" in labels))
 
 
 class Stage(str, Enum):
@@ -132,6 +161,16 @@ class PriorityTaskQueue:
 
     def qsize(self) -> int:
         return len(self._items)
+
+    def remove_issue(self, owner: str, name: str, issue_number: int) -> int:
+        """줄 서 있는 그 이슈의 작업을 모두 뺀다 (종료한 이슈). 뺀 개수"""
+        kept = [t for t in self._items if (t.repo_owner, t.repo_name, t.issue_number) != (owner, name, issue_number)]
+        removed = len(self._items) - len(kept)
+        self._items = kept
+        # 뺀 작업은 처리할 일이 없으므로 끝난 것으로 센다 (join이 영영 기다리지 않게)
+        for _ in range(removed):
+            self.task_done()
+        return removed
 
     def reprioritize(self, repo: str, issue_number: int, priority: int) -> bool:
         """줄 서 있는 그 이슈의 작업 중요도를 바꾼다 (바꾼 게 있으면 True)"""
