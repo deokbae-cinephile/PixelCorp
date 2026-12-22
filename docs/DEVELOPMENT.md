@@ -25,6 +25,7 @@ cd agent-server/agent_runner
 docker build -t pixelcorp-agent:2.5.1-jdk21 .              # node 22 + JDK 21 + OpenCode 2.5.1 + Playwright Chromium
 docker build -t pixelcorp-designer:2.5.1-jdk21 designer/   # Playwright + JDK 21 + OpenCode + playwright-mcp
 ```
+개발 실행과 푸시 전 검사 컨테이너는 패키지 캐시(pnpm 저장소·npm·yarn·Gradle·Maven·corepack)를 Docker 볼륨 `pixelcorp-*`으로 이어 쓴다. pnpm 저장소는 작업 폴더와 파일 시스템이 달라 하드링크가 안 되므로 위치를 못 박고 복사로 가져온다(`local_check.CACHE_ENV`).
 
 ### 리허설
 흐름을 바꾼 뒤에는 버리는 프로젝트로 실제로 끝까지 돌려 본다. 모델이 하나라 도는 동안 다른 작업은 늦어진다.

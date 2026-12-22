@@ -52,6 +52,12 @@ BRIEF_RETRY = (
 HANDOFF_FILE = "DEVELOPMENT.md"
 HANDOFF_HEADER = "## 인수인계"
 
+# 모든 개발 지시에 넣는 규칙
+# wavve-copy-5 #9: E2E를 직접 돌리다 webServer 120초 시간 초과로 두 번 헛돌아 40분 한도를 넘겼다 (재테스트 #9는 고치기 회차에서 13번 돌림)
+E2E_RULE = "- 화면 테스트(Playwright E2E)는 테스트 파일만 쓰고 직접 실행하지 마세요. 실행은 CI에 맡기세요(실패하면 서버가 알려 줍니다)."
+# 재테스트 #9: webfetch가 꺼져 셸 curl로 문서·GitHub 이슈 검색을 30번 조회하며 20분을 썼다
+WEB_RULE = "- 셸(curl·wget)로 웹 문서나 GitHub 이슈를 찾지 마세요. 공식 문서의 일반적인 사용법대로 쓰고, 막히면 더 단순한 방법을 고르세요."
+
 
 # 화면 작업 PR 전 사전 비교에서 미달일 때 그 자리에서 고치는 최대 횟수 (0이면 사전 비교 안 함)
 DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
@@ -376,8 +382,8 @@ class DevelopmentAgent(BaseAgent):
             "- node_modules 안의 라이브러리 소스를 뒤지지 마세요. 공식 문서의 일반적인 사용법대로 쓰고, 막히면 더 단순한 방법을 고르세요.",
             # CineHouse #9: 문서 서식을 파일마다 비교하다 40분 한도를 넘겼다. 서식 검사 실패는 서버가 자동으로 고친다
             "- 서식 검사(prettier 등)는 자동 정리 명령을 한 번 돌리고 넘어가세요. 파일마다 서식을 비교하지 마세요. 남은 서식 문제는 서버가 고칩니다.",
-            # wavve-copy-5 #9: E2E를 직접 돌리다 webServer 120초 시간 초과로 두 번 헛돌아 40분 한도를 넘겼다
-            "- 화면 테스트(Playwright E2E)는 테스트 파일만 쓰고 직접 실행하지 마세요. 실행은 CI에 맡기세요(실패하면 서버가 알려 줍니다).",
+            E2E_RULE,
+            WEB_RULE,
             f"- 끝내기 전에 docs/{HANDOFF_FILE}의 '{HANDOFF_HEADER}' 절(없으면 만듦)을 꼭 갱신하세요. 다음 작업이 소스를 다시 뒤지지 않고 이어 갈 수 있게 "
             "짧은 목록으로: 이번에 만든 것과 파일 위치, 정한 구조와 라이브러리 사용법(설정 방법 포함), 다음 작업이 지켜야 할 규칙·주의점, 남은 문제.",
             "- CHANGELOG.md에 이번 변경을 짧게 적고 버전을 올리세요. docs/ROADMAP.md의 상태·진행률은 서버가 바꾸니 건드리지 마세요. "
@@ -405,6 +411,10 @@ class DevelopmentAgent(BaseAgent):
             "## 해야 할 일",
             "- 관련 파일을 직접 읽고 원인을 찾아 고치세요. 지적이 틀렸다고 판단되면 고치지 말고 요약에 이유를 적으세요.",
             "- 끝내기 전에 {checks}를 직접 실행해 모두 통과시키세요.",
+            # E2E는 CI의 E2E 실패를 고칠 때만 확인용으로 한 번 돌린다 (재테스트 #9: 고치기 회차에서 13번 돌림)
+            "- CI의 화면 테스트(E2E) 실패를 고치는 작업이니, 고친 뒤 E2E는 한 번만 실행해 확인하세요. 다시 실패해도 되풀이해 돌리지 말고 요약에 적으세요."
+            if any(re.search(r"e2e|playwright", x, re.I) for x in failures) else E2E_RULE,
+            WEB_RULE,
             "- git commit과 git push는 하지 마세요(서버가 합니다).",
             "- 마지막에 고친 내용을 세 줄로 요약하세요.",
         ]
@@ -416,7 +426,7 @@ class DevelopmentAgent(BaseAgent):
 
     async def _run_agent(self, repo_path, task: str, role: str = "developer", time_limit: Optional[int] = None) -> List[str]:
         """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다).
-        time_limit을 준 실행(QA 수정)이 시간 초과로 끝나면, 그때까지 고친 것이 푸시 전 검사를 통과할 때만 남기고 아니면 버린다"""
+        시간 초과로 끝나도 그때까지 고친 것은 버리지 않는다: 뒤이은 푸시 전 검사(_check_and_fix)가 검사하고 실패하면 이어서 고친다"""
         try:
             checks = local_check.ci_scripts(repo_path, local_check._scripts(repo_path)) if (repo_path / "package.json").exists() else []
         except ValueError:
@@ -427,20 +437,36 @@ class DevelopmentAgent(BaseAgent):
         result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, time_limit=time_limit)
         if not result.changed:
             raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
-        # 시간 초과로 끊긴 수정은 덜 고친 상태일 수 있다: 검사(lint·타입·테스트·빌드)를 통과해야 푸시한다 (E2E는 CI가 본다)
-        if time_limit and result.timed_out is True and local_check.enabled():
-            ok, _report = await asyncio.to_thread(local_check.run, repo_path)
-            if not ok:
-                await asyncio.to_thread(self._discard_changes, repo_path)
-                raise RuntimeError(f"에이전트가 {time_limit // 60}분 제한 시간 안에 끝내지 못했고, 그때까지 고친 것이 "
-                                   "푸시 전 검사를 통과하지 못해 버렸습니다")
-            logger.info(f"시간 초과로 끊겼지만 그때까지 고친 파일 {len(result.changed)}개가 검사를 통과해 푸시합니다")
+        # 검사 실패 고치기 회차에 앞 실행 요약으로 넘긴다 (처음 지시 전체를 다시 주지 않으려고)
+        self._last_result = result.result if isinstance(result.result, str) else ""
+        if result.timed_out is True:
+            # 재테스트 #9: 여기서 검사 실패면 앞서 고친 것까지 전부 버렸다. 이제는 남겨 두고 검사는 _check_and_fix가 한 번만 돌린다
+            logger.info(f"시간 초과로 끊겼지만 그때까지 고친 파일 {len(result.changed)}개를 남기고 푸시 전 검사로 넘깁니다")
         return result.changed
 
-    @classmethod
-    def _discard_changes(cls, repo_path) -> None:
-        """작업 폴더의 변경을 모두 되돌린다 (검사를 통과하지 못한 덜 고친 수정을 푸시하지 않게)"""
-        cls._revert_paths(repo_path, [], lambda _p: True, "검사를 통과하지 못한 시간 초과 수정을")
+    @staticmethod
+    def _agent_check_fix_task(report: str, diff_stat: str, summary: str) -> str:
+        """푸시 전 검사 실패 고치기 지시: 검사 출력·바꾼 파일·앞 실행 요약만 준다 (재테스트 #9: 처음 지시를 다시 받아 문서부터 다시 읽었다)"""
+        return "\n".join([
+            "이 저장소의 AGENTS.md 규칙을 따르세요.",
+            "",
+            "## 앞 실행에서 한 작업 (요약)",
+            summary.strip()[-1500:] or "(요약 없음)",
+            "",
+            "## 지금까지 바꾼 파일 (git diff --stat)",
+            diff_stat.strip() or "(없음)",
+            "",
+            "## 서버의 최종 검사가 실패했습니다. 아래 출력의 문제만 고치세요",
+            f"```\n{report[-3000:]}\n```",
+            "",
+            "## 해야 할 일",
+            "- 작업은 이미 대부분 끝났습니다. AGENTS.md 말고 문서(ROADMAP·인수인계)는 다시 읽지 말고, 검사 출력에 나온 파일만 열어 고치세요.",
+            "- 고친 뒤 {checks}를 실행해 통과시키세요.",
+            E2E_RULE,
+            WEB_RULE,
+            "- git commit과 git push는 하지 마세요(서버가 합니다).",
+            "- 마지막에 고친 내용을 세 줄로 요약하세요.",
+        ])
 
     @staticmethod
     def _is_ci_task(title: str, failures: List[str] = ()) -> bool:
@@ -519,11 +545,15 @@ class DevelopmentAgent(BaseAgent):
                 logger.warning(f"푸시 전 검사가 {LOCAL_FIX_ROUNDS}번 고친 뒤에도 실패해 그대로 푸시합니다(CI·PR 감시가 이어받음)")
                 return changed
             if agent_task:
-                # 에이전트 방식: 검사 출력을 붙여 에이전트를 다시 돌린다 (파일을 직접 읽고 고치고 다시 검사한다)
-                retry = (f"{agent_task}\n\n## 서버의 최종 검사가 실패했습니다. 아래 출력의 문제를 고치고 검사를 다시 통과시키세요\n"
-                         f"```\n{report[-3000:]}\n```")
+                # 에이전트 방식: 처음 지시 대신 검사 출력·바뀐 파일·앞 실행 요약만 주는 짧은 지시로 다시 돌린다
+                stat = await asyncio.to_thread(subprocess.run, ["git", "diff", "--stat", "HEAD"], cwd=repo_path,
+                                               capture_output=True, text=True)
+                # git diff는 새 파일을 보여 주지 않아 바뀐 파일 목록을 함께 준다
+                diff_stat = f"{stat.stdout}\n바뀐 파일: {', '.join(changed)}"
+                retry = self._agent_check_fix_task(report, diff_stat, getattr(self, "_last_result", ""))
                 try:
-                    changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, time_limit=time_limit)))
+                    # 고치기 회차는 20분 한도 (재테스트 #9: 처음 작업과 같은 40분 한도로 32분을 썼다)
+                    changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, time_limit=FIX_TIME_LIMIT)))
                 except RuntimeError as e:
                     logger.warning(f"최종 검사 실패를 에이전트가 고치지 못해 그대로 푸시합니다: {e}")
                     return changed

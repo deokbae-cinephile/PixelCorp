@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import local_check
 import policy
@@ -270,9 +270,15 @@ def run(repo_path: Path, task: str, model: str, role: str = "developer", time_li
 STEER_POLL_SECONDS = int(os.getenv("AGENT_STEER_POLL_SECONDS", "20"))
 NO_WRITE_SECONDS = int(os.getenv("AGENT_NO_WRITE_SECONDS", "480"))
 WRAP_UP_SECONDS = int(os.getenv("AGENT_WRAP_UP_SECONDS", "1800"))
-MAX_STEERS = 2
+# 마무리(time) 말고 바로잡는 지시의 최대 횟수. 재테스트 #9: 2번을 초반 6분에 다 써서 남은 34분 동안 감시가 꺼졌다
+MAX_STEERS = 4
+# 같은 이유를 다시 보내기까지 기다리는 시간(초): 한 번 지시한 뒤에도 같은 헤맴이 이어지면 다시 바로잡는다
+STEER_REPEAT_SECONDS = int(os.getenv("AGENT_STEER_REPEAT_SECONDS", "600"))
+# 셸로 웹을 조회하는 명령 (webfetch는 꺼져 있어 모델이 curl로 문서·이슈 검색을 대신한다)
+_WEB_COMMAND = re.compile(r"\b(curl|wget)\b")
 # 상황별 바로잡는 지시
 STEER = {
+    "web": "셸(curl·wget)로 웹 문서나 GitHub 이슈를 찾는 것을 그만하세요. 공식 문서의 일반적인 사용법이나 더 단순한 방법으로 바로 구현하세요.",
     "dig": "라이브러리 내부 소스(node_modules)를 그만 읽으세요. 공식 문서의 일반적인 사용법이나 더 단순한 방법으로 바로 구현하세요.",
     "format": "서식(prettier) 비교는 그만하세요. 자동 정리 명령을 한 번 돌리고 다음 일로 넘어가세요. 남은 서식은 서버가 고칩니다.",
     "repeat": "같은 실패가 반복되고 있습니다. 같은 방법을 되풀이하지 말고 다른 방법을 쓰거나, 기능 범위를 좁혀 검사를 통과시키세요.",
@@ -281,29 +287,43 @@ STEER = {
 }
 
 
-def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: set, wrap_up: float = WRAP_UP_SECONDS) -> str:
-    """실행 기록의 도구 줄로 헤매는지 판단한다. 바로잡을 이유(STEER의 키) 또는 빈 문자열. 같은 이유는 한 번만.
+def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: Dict[str, float],
+                 wrap_up: float = WRAP_UP_SECONDS, steers: int = 0) -> str:
+    """실행 기록의 도구 줄로 헤매는지 판단한다. 바로잡을 이유(STEER의 키) 또는 빈 문자열.
+    used: 이유별로 마지막에 보낸 경과 시간, steers: 지금까지 보낸 바로잡기 횟수(마무리 지시 제외).
     wrap_up: 마무리 지시를 보낼 경과 시간 (제한 시간이 짧은 실행은 더 일찍)"""
     recent = lines[-15:]
     checks = [
         ("time", elapsed >= wrap_up),
         ("dig", sum("node_modules" in l for l in recent) >= 3),
         ("format", sum("prettier" in l for l in recent) >= 4),
+        ("web", sum(bool(_WEB_COMMAND.search(l)) for l in recent if l.startswith("$ ")) >= 3),
         ("repeat", any(recent.count(l) >= 3 for l in recent if l.startswith("✗"))),
         ("no_write", idle_seconds >= NO_WRITE_SECONDS),
     ]
-    return next((key for key, hit in checks if hit and key not in used), "")
+    for key, hit in checks:
+        if not hit:
+            continue
+        # 마무리 지시는 한 번만, 횟수 한도와 상관없이 보낸다
+        if key == "time":
+            if key not in used:
+                return key
+            continue
+        # 같은 이유는 STEER_REPEAT_SECONDS가 지나야 다시 보낸다 (곧바로 되풀이해 대화를 끊지 않게)
+        if steers < MAX_STEERS and (key not in used or elapsed - used[key] >= STEER_REPEAT_SECONDS):
+            return key
+    return ""
 
 
 def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = None) -> str:
-    """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번).
+    """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 마무리 지시 말고 최대 MAX_STEERS번).
     결과: "done"(끝남), "timeout"(시간 초과)"""
     limit = time_limit or TIMEOUT_SECONDS
     # 마무리 지시는 제한 시간의 4분의 3에서 보낸다 (기본 40분이면 30분, PR 수정 20분이면 15분)
     wrap_up = min(WRAP_UP_SECONDS, limit * 0.75)
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start = last_write = last_steer = time.time()
-    writes, used = 0, set()
+    writes, steers, used = 0, 0, {}
     while True:
         try:
             proc.wait(timeout=WAIT_POLL_SECONDS)
@@ -318,16 +338,18 @@ def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = Non
         if now - last_steer < STEER_POLL_SECONDS:
             continue
         last_steer = now
-        if role not in DEVELOPER_ROLES or len(used) >= MAX_STEERS or (cfg / "steer").exists():
+        if role not in DEVELOPER_ROLES or (cfg / "steer").exists():
             continue
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
         lines = [l.strip() for l in log.splitlines() if _TOOL_LINE.match(l)]
         count = sum(l.startswith("←") for l in lines)
         if count > writes:
             writes, last_write = count, now
-        reason = detect_stray(lines, now - last_write, now - start, used, wrap_up)
+        reason = detect_stray(lines, now - last_write, now - start, used, wrap_up, steers)
         if reason:
-            used.add(reason)
+            used[reason] = now - start
+            # 마무리 지시는 횟수에 넣지 않는다 (앞선 바로잡기가 한도를 다 써도 마무리 지시는 나가게)
+            steers += reason != "time"
             # 지시 뒤에는 고친 것이 없어도 시계를 다시 잰다 (같은 이유로 곧바로 다시 끊지 않게)
             last_write = now
             (cfg / "steer").write_text(STEER[reason], encoding="utf-8")
@@ -356,7 +378,7 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
         (cfg / "opencode.json").write_text(json.dumps(opencode_config(model, role), ensure_ascii=False), encoding="utf-8")
         (cfg / "run.sh").write_text(run_script(local_check.package_manager(repo_path), role), encoding="utf-8")
         cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
-               "-e", f"LMSTUDIO_API_KEY={os.getenv('LLM_API_KEY', 'lm-studio')}",
+               "-e", f"LMSTUDIO_API_KEY={os.getenv('LLM_API_KEY', 'lm-studio')}", *local_check.CACHE_ENV,
                "--add-host", "host.docker.internal:host-gateway",
                "-v", f"{staged.resolve()}:/app", "-v", f"{cfg.resolve()}:/task",
                "-v", f"{(cfg / 'opencode.json').resolve()}:/root/.config/opencode/opencode.json:ro"]
