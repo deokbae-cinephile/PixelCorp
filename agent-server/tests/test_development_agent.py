@@ -669,3 +669,30 @@ def test_PR_본문은_지금_흐름대로_이슈가_닫히는_때를_안내한�
     agent = DevelopmentAgent.__new__(DevelopmentAgent)
     body = agent._pr_body(7, ["a.py"])
     assert body and "자동 QA" in body and "QA에서 대표" not in body
+
+
+@pytest.mark.asyncio
+async def test_PR_수정_실패_이유에서_토큰을_가린다(development_agent, mock_github_client, tmp_path, monkeypatch):
+    """git 명령 오류에는 토큰이 든 주소가 섞일 수 있다: 이슈 코멘트로 토큰이 공개되면 안 된다 (CodeRabbit 지적)"""
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret123")
+    mock_github_client.get_issue = Mock(return_value={"title": "기반 설정", "body": "본문"})
+    mock_github_client.add_comment = Mock()
+    err = RuntimeError("명령 실패: git remote set-url origin https://x-access-token:ghp_secret123@github.com/o/r.git")
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(side_effect=err)):
+        await development_agent.fix_pull_request("test/repo", "b", 1, ["린트 실패"], [])
+    body = mock_github_client.add_comment.call_args.args[2]
+    assert "ghp_secret123" not in body and "x-access-token" not in body
+
+
+def test_prettierignore가_심볼릭_링크면_쓰지_않는다(tmp_path):
+    """저장소에 링크로 올린 .prettierignore를 따라가 서버 권한으로 다른 파일을 고치면 안 된다 (CodeRabbit 지적)"""
+    import design_ref
+    (tmp_path / "package.json").write_text('{"devDependencies": {"prettier": "^3"}}')
+    target = tmp_path / "outside.txt"
+    target.write_text("원래\n")
+    (tmp_path / ".prettierignore").symlink_to(target)
+    assert design_ref.ignore_in_formatter(tmp_path) == []
+    assert target.read_text() == "원래\n"

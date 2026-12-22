@@ -753,6 +753,9 @@ async def test_다시_돌려도_같은_린트_실패는_재실행하지_않고_�
     ("✖ 3 problems (3 errors, 0 warnings)", True),
     ("ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with frozen-lockfile", True),
     ("1 failed, 20 passed (e2e/home.spec.ts timeout)", False),
+    # 명령 문자열은 성공한 단계에도 찍힌다: 일시적 네트워크 오류를 고정 실패로 보면 안 된다 (CodeRabbit 지적)
+    ("Run pnpm install --frozen-lockfile\nERR_PNPM_META_FETCH_FAIL request failed, reason: getaddrinfo EAI_AGAIN", False),
+    ("$ prettier --check .\nAll matched files use Prettier code style!\n1 failed (e2e timeout)", False),
 ])
 def test_다시_돌려도_같은_실패를_알아본다(log, same):
     from delivery import deterministic_failure

@@ -52,10 +52,11 @@ NO_CI_REQUEST = (
 # 리뷰 요청 코멘트: 별 10개 미만 공개 저장소는 CodeRabbit이 자동으로 리뷰하지 않아 직접 부른다 (PR당 한 번, v3.3.0)
 REVIEW_REQUEST = "@coderabbitai review"
 
-# 다시 돌려도 결과가 같은 실패(서식·린트·타입·잠금 파일)의 로그 표시. 이런 실패는 재실행하지 않고 바로 고친다
+# 다시 돌려도 결과가 같은 실패(서식·린트·타입·잠금 파일)를 확정하는 진단 문구. 이런 실패는 재실행하지 않고 바로 고친다.
+# 명령 문자열(prettier --check, --frozen-lockfile 등)은 성공한 단계에도 찍히므로 넣지 않는다 (네트워크 오류를 고정 실패로 볼 수 있다)
 _DETERMINISTIC = re.compile(
-    r"Code style issues|prettier --check|error TS\d+|\d+ problems? \(|ESLint|eslint\b.*error|ERR_PNPM_OUTDATED_LOCKFILE|frozen-lockfile|"
-    r"npm ci can only install|Lockfile is not up to date", re.I)
+    r"Code style issues found|error TS\d+|✖ \d+ problems? \(|ERR_PNPM_OUTDATED_LOCKFILE|"
+    r"npm ci can only install packages when|Lockfile is not up to date", re.I)
 
 
 def deterministic_failure(failures: List[str]) -> bool:

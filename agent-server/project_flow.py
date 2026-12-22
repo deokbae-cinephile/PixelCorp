@@ -255,7 +255,11 @@ def plan_items(md: str) -> List[Tuple[str, str]]:
     items = [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
     if not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
-    # 1단계도 2단계부터와 같이 12개까지만 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다)
+    # 1단계도 2단계부터와 같이 12개까지만 만든다 (wavve-copy-4: ROADMAP 1단계에 14개가 있어 모두 이슈가 됐다).
+    # 자를 자리 뒤에 디자인 작업이 있으면 맨 앞으로 옮긴다 (잘리면 디자인 토큰 없이 화면을 만들게 된다)
+    design = next((i for i, (t, _) in enumerate(items) if _DESIGN_TASK.search(t)), None)
+    if design is not None and design >= MAX_STAGE_ITEMS:
+        items.insert(0, items.pop(design))
     return items[:MAX_STAGE_ITEMS]
 
 

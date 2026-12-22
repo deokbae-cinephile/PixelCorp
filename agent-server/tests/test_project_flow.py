@@ -338,6 +338,14 @@ def test_1단계_작업도_12개까지만_만든다():
     assert items[0][0] == pf.DESIGN_ITEM[0]  # 디자인 기준 작업이 맨 앞이고 그것까지 세어 12개
 
 
+def test_12개로_자를_때_뒤에_있던_디자인_작업을_빼지_않는다():
+    """ROADMAP의 13번째가 디자인 토큰 작업이면 잘려서 디자인 작업 없이 화면을 만들게 된다 (CodeRabbit 지적)"""
+    md = "## Phase 1\n" + "".join(f"- [ ] 화면 작업 {i}\n" for i in range(1, 13)) + "- [ ] 디자인 토큰 구현\n"
+    titles = [t for t, _ in pf.plan_items(md)]
+    assert len(titles) == pf.MAX_STAGE_ITEMS
+    assert any("디자인 토큰" in t for t in titles)
+
+
 @pytest.mark.parametrize("title, screen", [
     ("아키텍처: src/ 하위 폴더 구조 및 라우트 그룹 정의", False),
     ("코드 품질: ESLint 10 + Prettier 포맷터 규칙 통일", False),

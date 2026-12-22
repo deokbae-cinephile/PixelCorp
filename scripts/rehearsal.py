@@ -105,7 +105,10 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
             labels = {lb["name"] for lb in i.get("labels") or []}
             rounds = max([int(m.group(1)) for c in cs for m in [re.search(r"수정 (\d+)회차", c["body"])] if m] or [0])
             # 시작은 서버가 이 작업을 처음 건드린 코멘트 시각 (이슈를 만든 때는 줄을 선 때라 실제 시작과 다르다)
-            if not cs:
+            if not cs and i["state"] == "closed":
+                # 시작 전에 대표가 종료로 옮기면 코멘트 없이 닫힌다
+                took, state = "-", "완료"
+            elif not cs:
                 took, state = "-", "시작 전"
             else:
                 start = cs[0]["created_at"]

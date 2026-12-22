@@ -31,3 +31,9 @@ def test_작업_표는_실제_시작_시각과_상태를_보인다():
     assert "14:03 → 멈춤" in rows[1] and "멈춤: PR 감시를 멈췄어요" in rows[1]
     assert "14:20 → 진행 중" in rows[2] and "진행 중(디자인)" in rows[2]
     assert "시작 전" in rows[3]
+
+
+def test_코멘트_없이_닫힌_작업은_완료다():
+    """시작 전에 대표가 종료로 옮기면 코멘트 없이 닫힌다 (CodeRabbit 지적)"""
+    rows = _rows([_item(9, 1, "closed", ["stage/closed"], closed_at="2026-12-22T05:02:46Z")])
+    assert "| - |" in rows[0] and "완료" in rows[0]

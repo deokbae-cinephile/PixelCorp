@@ -114,6 +114,9 @@ def ignore_in_formatter(repo_path: Path) -> List[str]:
     if not uses:
         return []
     path = root / PRETTIER_IGNORE
+    # 링크면 따라가 쓰지 않는다 (저장소에 올린 링크로 서버 권한의 다른 파일을 고치게 할 수 있다)
+    if path.is_symlink():
+        return []
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     have = {line.strip() for line in text.splitlines()}
     missing = [p for p in (DESIGN_DOC, DESIGN_DIR) if p not in have]

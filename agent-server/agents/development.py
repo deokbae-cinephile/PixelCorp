@@ -59,6 +59,19 @@ DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
 DESIGN_TARGET_SCORE = int(os.getenv("DESIGN_TARGET_SCORE", "90"))
 
 
+
+# 주소에 든 인증 정보(https://사용자:토큰@)와 GitHub 토큰 모양(ghp_… 등)
+_AUTH_IN_URL = re.compile(r"://[^/@\s]+@")
+_GITHUB_TOKEN_LIKE = re.compile(r"\bgh[pousr]_[A-Za-z0-9]{8,}\b|\bgithub_pat_[A-Za-z0-9_]{8,}\b")
+
+
+def redact(text: str) -> str:
+    """이슈 코멘트처럼 남에게 보이는 곳에 쓰기 전에 토큰을 가린다 (git 명령 오류에는 토큰이 든 주소가 섞일 수 있다)"""
+    token = os.getenv("GITHUB_TOKEN", "")
+    if token:
+        text = text.replace(token, "***")
+    return _GITHUB_TOKEN_LIKE.sub("***", _AUTH_IN_URL.sub("://***@", text))
+
 class DevelopmentAgent(BaseAgent):
     """풀스택 개발 에이전트 (프론트엔드 + 백엔드 통합)"""
     MODEL_ENV = "DEVELOPMENT_MODEL"  # 개발 담당 모델(예: qwen)
@@ -622,7 +635,7 @@ class DevelopmentAgent(BaseAgent):
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 # 멈춤 코멘트만으로는 원인을 알 수 없어 이유를 이슈에 남긴다 (긴 git 출력은 앞부분만)
                 try:
-                    await self.gh("add_comment", repo, issue_number, f"🔎 **PR 감시**: 수정하지 못했어요. 이유: {str(e)[:500]}")
+                    await self.gh("add_comment", repo, issue_number, f"🔎 **PR 감시**: 수정하지 못했어요. 이유: {redact(str(e))[:500]}")
                 except Exception as comment_error:
                     logger.warning(f"PR 수정 실패 이유를 남기지 못했습니다: {comment_error}")
                 return False

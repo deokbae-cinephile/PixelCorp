@@ -80,3 +80,8 @@ def test_디자인_명세도_레이아웃_방식을_따른다():
     from agents.base import load_skill
     spec = load_skill("designer")
     assert "full-page" in spec and "max-width" in spec
+
+
+def test_레퍼런스가_없으면_재지_말고_서비스에_맞게_정한다():
+    task = designer.design_doc_task([])
+    assert "innerWidth" not in task and "레이아웃 방식" in task
