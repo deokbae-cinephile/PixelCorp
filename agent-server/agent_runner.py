@@ -285,7 +285,7 @@ def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = Non
     """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번).
     결과: "done"(끝남), "timeout"(시간 초과)"""
     limit = time_limit or TIMEOUT_SECONDS
-    # 마무리 지시는 제한 시간의 4분의 3에서 보낸다 (기본 40분이면 30분, QA 수정 20분이면 15분)
+    # 마무리 지시는 제한 시간의 4분의 3에서 보낸다 (기본 40분이면 30분, PR 수정 20분이면 15분)
     wrap_up = min(WRAP_UP_SECONDS, limit * 0.75)
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start = last_write = last_steer = time.time()
