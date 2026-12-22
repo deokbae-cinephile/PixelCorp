@@ -410,8 +410,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
 
-    # 유효한 단계인지 확인 (5단계: 대기, 착수, 개발, QA, 종료)
-    valid_stages = ["pending", "kickoff", "development", "qa", "closed"]
+    # 유효한 단계인지 확인 (보드 5칸: 대기·기획·디자인·개발·종료, qa는 개발 칸 안의 PR 감시)
+    valid_stages = ["pending", "kickoff", "design", "development", "qa", "closed"]
     if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
 

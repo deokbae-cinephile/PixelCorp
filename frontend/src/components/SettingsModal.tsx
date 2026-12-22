@@ -16,6 +16,33 @@ const ROLES: Array<{ id: AgentRole; label: string }> = [
 const inputClass = 'w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg';
 type Picks = Record<AgentRole, { model: string; preset: string }>;
 
+interface PickSelectProps {
+  id: string;
+  value: string;
+  /** 고를 수 있는 값 (지금 값이 없으면 맨 앞에 넣어 그대로 남긴다: 지운 모델·preset도 고른 값이 사라지지 않게) */
+  options: string[];
+  onChange: (value: string) => void;
+}
+
+/** 목록에서만 고르는 셀렉트: 기본 화살표는 테두리에 붙어 보여 끄고, 안쪽 여백을 둔 화살표를 직접 그린다 */
+function PickSelect({ id, value, options, onChange }: PickSelectProps) {
+  return (
+    <div className="relative">
+      <select id={id} value={value} onChange={e => onChange(e.target.value)} className={`${inputClass} appearance-none pr-10`}>
+        {[...new Set([value, ...options])].filter(Boolean).map(option => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+      {/* 누르면 셀렉트가 열리게 화살표는 클릭을 통과시킨다 */}
+      <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-crt-fg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M3 6l5 5 5-5" />
+      </svg>
+    </div>
+  );
+}
+
 /** 설정 창: 기획자·디자이너·개발자의 로컬 모델과 preset을 LM Studio 목록에서 고른다 (v4.0.0) */
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -99,55 +126,23 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         ) : (
           <form onSubmit={save} className="p-4 space-y-4">
             {data.models.length === 0 && (
-              <p className="text-xs text-crt-dim">LM Studio가 꺼져 있어 모델 목록을 읽지 못했습니다. 모델 이름을 직접 적을 수 있습니다.</p>
+              <p className="text-xs text-crt-dim">LM Studio가 꺼져 있어 모델 목록을 읽지 못했습니다. LM Studio를 켠 뒤 설정을 다시 열면 설치된 모델이 보입니다.</p>
             )}
-            {/* 모델 후보 (입력하면 걸러지는 검색 목록) */}
-            <datalist id="settings-models">
-              {data.models.map(model => (
-                <option key={model} value={model} />
-              ))}
-            </datalist>
             {ROLES.map(role => (
               <fieldset key={role.id} className="border-2 border-crt-line p-3 space-y-3">
                 <legend className="px-1 text-sm text-crt-fg">{role.label}</legend>
                 <div>
                   <label htmlFor={`settings-${role.id}-model`} className="block text-sm text-crt-dim mb-1">
-                    로컬 LLM 모델 (검색)
+                    로컬 LLM 모델
                   </label>
-                  <input
-                    id={`settings-${role.id}-model`}
-                    type="search"
-                    list="settings-models"
-                    value={picks[role.id].model}
-                    onChange={e => set(role.id, 'model', e.target.value)}
-                    className={inputClass}
-                    placeholder={data.defaults.model}
-                    autoComplete="off"
-                  />
+                  {/* LM Studio에 설치된 모델만 고른다 (글자로 적지 않는다, 대표 요청) */}
+                  <PickSelect id={`settings-${role.id}-model`} value={picks[role.id].model} options={data.models} onChange={v => set(role.id, 'model', v)} />
                 </div>
                 <div>
                   <label htmlFor={`settings-${role.id}-preset`} className="block text-sm text-crt-dim mb-1">
                     Preset
                   </label>
-                  {/* 기본 화살표는 테두리에 붙어 보여 끄고, 안쪽 여백을 둔 화살표를 직접 그린다 (누르면 셀렉트가 열리게 화살표는 클릭을 통과시킨다) */}
-                  <div className="relative">
-                    <select
-                      id={`settings-${role.id}-preset`}
-                      value={picks[role.id].preset}
-                      onChange={e => set(role.id, 'preset', e.target.value)}
-                      className={`${inputClass} appearance-none pr-10`}
-                    >
-                      {/* 지금 값이 목록에 없어도(지운 preset 등) 고른 값으로 남긴다 */}
-                      {[...new Set([picks[role.id].preset, ...data.presets])].map(preset => (
-                        <option key={preset} value={preset}>
-                          {preset}
-                        </option>
-                      ))}
-                    </select>
-                    <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-crt-fg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <path d="M3 6l5 5 5-5" />
-                    </svg>
-                  </div>
+                  <PickSelect id={`settings-${role.id}-preset`} value={picks[role.id].preset} options={data.presets} onChange={v => set(role.id, 'preset', v)} />
                 </div>
               </fieldset>
             ))}

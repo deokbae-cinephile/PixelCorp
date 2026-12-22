@@ -3,6 +3,23 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.1.0 - 2026-12-22
+
+### 추가
+- 새 프로젝트의 디자인 기준(`docs/DESIGN.md`) 작성을 디자이너 일로 보인다. 지금 하는 일에 "지금은 디자이너가 ○○의 디자인 기준을 정하는 중입니다."가 나온다(`GET /api/status`의 `designing`)
+
+### 변경
+- 설정 창의 모델 칸을 글자를 치는 입력칸에서 LM Studio에 설치된 모델만 고르는 셀렉트로 바꿨다(preset 칸과 같은 모양, 화살표 표시). LM Studio가 꺼져 목록이 비면 안내 문구를 보인다
+- 설정 톱니바퀴 아이콘이 혼자 밝게 튀지 않게 보조 글자색과 얇은 선으로 맞췄다
+- PR 감시 멈춤 코멘트·맥 알림·PR 본문의 옛 QA·착수 표현을 기획·PR 감시로 바로잡았다
+- 문서(README·AGENTS·USER-GUIDE·WORKFLOW·ARCHITECTURE·API·SETUP·DEVELOPMENT)를 지금 동작에 맞추고 지난 경위와 겹치는 설명을 지워 짧게 정리했다. README 대시보드 캡처를 새로 찍었다
+
+### 수정
+- 카드를 디자인 칸으로 끌어 놓으면 400 오류가 나던 것(`/api/update-stage`가 `design` 단계를 받지 않음)
+- 모델을 정하지 않았을 때 에이전트 기본 모델(`qwen2.5-coder-32b`)이 설정 창 기본값(`qwen4-35b-a3b-mlx`)과 달라 설치되지 않은 모델을 부를 수 있던 것
+- 설정 창 모델 목록에 대화를 못 하는 임베딩 모델이 섞여 나오던 것
+- `.env.example`의 이슈 목록 캐시 기본값 주석(5초 → 20초)
+
 ## 1.0.0 - 2026-12-22
 
 PixelCorp 첫 버전. 이전 이름 ihatediv(v0.3.0~v4.1.5)를 이어받아 새 GitHub 계정에서 다시 시작한다(2026-12-22 대표 결정: 이전 계정이 GitHub에서 제한됨, 저장소 기록 없이 새로 시작).

@@ -224,3 +224,12 @@ async def test_화면_작업은_레퍼런스_기준을_보고_추천한다():
     await PlannerAgent(llm, gh).execute(TASK)
     system = llm.chat.await_args_list[0].args[0][0]["content"]
     assert "디자인 레퍼런스" in system and "74px" in system and "추천" in system
+
+
+def test_모델을_정하지_않으면_설정과_같은_기본_모델을_쓴다(monkeypatch):
+    # agents/base.py와 settings.py의 기본 모델이 달랐다(qwen2.5-coder-32b / qwen4-35b-a3b-mlx, 2026-12-22 점검)
+    import settings
+    from agents.base import BaseAgent
+    for name in ("DEVELOPMENT_MODEL", "AGENT_MODEL", "DEFAULT_MODEL", "PLANNER_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    assert BaseAgent.resolve_model() == settings.DEFAULT_MODEL
