@@ -82,7 +82,8 @@
 - 화면 작업은 브라우저가 든 이미지(`pixelcorp-designer`)에서 돌고, 레퍼런스를 직접 열어 캡처·분석한 뒤 구현한다. 나머지는 `pixelcorp-agent` 이미지에서 돈다. 둘 다 JDK 21이 들어 있다.
 - **푸시 전 검사**: Docker 안에서 CI와 같은 검사(설치·lint·typecheck·test·build, Java면 `./gradlew build`·`./mvnw verify`)를 돌리고, 실패하면 모델이 고친다(최대 2번). 서식 검사 실패·`ERR_PNPM_IGNORED_BUILDS`·잠금 파일 불일치는 서버가 직접 고친다.
 - **PR 전 사전 비교**(화면 작업): 앱을 디자인 QA와 같은 방식으로 찍어 비교하고, 80점 미만이면 차이를 보여 주고 고치게 한다(최대 2번, `DESIGN_SELF_CHECK_ROUNDS`).
-- **되돌리는 변경**: `docs/DESIGN.md`·`docs/design/`은 어떤 작업도 바꾸지 못한다. CI 작업이 아니면 `.github/workflows` 변경을, 프로젝트 설정 문서 이슈면 `.md` 외 변경을 커밋 전에 되돌린다.
+- **되돌리는 변경**: `docs/DESIGN.md`·`docs/design/`은 어떤 작업도 바꾸지 못한다. CI 작업이 아니면 `.github/workflows` 변경을, 프로젝트 설정 문서 이슈면 `.md` 외 변경을 되돌린다. 푸시 전 검사가 실제로 푸시할 코드를 보도록 검사 전과 커밋 직전에 되돌린다. 되돌리고 나서 바뀐 것이 없으면 커밋하지 않고 이유를 이슈에 남긴다.
+- **서식 검사 제외**: 저장소가 Prettier를 쓰면 서버가 `docs/DESIGN.md`·`docs/design/`을 `.prettierignore`에 넣는다(고칠 수 없는 파일을 서식 검사가 보면 CI가 영영 실패한다).
 - 기획서 없이 개발 칸에 온 이슈는 기획부터 한다. 이 이슈의 열린 에이전트 PR이 있으면 새로 만들지 않고 그 PR 감시를 이어 간다.
 - Docker가 꺼졌거나 실행 이미지가 없으면 멈추고 알린다.
 
