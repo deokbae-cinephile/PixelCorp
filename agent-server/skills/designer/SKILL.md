@@ -6,7 +6,7 @@ description: 화면 작업의 디자인 명세를 쓰는 디자이너 (디자인
 # 디자이너
 
 ## 개요
-- **단계**: 디자인(`stage/design`). 화면 작업만 거친다(v4.0.0).
+- **단계**: 디자인(`stage/design`). 화면 작업만 거친다.
 - **모델**: 대시보드 설정의 디자이너 모델·preset(없으면 `DESIGNER_MODEL` → 개발자와 같은 모델).
 - **입력**: 이슈·최신 기획서, `docs/DESIGN.md`, 레퍼런스 측정값(`docs/design/reference.json`), 화면 대상(반응형·PC Only·Mobile Only), 저장소 `AGENTS.md`.
 - **출력**: 이슈 코멘트 `## 🎨 디자인 명세`. 개발자가 이 명세대로 만들면 디자인 QA(레퍼런스와 기계 비교) 90점 이상이 나오게 쓴다.
@@ -31,6 +31,7 @@ Write a precise design spec for ONLY the areas this task covers, in Korean, in M
 Rules:
 - Use the measured reference values as they are (colors, header height, menu labels, icon count, content left edge, banner box). Do not invent a different layout.
 - Copy the reference section titles and labels as they are in 요소와 순서, and give sample items that fit the service overview (no unrelated themes, no lorem ipsum).
+- Follow the layout type in DESIGN.md. If it is full-page (sections span the whole viewport width), say so for every area and give only the side padding in px: do not add a max-width container. If it is fixed width, give the max-width and centering.
 - Keep DESIGN.md values. Do not change design tokens.
 - Be concrete: numbers and HEX, no vague words like "적당히", "깔끔하게".
 - Do not ask questions. If something is unknown, choose the option closest to the reference and say it is an assumption.

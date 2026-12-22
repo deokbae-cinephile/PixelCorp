@@ -735,6 +735,33 @@ async def test_다시_돌려도_실패하면_그때_고친다():
     gh.rerun_failed_ci.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_다시_돌려도_같은_린트_실패는_재실행하지_않고_바로_고친다():
+    """서식·린트·타입 오류는 다시 돌려도 같다 (wavve-copy-4 #9: prettier 실패를 매번 다시 돌려 2분씩 헛기다림)"""
+    lint_fail = {"ci": "failure", "review": "done",
+                 "failures": ["verify\n  로그 끝부분:\n```\n[warn] Code style issues found in 2 files. Run Prettier with --write to fix.\n```"]}
+    gh = make_github([lint_fail, OK])
+    gh.rerun_failed_ci = Mock(return_value=True)
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and result.fix_rounds == 1
+    gh.rerun_failed_ci.assert_not_called()
+
+
+@pytest.mark.parametrize("log, same", [
+    ("src/a.ts(3,1): error TS2322: Type 'string'", True),
+    ("✖ 3 problems (3 errors, 0 warnings)", True),
+    ("ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with frozen-lockfile", True),
+    ("1 failed, 20 passed (e2e/home.spec.ts timeout)", False),
+    # 명령 문자열은 성공한 단계에도 찍힌다: 일시적 네트워크 오류를 고정 실패로 보면 안 된다 (CodeRabbit 지적)
+    ("Run pnpm install --frozen-lockfile\nERR_PNPM_META_FETCH_FAIL request failed, reason: getaddrinfo EAI_AGAIN", False),
+    ("$ prettier --check .\nAll matched files use Prettier code style!\n1 failed (e2e timeout)", False),
+])
+def test_다시_돌려도_같은_실패를_알아본다(log, same):
+    from delivery import deterministic_failure
+    assert deterministic_failure([f"verify\n```\n{log}\n```"]) is same
+
+
 def test_CodeRabbit_검사가_진행_중인지_본다():
     assert _review_client(status="in_progress").review_in_progress("o/r", 22) is True
     assert _review_client(status="queued").review_in_progress("o/r", 22) is True

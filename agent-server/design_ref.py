@@ -101,6 +101,33 @@ def locked(path: str) -> bool:
     return path == DESIGN_DOC or path.startswith(DESIGN_DIR)
 
 
+PRETTIER_IGNORE = ".prettierignore"
+
+
+def ignore_in_formatter(repo_path: Path) -> List[str]:
+    """저장소가 Prettier를 쓰면 기준 파일을 .prettierignore에 넣는다. 바꿨으면 [.prettierignore], 아니면 [].
+    기준 파일은 아무도 고칠 수 없으므로, 서식 검사가 보면 CI가 영영 실패한다 (wavve-copy-4 #9)"""
+    root = Path(repo_path)
+    pkg = root / "package.json"
+    uses = (pkg.is_file() and "prettier" in pkg.read_text(encoding="utf-8", errors="replace")) \
+        or any(root.glob(".prettierrc*")) or any(root.glob("prettier.config.*"))
+    if not uses:
+        return []
+    path = root / PRETTIER_IGNORE
+    # 링크면 따라가 쓰지 않는다 (저장소에 올린 링크로 서버 권한의 다른 파일을 고치게 할 수 있다)
+    if path.is_symlink():
+        return []
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    have = {line.strip() for line in text.splitlines()}
+    missing = [p for p in (DESIGN_DOC, DESIGN_DIR) if p not in have]
+    if not missing:
+        return []
+    # 원래 내용 뒤에 덧붙인다 (마지막 줄바꿈이 없으면 먼저 넣는다)
+    head = text if not text or text.endswith("\n") else text + "\n"
+    path.write_text(head + "# 서버가 레퍼런스에서 고정한 디자인 기준 (고칠 수 없는 파일)\n" + "\n".join(missing) + "\n", encoding="utf-8")
+    return [PRETTIER_IGNORE]
+
+
 def rgb(color: str) -> Optional[Tuple[int, int, int]]:
     """'rgb(1, 2, 3)'·'rgba(1, 2, 3, 0.5)'를 (1, 2, 3)으로. 투명하거나 읽지 못하면 None"""
     nums = re.findall(r"[\d.]+", color or "")

@@ -347,6 +347,20 @@ async def test_conflict_request_merges_default_branch_for_the_agent(development_
 
 
 @pytest.mark.asyncio
+async def test_PR_수정이_실패하면_이유를_이슈에_남긴다(development_agent, mock_github_client, tmp_path):
+    """멈춤 코멘트만으로는 왜 못 고쳤는지 알 수 없어 서버 로그를 뒤져야 했다 (wavve-copy-4 #9)"""
+    mock_github_client.get_issue = Mock(return_value={"title": "기반 설정", "body": "본문"})
+    mock_github_client.add_comment = Mock()
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(side_effect=RuntimeError("바뀐 것이 없어요: 테스트"))):
+        assert await development_agent.fix_pull_request("test/repo", "b", 1, ["린트 실패"], []) is False
+    body = mock_github_client.add_comment.call_args.args[2]
+    assert "수정하지 못했어요" in body and "바뀐 것이 없어요: 테스트" in body
+
+
+@pytest.mark.asyncio
 async def test_conflict_request_without_agent_fails(development_agent, tmp_path):
     """옛 방식(에이전트 없음)은 충돌을 풀 수 없어 실패로 돌려준다 (PR 감시가 멈추고 알림)"""
     from delivery import CONFLICT_REQUEST
@@ -415,6 +429,78 @@ async def test_ci_task_may_change_workflows(development_agent, tmp_path):
                                                    allow_workflows=True)
     assert changed == [".github/workflows/ci.yml"]
     assert (tmp_path / ".github/workflows/ci.yml").read_text() == "fixed\n"
+
+
+def _design_repo(path, prettier: bool):
+    """서버가 고정한 디자인 기준 파일이 있는 작은 git 저장소 (prettier=True면 Prettier를 쓰는 저장소)"""
+    import subprocess
+    (path / "docs/design").mkdir(parents=True)
+    (path / "docs/DESIGN.md").write_text("# 디자인\n")
+    (path / "docs/design/reference.json").write_text('{"a":1}\n')
+    (path / "package.json").write_text('{"devDependencies": {"prettier": "^3"}}\n' if prettier else '{}\n')
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):
+        subprocess.run(["git", *cmd], cwd=path, check=True)
+
+
+@pytest.mark.asyncio
+async def test_보호_파일은_푸시_전_검사보다_먼저_되돌린다(development_agent, tmp_path):
+    """검사가 실제로 푸시할 코드를 봐야 한다 (wavve-copy-4 #9: 되돌리기 전에 검사해 통과했지만 CI는 실패)"""
+    _design_repo(tmp_path, prettier=False)
+    seen = {}
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / "docs/DESIGN.md").write_text("# 서식을 고침\n")
+        (repo_path / "app.ts").write_text("x\n")
+        return ["docs/DESIGN.md", "app.ts"]
+
+    async def check(repo_path, changed, *a):
+        seen["design"] = (repo_path / "docs/DESIGN.md").read_text()
+        return changed
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", check):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "작업 지시")
+    assert seen["design"] == "# 디자인\n"
+    assert changed == ["app.ts"]
+
+
+@pytest.mark.asyncio
+async def test_Prettier를_쓰면_보호_파일을_서식_검사에서_뺀다(development_agent, tmp_path):
+    """서버가 고정한 파일은 아무도 고칠 수 없으니 서식 검사가 보지 않게 한다 (wavve-copy-4 #9: prettier --check가 DESIGN.md에서 실패해 멈춤)"""
+    _design_repo(tmp_path, prettier=True)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / "app.ts").write_text("x\n")
+        return ["app.ts"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "작업 지시")
+    ignore = (tmp_path / ".prettierignore").read_text().splitlines()
+    assert "docs/DESIGN.md" in ignore and "docs/design/" in ignore
+    assert ".prettierignore" in changed
+
+
+@pytest.mark.asyncio
+async def test_보호_파일만_바꿨으면_커밋하지_않고_이유를_알린다(development_agent, tmp_path):
+    """되돌리고 나서 바뀐 것이 없으면 git 오류(nothing to commit) 대신 이유가 분명한 실패로 돌려준다"""
+    _design_repo(tmp_path, prettier=False)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / "docs/DESIGN.md").write_text("# 서식을 고침\n")
+        return ["docs/DESIGN.md"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        with pytest.raises(RuntimeError, match="바꿀 수 없는 파일"):
+            await development_agent._publish("o", "r", "t", "b", [], "fix: x", True, "", "작업 지시")
+    development_agent.workspace.commit_changes.assert_not_called()
 
 
 def test_agent_tasks_forbid_workflow_changes():
@@ -583,3 +669,30 @@ def test_PR_본문은_지금_흐름대로_이슈가_닫히는_때를_안내한�
     agent = DevelopmentAgent.__new__(DevelopmentAgent)
     body = agent._pr_body(7, ["a.py"])
     assert body and "자동 QA" in body and "QA에서 대표" not in body
+
+
+@pytest.mark.asyncio
+async def test_PR_수정_실패_이유에서_토큰을_가린다(development_agent, mock_github_client, tmp_path, monkeypatch):
+    """git 명령 오류에는 토큰이 든 주소가 섞일 수 있다: 이슈 코멘트로 토큰이 공개되면 안 된다 (CodeRabbit 지적)"""
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret123")
+    mock_github_client.get_issue = Mock(return_value={"title": "기반 설정", "body": "본문"})
+    mock_github_client.add_comment = Mock()
+    err = RuntimeError("명령 실패: git remote set-url origin https://x-access-token:ghp_secret123@github.com/o/r.git")
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(side_effect=err)):
+        await development_agent.fix_pull_request("test/repo", "b", 1, ["린트 실패"], [])
+    body = mock_github_client.add_comment.call_args.args[2]
+    assert "ghp_secret123" not in body and "x-access-token" not in body
+
+
+def test_prettierignore가_심볼릭_링크면_쓰지_않는다(tmp_path):
+    """저장소에 링크로 올린 .prettierignore를 따라가 서버 권한으로 다른 파일을 고치면 안 된다 (CodeRabbit 지적)"""
+    import design_ref
+    (tmp_path / "package.json").write_text('{"devDependencies": {"prettier": "^3"}}')
+    target = tmp_path / "outside.txt"
+    target.write_text("원래\n")
+    (tmp_path / ".prettierignore").symlink_to(target)
+    assert design_ref.ignore_in_formatter(tmp_path) == []
+    assert target.read_text() == "원래\n"

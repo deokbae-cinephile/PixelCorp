@@ -67,3 +67,21 @@ def test_디자인_기준은_브라우저_조작과_분량을_줄여서_쓴다()
 def test_서버가_뽑은_레퍼런스_값은_그대로_쓰라고_지시한다():
     task = designer.design_doc_task(["https://example.com"], reference_values="- 배경색 rgb(27, 27, 27)")
     assert "rgb(27, 27, 27)" in task and "그대로" in task
+
+
+def test_디자인_기준은_디자이너가_풀페이지인지_판단해_적는다():
+    """wavve처럼 뷰포트 전체 폭을 쓰는 레퍼런스를 고정 폭으로 옮기지 않게 레이아웃 방식을 값으로 판단한다"""
+    task = designer.design_doc_task(["https://example.com"])
+    assert "디자이너" in task and "풀스택 개발자" not in task
+    assert "풀페이지" in task and "innerWidth" in task
+
+
+def test_디자인_명세도_레이아웃_방식을_따른다():
+    from agents.base import load_skill
+    spec = load_skill("designer")
+    assert "full-page" in spec and "max-width" in spec
+
+
+def test_레퍼런스가_없으면_재지_말고_서비스에_맞게_정한다():
+    task = designer.design_doc_task([])
+    assert "innerWidth" not in task and "레이아웃 방식" in task

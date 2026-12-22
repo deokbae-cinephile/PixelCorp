@@ -27,6 +27,8 @@ API = "http://127.0.0.1:8000"
 GITHUB = "https://api.github.com"
 KST = timezone(timedelta(hours=9))
 ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
+# 보고서 표의 단계 이름 (라벨 → 화면 이름)
+STAGE_NAMES = {"stage/pending": "대기", "stage/kickoff": "기획", "stage/design": "디자인", "stage/development": "개발", "stage/qa": "PR 감시"}
 # 이 말로 시작하는 마지막 코멘트가 보이면 흐름이 멈춘 것으로 본다
 STOP_MARKERS = ("멈췄어요", "실행하지 못했어요", "준비하지 못했어요")
 # 리허설용 작은 프로젝트: 화면 작업 둘과 설정 작업이 나오도록 기능을 작게 준다
@@ -98,17 +100,29 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
                    key=lambda i: int(ITEM_RE.search(i["body"]).group(2)))[:items_goal]
     if items:
         lines += ["## ROADMAP 작업", "", "| 순서 | 이슈 | 제목 | 시작 → 종료 | 모델 수정 | 결과 |", "|---|---|---|---|---|---|"]
-        prev_closed = ""
         for i in items:
             cs = i["comments_list"]
-            # 작업은 한 번에 하나씩 돌므로 이슈가 만들어진 때와 앞 작업이 끝난 때 중 늦은 쪽을 시작으로 본다
-            # (ISO 시각이라 문자열 비교로 충분). 단계별 시간은 서버가 종료 코멘트에 남긴 "⏱️ 소요 시간"에 있다
-            first = max(i["created_at"], prev_closed)
-            prev_closed = i.get("closed_at") or prev_closed
+            labels = {lb["name"] for lb in i.get("labels") or []}
             rounds = max([int(m.group(1)) for c in cs for m in [re.search(r"수정 (\d+)회차", c["body"])] if m] or [0])
-            took = minutes(first, i["closed_at"]) if i.get("closed_at") else "-"
-            last = cs[-1]["body"].splitlines()[0][:40] if cs else "-"
-            state = "완료" if i["state"] == "closed" else f"진행 중 ({last})"
+            # 시작은 서버가 이 작업을 처음 건드린 코멘트 시각 (이슈를 만든 때는 줄을 선 때라 실제 시작과 다르다)
+            if not cs and i["state"] == "closed":
+                # 시작 전에 대표가 종료로 옮기면 코멘트 없이 닫힌다
+                took, state = "-", "완료"
+            elif not cs:
+                took, state = "-", "시작 전"
+            else:
+                start = cs[0]["created_at"]
+                if i["state"] == "closed" and i.get("closed_at"):
+                    mins = int((datetime.fromisoformat(i["closed_at"].replace("Z", "+00:00"))
+                                - datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds() // 60)
+                    took, state = f"{kst(start)[:5]} → {kst(i['closed_at'])[:5]} ({mins}분)", "완료"
+                elif "status/stopped" in labels:
+                    # 멈춤 사유는 마지막 멈춤 코멘트의 제목 (## ⚠️ … 멈췄어요)
+                    stop = next((c["body"].splitlines()[0] for c in reversed(cs) if any(m in c["body"].splitlines()[0] for m in STOP_MARKERS)), "")
+                    took, state = f"{kst(start)[:5]} → 멈춤", f"멈춤: {stop.lstrip('#⚠️ ').strip()[:40]}" if stop else "멈춤"
+                else:
+                    stage = next((STAGE_NAMES[n] for n in ("stage/qa", "stage/development", "stage/design", "stage/kickoff", "stage/pending") if n in labels), "")
+                    took, state = f"{kst(start)[:5]} → 진행 중", f"진행 중({stage})" if stage else "진행 중"
             lines.append(f"| {ITEM_RE.search(i['body']).group(2)} | #{i['number']} | {i['title'][:40]} | {took} | {rounds} | {state} |")
     return "\n".join(lines) + "\n"
 

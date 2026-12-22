@@ -59,6 +59,19 @@ DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
 DESIGN_TARGET_SCORE = int(os.getenv("DESIGN_TARGET_SCORE", "90"))
 
 
+
+# 주소에 든 인증 정보(https://사용자:토큰@)와 GitHub 토큰 모양(ghp_… 등)
+_AUTH_IN_URL = re.compile(r"://[^/@\s]+@")
+_GITHUB_TOKEN_LIKE = re.compile(r"\bgh[pousr]_[A-Za-z0-9]{8,}\b|\bgithub_pat_[A-Za-z0-9_]{8,}\b")
+
+
+def redact(text: str) -> str:
+    """이슈 코멘트처럼 남에게 보이는 곳에 쓰기 전에 토큰을 가린다 (git 명령 오류에는 토큰이 든 주소가 섞일 수 있다)"""
+    token = os.getenv("GITHUB_TOKEN", "")
+    if token:
+        text = text.replace(token, "***")
+    return _GITHUB_TOKEN_LIKE.sub("***", _AUTH_IN_URL.sub("://***@", text))
+
 class DevelopmentAgent(BaseAgent):
     """풀스택 개발 에이전트 (프론트엔드 + 백엔드 통합)"""
     MODEL_ENV = "DEVELOPMENT_MODEL"  # 개발 담당 모델(예: qwen)
@@ -286,25 +299,21 @@ class DevelopmentAgent(BaseAgent):
                 changed = sorted(set(changed) | set(self._mark_roadmap(repo_path, roadmap_title)))
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
+        # 범위 밖 변경은 검사 전에 되돌린다: 검사가 실제로 푸시할 코드를 봐야 한다 (wavve-copy-4 #9: 되돌리기 전에 검사해 통과했지만 CI는 실패)
+        changed = await asyncio.to_thread(self._keep_in_scope, repo_path, changed, docs_only, allow_workflows)
         changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task, time_limit)
         verdict = None
         if design and agent_task:
             # 화면 작업: PR 전에 레퍼런스와 비교해 최소 기준을 맞춰 온다 (디자인 QA는 같은 커밋을 다시 찍지 않는다)
             changed, verdict = await self._design_self_check(repo_path, changed, design[2], agent_task, system or self.system_prompt, time_limit)
-        if docs_only:
-            # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
-            changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
-                                              lambda p: not p.endswith(".md"), "문서 작업이 문서가 아닌 파일을 바꿔")
-        elif not allow_workflows:
-            # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
-            changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
-                                              lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
-        # 레퍼런스에서 뽑은 디자인 기준(DESIGN.md·docs/design/)은 어떤 작업도 바꾸지 못한다 (wavve-copy #9가 파랑을 보라로 고쳐 썼다)
-        changed = await asyncio.to_thread(self._revert_paths, repo_path, changed, design_ref.locked,
-                                          "레퍼런스에서 뽑은 디자인 기준 파일을 바꿔")
+        # 검사 중 고친 것이 다시 범위를 벗어났을 수 있어 커밋 직전에 한 번 더 되돌린다
+        changed = await asyncio.to_thread(self._keep_in_scope, repo_path, changed, docs_only, allow_workflows)
         if decisions:
             # 대표 답변을 AGENTS.md에 쌓아 같은 PR로 올린다 (다음 이슈부터 같은 종류를 다시 묻지 않게, 리뷰도 한 번에)
             changed = sorted(set(changed) | set(await asyncio.to_thread(kickoff.record_decisions, repo_path, *decisions)))
+        if not changed and not await asyncio.to_thread(self._dirty_files, repo_path):
+            # 되돌리고 나니 바뀐 것이 없다: git 오류(nothing to commit) 대신 이유가 분명한 실패로 돌려준다
+            raise RuntimeError("바뀐 것이 없어요: 수정이 바꿀 수 없는 파일(디자인 기준·워크플로 등)만 건드려 모두 되돌렸어요")
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
         if verdict:
@@ -435,6 +444,22 @@ class DevelopmentAgent(BaseAgent):
     def _is_ci_task(title: str, failures: List[str] = ()) -> bool:
         """워크플로를 바꿔도 되는 작업: CI를 새로 만들어 달라는 PR 수정 요청, 또는 제목에 CI가 든 작업(점검의 CI 실패·CI 없음 등)"""
         return any(f.startswith(NO_CI_MARKER) for f in failures) or bool(re.search(r"\bCI\b", title or ""))
+
+    @classmethod
+    def _keep_in_scope(cls, repo_path, changed: List[str], docs_only: bool, allow_workflows: bool) -> List[str]:
+        """작업 범위 밖 변경을 되돌리고 남은 변경 목록을 돌려준다"""
+        if docs_only:
+            # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
+            changed = cls._revert_paths(repo_path, changed, lambda p: not p.endswith(".md"), "문서 작업이 문서가 아닌 파일을 바꿔")
+        elif not allow_workflows:
+            # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
+            changed = cls._revert_paths(repo_path, changed, lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
+        # 레퍼런스에서 뽑은 디자인 기준(DESIGN.md·docs/design/)은 어떤 작업도 바꾸지 못한다 (wavve-copy #9가 파랑을 보라로 고쳐 썼다)
+        changed = cls._revert_paths(repo_path, changed, design_ref.locked, "레퍼런스에서 뽑은 디자인 기준 파일을 바꿔")
+        if not docs_only:
+            # 고칠 수 없는 기준 파일을 서식 검사가 보면 CI가 영영 실패하므로 서식 검사에서 뺀다 (wavve-copy-4 #9)
+            changed = sorted(set(changed) | set(design_ref.ignore_in_formatter(repo_path)))
+        return changed
 
     @classmethod
     def _revert_paths(cls, repo_path, changed: List[str], outside, why: str) -> List[str]:
@@ -608,6 +633,11 @@ class DevelopmentAgent(BaseAgent):
                                     docs_only=onboarding.step_of(issue.get("body")) != 0, time_limit=FIX_TIME_LIMIT)
             except Exception as e:
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
+                # 멈춤 코멘트만으로는 원인을 알 수 없어 이유를 이슈에 남긴다 (긴 git 출력은 앞부분만)
+                try:
+                    await self.gh("add_comment", repo, issue_number, f"🔎 **PR 감시**: 수정하지 못했어요. 이유: {redact(str(e))[:500]}")
+                except Exception as comment_error:
+                    logger.warning(f"PR 수정 실패 이유를 남기지 못했습니다: {comment_error}")
                 return False
             return True
         if conflict:
