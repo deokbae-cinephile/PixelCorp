@@ -563,19 +563,6 @@ def test_plan_items_take_only_mvp_phases():
 
 
 @pytest.mark.asyncio
-async def test_착수는_앞_차례가_QA이면_차례로_보지만_개발은_아니다():
-    orch = Orchestrator()
-    earlier = {"number": 10, "state": "open", "body": "<!-- plan-item: parent=5 order=1 -->", "labels": ["stage/qa"]}
-    gh = Mock(get_issues=Mock(return_value=[earlier]), get_issue=Mock(return_value=earlier))
-    body = "<!-- plan-item: parent=5 order=2 -->"
-    with patch.object(orch, "github", gh):
-        assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is True
-        assert await orch.is_plan_item_turn("o/r", body) is False
-        earlier["labels"] = ["stage/development"]
-        assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is False
-
-
-@pytest.mark.asyncio
 async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처를_함께_올린다(tmp_path):
     """레퍼런스를 데이터로 고정한다: 서버가 뽑은 값을 지시에 넣고, 캡처·값 파일을 DESIGN.md와 같은 PR로 올린다 (2026-12-19 대표 결정)"""
     flow = pf.ProjectMixin.__new__(pf.ProjectMixin)

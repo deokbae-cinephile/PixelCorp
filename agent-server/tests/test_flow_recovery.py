@@ -109,6 +109,8 @@ async def test_넘친_1단계_작업은_목록을_알리고_나중에_만든다(
     gh.read_file.return_value = OVER
     gh.get_issue.return_value = {"number": 1, "body": pf.plan_body({}, "")}
     gh.create_issue.side_effect = [{"number": 100 + i} for i in range(30)]
+    # 이미 만든 작업이 있는지 먼저 본다 (두 번 만들지 않게)
+    gh.get_issues.return_value = []
     comments = []
     gh.add_comment.side_effect = lambda _r, _n, body: comments.append({"body": body})
     gh.get_comments.side_effect = lambda *_: comments

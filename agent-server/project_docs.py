@@ -7,9 +7,9 @@ README.md, CHANGELOG.md(v0.1.0), CLAUDE.md(@AGENTS.md 한 줄), docs/DEVELOPMENT
 
 import json
 from datetime import date
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
-from project_setup import ProjectForm
+from project_setup import JAVA_BUILD, PACKAGE_MANAGERS, ProjectForm, java_only, uses_java
 
 # 스크립트별 설명 (README·DEVELOPMENT의 명령 표)
 _SCRIPT_NOTES = {
@@ -23,10 +23,6 @@ _SCRIPT_NOTES = {
 }
 
 
-def _run_prefix(pm: str) -> str:
-    return {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn"}.get(pm, "npm run")
-
-
 def _scripts(package_json: Optional[str]) -> List[str]:
     try:
         return list(json.loads(package_json or "{}").get("scripts", {}))
@@ -34,10 +30,22 @@ def _scripts(package_json: Optional[str]) -> List[str]:
         return []
 
 
-def _command_rows(pm: str, scripts: List[str]) -> str:
-    run = _run_prefix(pm)
-    rows = [f"| `{pm} install` | 의존성 설치 |"]
+def _java_commands(form: ProjectForm) -> List[Tuple[str, str]]:
+    """Spring Boot 실행·테스트·빌드 명령과 설명 (풀스택·모노레포는 server/에서). Java가 없으면 빈 목록"""
+    if not uses_java(form):
+        return []
+    tool = form.choices.get("build_tool", "Gradle")
+    test, build = JAVA_BUILD[tool]
+    folder = "" if java_only(form) else "cd server && "
+    run = "./gradlew bootRun" if tool == "Gradle" else "./mvnw spring-boot:run"
+    return [(folder + run, "서버 실행"), (folder + test, "서버 테스트"), (folder + build, "서버 테스트와 빌드")]
+
+
+def _command_rows(form: ProjectForm, scripts: List[str]) -> str:
+    pm, run = form.package_manager, PACKAGE_MANAGERS[form.package_manager]
+    rows = [] if java_only(form) else [f"| `{pm} install` | 의존성 설치 |"]
     rows += [f"| `{run} {name}` | {_SCRIPT_NOTES.get(name, '스크립트')} |" for name in scripts]
+    rows += [f"| `{command}` | {note} |" for command, note in _java_commands(form)]
     return "| 명령 | 설명 |\n| :--- | :--- |\n" + "\n".join(rows)
 
 
@@ -52,8 +60,17 @@ def base_docs(repo: str, form: ProjectForm, package_json: Optional[str], today: 
     scripts = _scripts(package_json)
     pm = form.package_manager
     stack = ", ".join(form.stack) or "TypeScript"
-    commands = _command_rows(pm, scripts)
-    run = _run_prefix(pm)
+    commands = _command_rows(form, scripts)
+    run = PACKAGE_MANAGERS[pm]
+    java, js = _java_commands(form), not java_only(form)
+    # 실제로 있는 개발 실행 스크립트로 안내한다 (NestJS는 dev가 아니라 start:dev다)
+    dev = next((name for name in ("dev", "start:dev", "start") if name in scripts), "")
+    start = "\n".join([*([f"{pm} install"] if js else []), *([f"{run} {dev}"] if dev else []), *([java[0][0]] if java else [])])
+    tool = form.choices.get("build_tool", "Gradle")
+    managers = ", ".join([*([f"패키지 매니저: {pm}"] if js else []), *([f"Java 빌드 도구: {tool}"] if java else [])])
+    needs = "\n".join([*([f"- Node.js 22 이상\n- {pm}"] if js else []), *(["- JDK 21"] if java else [])])
+    # 버전을 적는 파일: Java만이면 package.json이 없다
+    version_files = "`package.json`과 `CHANGELOG.md`" if js else "`CHANGELOG.md`"
 
     readme = f"""# {name}
 
@@ -63,12 +80,11 @@ def base_docs(repo: str, form: ProjectForm, package_json: Optional[str], today: 
 {_bullets(form.features, "작업하면서 정합니다")}
 
 ## 기술 스택
-{stack} (패키지 매니저: {pm})
+{stack} ({managers})
 
 ## 시작하기
 ```bash
-{pm} install
-{run} dev
+{start}
 ```
 
 {commands}
@@ -95,8 +111,7 @@ def base_docs(repo: str, form: ProjectForm, package_json: Optional[str], today: 
     development = f"""# 개발 가이드
 
 ## 준비물
-- Node.js 22 이상
-- {pm}
+{needs}
 
 ## 명령
 {commands}
@@ -104,7 +119,7 @@ def base_docs(repo: str, form: ProjectForm, package_json: Optional[str], today: 
 ## 규칙
 - 프로젝트 규칙은 [AGENTS.md](../AGENTS.md)를 따릅니다(커밋 규칙, 버전, 테스트, 접근성 등).
 - `main`에 직접 커밋하지 않고 작업 브랜치 → PR → CI 통과 → 병합 순서로 진행합니다.
-- PR마다 `package.json`과 `CHANGELOG.md`의 버전을 함께 올립니다.
+- PR마다 {version_files}의 버전을 함께 올립니다.
 
 ## 인수인계
 작업마다 새로 시작하는 개발 에이전트가 소스를 처음부터 다시 뒤지지 않도록, 작업을 끝낼 때마다 아래를 짧게 갱신합니다.
@@ -113,11 +128,11 @@ def base_docs(repo: str, form: ProjectForm, package_json: Optional[str], today: 
 - (아직 없음: 첫 작업이 채웁니다)
 """
 
-    checks = [s for s in ("lint", "typecheck", "test", "build") if s in scripts]
+    checks = [f"`{run} {s}`" for s in ("lint", "typecheck", "test", "build") if s in scripts] + ([f"`{java[2][0]}`"] if java else [])
     deployment = f"""# 배포 가이드
 
 ## CI
-`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 의존성 설치 후 {", ".join(f"`{run} {c}`" for c in checks) or "빌드"}을(를) 실행합니다. CI가 통과한 PR만 병합합니다.
+`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 의존성 설치 후 {", ".join(checks) or "빌드"}을(를) 실행합니다. CI가 통과한 PR만 병합합니다.
 
 ## 의존성 관리
 - Dependabot 보안 경고·보안 업데이트가 켜져 있고, `.github/dependabot.yml`이 매주 업데이트 PR을 만듭니다(주 버전 업그레이드는 제외).

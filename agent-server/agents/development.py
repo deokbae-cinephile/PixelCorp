@@ -9,11 +9,10 @@ LLM에게 받은 코드 변경안을 대상 저장소 워크스페이스에 실�
 import os
 import re
 import asyncio
-import json
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from .base import BaseAgent, load_skill
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union
 import policy
 import onboarding
 import subprocess
@@ -49,6 +48,8 @@ BRIEF_RETRY = (
 )
 
 
+ONLY_LOCKED = "바뀐 것이 없어요: 바꿀 수 없는 파일(디자인 기준·워크플로 등)만 건드려 모두 되돌렸어요"
+
 # 작업 사이 인수인계 문서와 절 이름 (다음 작업이 소스를 처음부터 다시 뒤지지 않게 하는 핵심)
 HANDOFF_FILE = "DEVELOPMENT.md"
 HANDOFF_HEADER = "## 인수인계"
@@ -62,33 +63,21 @@ WEB_RULE = "- 셸(curl·wget)로 웹 문서나 GitHub 이슈를 찾지 마세요
 
 # 화면 작업 PR 전 사전 비교에서 미달일 때 그 자리에서 고치는 최대 횟수 (0이면 사전 비교 안 함)
 DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
-# PR 전 사전 비교의 목표 점수 (디자인 QA 통과 기준과 같다)
-DESIGN_TARGET_SCORE = int(os.getenv("DESIGN_TARGET_SCORE", "90"))
+class Cancelled(RuntimeError):
+    """대표가 카드를 옮겨 실행을 멈췄다 (실패가 아니다)"""
+
+
+class NoChange(RuntimeError):
+    """에이전트가 정상으로 끝났지만 바꾼 파일이 없다"""
 
 
 class DevelopmentAgent(BaseAgent):
     """풀스택 개발 에이전트 (프론트엔드 + 백엔드 통합)"""
-    MODEL_ENV = "DEVELOPMENT_MODEL"  # 개발 담당 모델(예: qwen)
-
-
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)
         self.workspace = WorkspaceManager()
         # 역할 지침은 skills/development/SKILL.md에서 읽는다
         self.system_prompt = load_skill("development")
-
-    def _build_prompt(self, system: str, user: str, previous_results=None) -> str:
-        """프롬프트 생성"""
-        prompt = user
-        
-        if previous_results:
-            context = ""
-            for stage_name, result in previous_results.items():
-                content = result.get('message', '') or str(result)
-                context += f"\n[{stage_name} 단계 결과]\n{content[:500]}\n"
-            prompt = f"{context}\n---\n{prompt}"
-        
-        return prompt
 
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         """작업 실행 (워크스페이스에서 코드 수정 → 커밋 → 푸시 → PR)"""
@@ -125,11 +114,18 @@ class DevelopmentAgent(BaseAgent):
         if step == 0:
             await self.gh("add_comment", repo, issue_number, f"{DEV_STARTED}: 개발자가 구현을 시작했어요.")
 
-        # LLM에게 코드 변경안 생성 요청 (이전 단계 결과가 있으면 컨텍스트로 전달)
+        # 이미 있는 문서는 덮어쓰지 않는다: 만들 문서가 모두 있으면 할 일이 없으니 닫고 다음으로 넘긴다
+        docs = onboarding.step_docs(step)
+        have = [path for path in docs if await self._has_file(repo, path)]
+        if docs and len(have) == len(docs):
+            return self._nothing_to_write("만들 문서가 저장소에 이미 있어요.")
+
         rules = await self.project_rules(repo)
         system = self.system_with_rules(self.system_prompt, rules)
         # 온보딩 2·3번: 틀 문서를 함께 보여 준다 (에이전트는 맥의 로컬 경로를 읽을 수 없다)
-        templates = onboarding.templates_text(step) if step in (2, 3) else ""
+        templates = onboarding.templates_text(step, skip=have) if step in (2, 3) else ""
+        if have:
+            templates += f"\n\n이미 있어 만들지 않는 문서(출력하지 마세요): {', '.join(have)}"
         # 지금 저장소에 어떤 파일·설정이 있는지 먼저 보여 준다. 모르면 진입점 같은 필수 파일을 빠뜨리거나 있는 파일과 어긋나게 쓴다
         # 대표 답변과 재작업 사유는 이슈 코멘트에서 읽는다 (서버를 다시 켜도 남아 있다)
         comments = await self.gh("get_comments", repo, issue_number) if step == 0 else []
@@ -141,7 +137,8 @@ class DevelopmentAgent(BaseAgent):
         # 화면이 없는 저장소(백엔드)는 제목과 상관없이 화면 작업이 아니다
         screen = step == 0 and project_flow.screen_task(issue["title"], rules)
         refs = design_doc.design_refs(rules) if screen else []
-        ref_values = await self._reference_values(repo) if screen else ""
+        target = project_flow.target_of(rules)
+        ref_values = await self._reference_values(repo, target) if screen else ""
         overview = ""
         if step != 1:
             try:
@@ -149,20 +146,11 @@ class DevelopmentAgent(BaseAgent):
                 templates = f"{templates}\n\n## 현재 저장소 구조와 설정 파일\n{overview}".strip()
             except Exception as e:
                 logger.warning(f"저장소 구조를 읽지 못했습니다 (없이 진행): {e}")
-        prompt = self._build_prompt(
-            system=system,
-            user=(
-                f"이슈 #{issue_number}: {issue['title']}\n\n내용:\n{issue['body']}\n\n"
-                f"{templates}\n\n"
-                f"위 이슈를 해결하는 코드를 작성해주세요. "
-                f"변경할 파일과 내용을 아래 형식으로 출력하세요:\n\n"
-                f"===FILE: 파일경로===\n"
-                f"파일내용\n"
-                # 끝에 쉼표를 두면 user가 문자열이 아니라 튜플이 되어 LLM이 400으로 거부한다
-                f"===END_FILE==="
-            ),
-            # 앞 단계 결과는 위 코멘트 전문으로 대신한다 (결과 객체에는 "완료" 한 줄만 있어 도움이 안 됨)
-            previous_results=None,
+        prompt = (
+            f"이슈 #{issue_number}: {issue['title']}\n\n내용:\n{issue['body']}\n\n"
+            f"{templates}\n\n"
+            "위 이슈를 해결하는 코드를 작성해주세요. 변경할 파일과 내용을 아래 형식으로 출력하세요:\n\n"
+            "===FILE: 파일경로===\n파일내용\n===END_FILE==="
         )
 
         agent_task = ""
@@ -176,15 +164,19 @@ class DevelopmentAgent(BaseAgent):
             return {"status": "error", "message": message, "data": None}
         if step == 0 and await asyncio.to_thread(agent_runner.enabled, role):
             # 일반 작업은 OpenCode 에이전트가 직접 읽고·고치고·검사한다 (파일 전체를 한 번에 쓰게 하지 않는다)
-            agent_task = self._agent_task(issue_number, issue, context, overview, refs, ref_values)
+            agent_task = self._agent_task(issue_number, issue, context, overview, refs, ref_values, screen=screen, target=target,
+                                          later=await self._later_items(repo, issue))
             changes = []
         elif step == 1:
             # 문답 기록은 모델이 고쳐 쓰지 않고 코멘트를 그대로 AGENTS.md 끝에 덧붙인다 (기존 내용 보존)
             comments = await self.gh("get_comments", repo, issue_number)
             record = onboarding.build_qna_record(comments)
             agents_md = await asyncio.to_thread(self.github.get_agents_md, repo)
-            if not record or not agents_md:
-                return {"status": "error", "message": "반영할 문답이나 AGENTS.md가 없습니다.", "data": None}
+            if not agents_md:
+                return {"status": "error", "message": "저장소 루트에 AGENTS.md가 없어 문답을 기록하지 못했어요.", "data": None}
+            if not record:
+                # 물을 것이 없었던 문답: PR로 올릴 것이 없다
+                return self._nothing_to_write("기록할 문답이 없어요.")
             changes = [{"path": "AGENTS.md", "content": onboarding.append_qna(agents_md, record, date.today().isoformat())}]
         elif step == 2:
             # ROADMAP: 틀을 베꼈거나 주요 기능이 1단계에 없으면 다시 쓰게 한다 (wavve-copy-7)
@@ -196,7 +188,7 @@ class DevelopmentAgent(BaseAgent):
             # 응답에서 파일 변경 파싱
             changes = self._parse_changes(response)
             if step == 3 and changes:
-                changes = self._fix_onboarding_docs(changes, step)
+                changes = [c for c in self._fix_onboarding_docs(changes, step) if c["path"] not in have]
 
         if not changes and not agent_task:
             saved = self._save_unparsed(repo, issue_number, locals().get("response", ""))
@@ -228,8 +220,10 @@ class DevelopmentAgent(BaseAgent):
                 design=(repo, issue_number, issue["title"]) if screen else (),
                 key=f"{repo}#{issue_number}",
             )
+        except Cancelled as e:
+            return {"status": "info", "message": str(e), "data": None}
         except Exception as e:
-            return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
+            return {"status": "error", "message": f"워크스페이스 작업 실패: {redact(str(e))}", "data": None}
 
         # 실행기는 중간에 멈출 수 없어, 개발하는 사이 대표가 종료했으면 PR을 만들지 않는다 (브랜치만 남는다)
         try:
@@ -265,6 +259,28 @@ class DevelopmentAgent(BaseAgent):
                 "pr_number": pr_data.get("number"),
             },
         }
+
+    @staticmethod
+    def _nothing_to_write(message: str) -> Dict[str, Any]:
+        """PR 없이 끝난 프로젝트 문서 이슈: 서버가 이슈를 닫고 다음 문서로 넘어간다"""
+        return {"status": "success", "message": message, "data": {"close_onboarding": True}}
+
+    async def _has_file(self, repo: str, path: str) -> bool:
+        text = await self.gh("read_file", repo, path)
+        return isinstance(text, str) and bool(text.strip())
+
+    async def _later_items(self, repo: str, issue: Dict[str, Any]) -> List[str]:
+        """같은 계획에서 이 작업 뒤에 할 작업 제목 (차례순, 계획 작업이 아니거나 읽지 못하면 빈 목록)"""
+        item = project_flow.item_of(issue.get("body"))
+        if not item:
+            return []
+        try:
+            opened = await self.gh("get_issues", repo, "open")
+            rows = [(it[1], i["title"]) for i in opened if (it := project_flow.item_of(i.get("body"))) and it[0] == item[0] and it[1] > item[1]]
+            return [title for _, title in sorted(rows)]
+        except Exception as e:
+            logger.warning(f"같은 계획의 다른 작업을 읽지 못했습니다 (없이 진행): {e}")
+            return []
 
     async def _write_roadmap(self, system: str, prompt: str, agents_md: str, rounds: int = 2) -> List[Dict[str, Any]]:
         """ROADMAP을 쓰게 하고, 틀 문구가 남았거나 1단계에 주요 기능 작업이 없으면 문제를 알려 다시 쓰게 한다 (최대 rounds번)"""
@@ -339,6 +355,13 @@ class DevelopmentAgent(BaseAgent):
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
         # 범위 밖 변경은 검사 전에 되돌린다: 검사가 실제로 푸시할 코드를 봐야 한다 (wavve-copy-4 #9: 되돌리기 전에 검사해 통과했지만 CI는 실패)
         changed = await asyncio.to_thread(self._keep_in_scope, repo_path, changed, docs_only, allow_workflows)
+        if not changed and not await asyncio.to_thread(self._dirty_files, repo_path):
+            # 되돌리고 나니 바뀐 것이 없다: 이유가 분명한 실패로 돌려준다
+            raise NoChange(ONLY_LOCKED)
+        if decisions:
+            # 대표 답변을 AGENTS.md에 쌓아 같은 PR로 올린다 (다음 이슈부터 같은 종류를 다시 묻지 않게).
+            # 검사가 실제로 푸시할 내용을 보도록 푸시 전 검사보다 먼저 넣는다
+            changed = sorted(set(changed) | set(await asyncio.to_thread(kickoff.record_decisions, repo_path, *decisions)))
         changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task, strict)
         verdict = None
         if design and agent_task:
@@ -346,12 +369,11 @@ class DevelopmentAgent(BaseAgent):
             changed, verdict = await self._design_self_check(repo_path, changed, design[2], agent_task, system or self.system_prompt, time_limit)
         # 검사 중 고친 것이 다시 범위를 벗어났을 수 있어 커밋 직전에 한 번 더 되돌린다
         changed = await asyncio.to_thread(self._keep_in_scope, repo_path, changed, docs_only, allow_workflows)
-        if decisions:
-            # 대표 답변을 AGENTS.md에 쌓아 같은 PR로 올린다 (다음 이슈부터 같은 종류를 다시 묻지 않게, 리뷰도 한 번에)
-            changed = sorted(set(changed) | set(await asyncio.to_thread(kickoff.record_decisions, repo_path, *decisions)))
         if not changed and not await asyncio.to_thread(self._dirty_files, repo_path):
-            # 되돌리고 나니 바뀐 것이 없다: git 오류(nothing to commit) 대신 이유가 분명한 실패로 돌려준다
-            raise RuntimeError("바뀐 것이 없어요: 수정이 바꿀 수 없는 파일(디자인 기준·워크플로 등)만 건드려 모두 되돌렸어요")
+            # git 오류(nothing to commit) 대신 이유가 분명한 실패로 돌려준다
+            raise NoChange(ONLY_LOCKED)
+        # 검사·캡처를 하는 사이 대표가 카드를 옮겼으면 올리지 않는다
+        self._stop_if_cancelled()
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
         if verdict:
@@ -377,7 +399,8 @@ class DevelopmentAgent(BaseAgent):
 
     @staticmethod
     def _agent_task(issue_number: int, issue: Dict[str, Any], context: str, overview: str = "",
-                    refs: List[str] = (), ref_values: str = "") -> str:
+                    refs: List[str] = (), ref_values: str = "", screen: bool = False, target: str = "responsive",
+                    later: List[str] = ()) -> str:
         """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다.
         시간 대부분이 모델의 생각과 탐색이라(CineHouse 측정: 작업당 요청 50번, 생성 시간이 전체의 80%) 그 둘을 줄이는 규칙을 둔다"""
         return "\n".join([
@@ -387,8 +410,10 @@ class DevelopmentAgent(BaseAgent):
             (issue.get("body") or "").strip(),
             "",
             context if context else "",
+            DevelopmentAgent._work_rules(issue["title"], screen, target, later),
+            "",
             # 화면 작업: 레퍼런스를 직접 캡처·분석한 뒤 구현한다 (디자인 지시·검수 단계를 대신한다)
-            "## 화면 작업: 디자인 레퍼런스를 먼저 분석하세요\n" + design_doc.reference_steps(list(refs))
+            "## 화면 작업: 디자인 레퍼런스를 먼저 분석하세요\n" + design_doc.reference_steps(list(refs), target)
             + "\n분석이 끝나면 그 구조(영역 배치·비율·색·글꼴·핵심 요소)와 docs/DESIGN.md를 함께 기준으로 삼아 이 작업의 화면을 구현하세요. "
             "구현한 화면이 레퍼런스의 어떤 구조를 옮긴 것인지 마지막 요약에 한 줄로 적으세요.\n" if refs else "",
             # 서버가 레퍼런스에서 뽑아 잠근 값: 이 값과 완성 화면을 PR마다 기계로 비교한다 (2026-12-19 대표 결정)
@@ -422,6 +447,32 @@ class DevelopmentAgent(BaseAgent):
             "README는 명령이나 폴더 구조가 바뀐 경우에만 고치세요.",
             f"\n## 저장소 구조와 설정 파일\n{overview}" if overview else "",
         ])
+
+    @staticmethod
+    def _work_rules(title: str, screen: bool, target: str, later: List[str]) -> str:
+        """작업마다 지킬 짧은 규칙. 긴 기획서·명세가 개발을 느리게 해 없앴으므로 800자를 넘기지 않는다 (시험으로 묶어 둔다)"""
+        today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d")
+        lines = [
+            "## 작업 규칙",
+            f"- 오늘은 {today}(한국 시간)입니다. 글은 한국어로만 쓰고 한자나 다른 문자를 섞지 마세요.",
+            "- 이 이슈가 맡은 것만 만드세요. 요구하지 않은 기능을 지어내지 말고, 직접 정한 것은 요약에 적으세요.",
+        ]
+        if later:
+            # 바로 뒤 작업일수록 겹치기 쉬워 앞에서부터 몇 개만 준다
+            lines.append(f"- 다른 작업의 몫이니 만들지 말고, 필요하면 가장 단순하게 연결만 하세요: {' / '.join(t[:30] for t in later[:5])}")
+        if screen or "데이터" in title:
+            lines.append("- 목 데이터는 AGENTS.md의 서비스 개요와 레퍼런스의 영역 제목에 맞게 쓰세요. 상관없는 주제나 lorem ipsum은 쓰지 마세요.")
+        if screen:
+            size = {"pc": "PC Only입니다. 데스크톱(1440px) 화면만", "mobile": "Mobile Only입니다. 모바일(390px) 화면만"}.get(
+                target, "반응형입니다. 데스크톱과 모바일(1440·390px)을 모두")
+            lines += [
+                f"- 화면 대상은 {size} 만드세요.",
+                "- docs/DESIGN.md의 레이아웃 방식이 풀페이지면 max-width 컨테이너를 넣지 마세요.",
+                "- 마우스 올림·초점 표시와 로딩·오류·빈 상태를 만드세요.",
+            ]
+        lines.append("- 완료 기준: " + ("맡은 영역이 브라우저에서 보이고 눌렀을 때 동작하며" if screen else "이슈에 적힌 것이 동작하고 테스트가 있으며")
+                     + ", 아래 검사가 모두 통과합니다.")
+        return "\n".join(lines)
 
     @staticmethod
     def _agent_fix_task(issue_number: int, issue: Dict[str, Any], failures: List[str], feedback: List[Dict[str, Any]]) -> str:
@@ -466,10 +517,15 @@ class DevelopmentAgent(BaseAgent):
             checks = []
         pm = local_check.package_manager(repo_path)
         full = task.replace("{checks}", ", ".join(f"{local_check.RUN[pm]} {c}" for c in checks) or "저장소의 검사 스크립트")
+        self._stop_if_cancelled()
         result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, time_limit=time_limit,
                                          key=getattr(self, "_run_key", ""))
+        if result.summary == agent_runner.CANCELLED_SUMMARY:
+            raise Cancelled(result.summary)
         if not result.changed:
-            raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
+            # 정상으로 끝나고 답도 있으면 고칠 것이 없다고 판단한 것이다 (시간 초과·비정상 종료는 실패)
+            error = NoChange if result.ok is True and result.timed_out is not True else RuntimeError
+            raise error(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
         # 검사 실패 고치기 회차에 앞 실행 요약으로 넘긴다 (처음 지시 전체를 다시 주지 않으려고)
         self._last_result = result.result if isinstance(result.result, str) else ""
         self._last_timed_out = result.timed_out is True
@@ -477,6 +533,11 @@ class DevelopmentAgent(BaseAgent):
             # 재테스트 #9: 여기서 검사 실패면 앞서 고친 것까지 전부 버렸다. 이제는 남겨 두고 검사는 _check_and_fix가 한 번만 돌린다
             logger.info(f"시간 초과로 끊겼지만 그때까지 고친 파일 {len(result.changed)}개를 남기고 푸시 전 검사로 넘깁니다")
         return result.changed
+
+    def _stop_if_cancelled(self) -> None:
+        """실행기가 돌지 않는 틈(푸시 전 검사·캡처)에 대표가 카드를 옮겼으면 다음 일을 시작하지 않는다"""
+        if agent_runner.is_cancelled(getattr(self, "_run_key", "")):
+            raise Cancelled(agent_runner.CANCELLED_SUMMARY)
 
     @staticmethod
     def _agent_check_fix_task(report: str, diff_stat: str, summary: str) -> str:
@@ -514,7 +575,7 @@ class DevelopmentAgent(BaseAgent):
             "## 지금까지 바꾼 파일 (git diff --stat)",
             diff_stat.strip() or "(없음)",
             "",
-            f"## 레퍼런스와 비교했더니 {score}점입니다(목표 {DESIGN_TARGET_SCORE}점, 최소 {design_ref.PASS_SCORE}점). 아래 차이를 레퍼런스 값대로 고치세요",
+            f"## 레퍼런스와 비교했더니 {score}점입니다(기준 {design_ref.PASS_SCORE}점). 아래 차이를 레퍼런스 값대로 고치세요",
             *(f"- {d}" for d in diffs),
             "",
             "## 해야 할 일",
@@ -537,7 +598,8 @@ class DevelopmentAgent(BaseAgent):
         """작업 범위 밖 변경을 되돌리고 남은 변경 목록을 돌려준다"""
         if docs_only:
             # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
-            changed = cls._revert_paths(repo_path, changed, lambda p: not p.endswith(".md"), "문서 작업이 문서가 아닌 파일을 바꿔")
+            # (CI를 추가해 달라는 요청이면 워크플로는 남긴다: 지우면 CI 없는 저장소의 문서 PR이 영영 병합되지 않는다)
+            changed = cls._revert_paths(repo_path, changed, lambda p: not p.endswith(".md") and not (allow_workflows and p.startswith(".github/workflows/")), "문서 작업이 문서가 아닌 파일을 바꿔")
         elif not allow_workflows:
             # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
             changed = cls._revert_paths(repo_path, changed, lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
@@ -552,20 +614,35 @@ class DevelopmentAgent(BaseAgent):
     def _revert_paths(cls, repo_path, changed: List[str], outside, why: str) -> List[str]:
         """작업 범위 밖(outside(경로)가 참) 변경을 커밋 전에 되돌리고(새 파일은 지움) 나머지 변경 목록을 돌려준다.
         커밋은 git add -A라 changed에 없는 파일도 들어가므로 git status로 찾는다"""
-        dirty = [p for p in cls._dirty_files(repo_path) if outside(p)]
+        # 기본 브랜치를 합치는 중이면 되돌릴 기준은 기본 브랜치다: 거기서 온 변경을 지우면 다른 작업의 결과가 사라진다
+        base = "MERGE_HEAD" if cls._merging(repo_path) else "HEAD"
+        dirty = [p for p in cls._dirty_files(repo_path) if outside(p) and not (base == "MERGE_HEAD" and cls._same_as(repo_path, base, p))]
         for path in dirty:
-            # HEAD에 있던 파일은 되돌리고, 새로 만든 파일은 지운다 (둘 중 해당하지 않는 명령은 조용히 실패한다)
-            subprocess.run(["git", "checkout", "HEAD", "--", path], cwd=repo_path, capture_output=True)
+            # 기준에 있던 파일은 되돌리고, 새로 만든 파일은 지운다 (둘 중 해당하지 않는 명령은 조용히 실패한다)
+            subprocess.run(["git", "checkout", base, "--", path], cwd=repo_path, capture_output=True)
             subprocess.run(["git", "clean", "-fq", "--", path], cwd=repo_path, capture_output=True)
         if dirty:
             logger.warning(f"{why} 되돌렸습니다: {', '.join(dirty)}")
         return [p for p in changed if not outside(p)]
 
     @staticmethod
+    def _merging(repo_path) -> bool:
+        return (Path(repo_path) / ".git" / "MERGE_HEAD").exists()
+
+    @staticmethod
+    def _same_as(repo_path, base: str, path: str) -> bool:
+        """작업 폴더의 파일이 그 커밋의 내용과 같은지 (둘 다 없어도 같다)"""
+        committed = subprocess.run(["git", "rev-parse", "-q", "--verify", f"{base}:{path}"], cwd=repo_path, capture_output=True, text=True).stdout.strip()
+        if not (Path(repo_path) / path).is_file():
+            return not committed
+        return committed == subprocess.run(["git", "hash-object", "--", path], cwd=repo_path, capture_output=True, text=True).stdout.strip()
+
+    @staticmethod
     def _dirty_files(repo_path) -> List[str]:
         """작업 폴더에서 바뀌었거나 새로 생긴 파일 (git status 기준)"""
+        # --no-renames: 이름을 바꾼 파일도 옛 경로(지움)와 새 경로(추가)로 나눠 받는다
         # -uall: 새 폴더 안의 파일도 하나씩 보여 준다 (폴더 이름만 나오면 파일별로 되돌릴지 판단할 수 없다)
-        out = subprocess.run(["git", "status", "--porcelain", "-z", "-uall"], cwd=repo_path, capture_output=True, text=True).stdout
+        out = subprocess.run(["git", "status", "--porcelain", "-z", "--no-renames", "-uall"], cwd=repo_path, capture_output=True, text=True).stdout
         return [entry[3:] for entry in out.split("\0") if len(entry) > 3]
 
     def _prepare_branch(self, owner: str, name: str, token: str, branch: str, existing: bool):
@@ -587,6 +664,8 @@ class DevelopmentAgent(BaseAgent):
         async def give_up(why: str) -> List[str]:
             if strict:
                 # 덜 고친 수정을 푸시하면 PR이 더 망가진다: 버리고 수정 실패로 돌려준다
+                if self._merging(repo_path):
+                    await asyncio.to_thread(subprocess.run, ["git", "reset", "--hard", "HEAD"], cwd=repo_path, capture_output=True)
                 await asyncio.to_thread(self._revert_paths, repo_path, [], lambda _p: True, "검사를 통과하지 못한 시간 초과 수정을")
                 raise RuntimeError(f"제한 시간 안에 끝내지 못했고, 그때까지 고친 것이 푸시 전 검사를 통과하지 못해 버렸어요 ({why})")
             logger.warning(f"{why} 그대로 푸시합니다(CI·PR 감시가 이어받음)")
@@ -598,6 +677,7 @@ class DevelopmentAgent(BaseAgent):
         await asyncio.to_thread(refresh_lockfile, repo_path)
         round_no, mechanical = 0, 0
         while True:
+            self._stop_if_cancelled()
             ok, report = await asyncio.to_thread(local_check.run, repo_path)
             if ok:
                 logger.info(f"푸시 전 검사 통과 (모델 수정 {round_no}번, 서버 수정 {mechanical}번)")
@@ -624,6 +704,8 @@ class DevelopmentAgent(BaseAgent):
                 try:
                     # 고치기 회차는 20분 한도 (재테스트 #9: 처음 작업과 같은 40분 한도로 32분을 썼다)
                     changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, time_limit=FIX_TIME_LIMIT)))
+                except Cancelled:
+                    raise
                 except RuntimeError as e:
                     return await give_up(f"최종 검사 실패를 에이전트가 고치지 못해({e})")
                 await asyncio.to_thread(refresh_lockfile, repo_path)
@@ -657,6 +739,7 @@ class DevelopmentAgent(BaseAgent):
         # 고치기 회차가 요약을 덮어쓰기 전에 원래 작업 요약을 잡아 둔다
         summary = getattr(self, "_last_result", "")
         for round_no in range(DESIGN_SELF_ROUNDS + 1):
+            self._stop_if_cancelled()
             keep = Path(tempfile.mkdtemp(prefix="design-self-"))
             try:
                 app = await asyncio.to_thread(design_ref.capture_app, Path(repo_path), keep, target)
@@ -668,8 +751,7 @@ class DevelopmentAgent(BaseAgent):
             verdict = design_ref.compare(ref, app, home=design_ref.is_home_task(title), top=design_ref.is_top_task(title))
             score, diffs = verdict
             logger.info(f"사전 비교 {score}점 (기준 {design_ref.PASS_SCORE}점, {round_no}번 고친 뒤)")
-            # 목표와 최소 통과 모두 90점 (2026-12-22 대표 결정)
-            if score >= DESIGN_TARGET_SCORE or round_no == DESIGN_SELF_ROUNDS:
+            if score >= design_ref.PASS_SCORE or round_no == DESIGN_SELF_ROUNDS:
                 return changed, verdict
             # 처음 작업 지시 전체 대신 차이·바꾼 파일·앞 실행 요약만 준다 (검사 고치기 회차와 같은 까닭: 문서부터 다시 읽지 않게)
             stat = await asyncio.to_thread(subprocess.run, ["git", "diff", "--stat", "HEAD"], cwd=repo_path,
@@ -677,6 +759,8 @@ class DevelopmentAgent(BaseAgent):
             retry = self._agent_design_fix_task(score, diffs, f"{stat.stdout}\n바뀐 파일: {', '.join(changed)}", summary)
             try:
                 changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, "screen", time_limit=time_limit)))
+            except Cancelled:
+                raise
             except RuntimeError as e:
                 logger.warning(f"사전 비교 차이를 고치지 못했습니다 (디자인 QA가 이어받음): {e}")
                 return changed, verdict
@@ -684,18 +768,14 @@ class DevelopmentAgent(BaseAgent):
             changed = await self._check_and_fix(repo_path, changed, system, agent_task)
         return changed, verdict
 
-    async def _reference_values(self, repo: str) -> str:
-        """저장소에 고정된 레퍼런스 값(docs/design/reference.json)의 요약. 없거나 읽지 못하면 빈 문자열"""
-        try:
-            raw = await self.gh("read_file", repo, design_ref.REFERENCE_JSON)
-            data = json.loads(raw) if raw and raw.strip() else {}
-            return design_ref.summary(data["desktop"]) if data.get("desktop") else ""
-        except (ValueError, KeyError, TypeError) as e:
-            logger.warning(f"레퍼런스 값을 읽지 못했습니다 (없이 진행): {e}")
-            return ""
+    async def _reference_values(self, repo: str, target: str = "") -> str:
+        """저장소에 고정된 레퍼런스 값(docs/design/reference.json) 가운데 이 화면 대상의 요약. 없거나 읽지 못하면 빈 문자열"""
+        raw = await self.gh("read_file", repo, design_ref.REFERENCE_JSON)
+        return design_ref.reference_text(raw, target) if isinstance(raw, str) and raw.strip() else ""
 
-    async def fix_pull_request(self, repo: str, branch: str, issue_number: int, failures: List[str], feedback: List[Dict[str, Any]]) -> bool:
-        """CI 실패와 CodeRabbit 지적을 읽고 코드를 고쳐 같은 PR 브랜치에 푸시한다. 푸시까지 성공하면 True"""
+    async def fix_pull_request(self, repo: str, branch: str, issue_number: int, failures: List[str], feedback: List[Dict[str, Any]]) -> Union[bool, str]:
+        """CI 실패와 CodeRabbit 지적을 읽고 코드를 고쳐 같은 PR 브랜치에 푸시한다. 푸시까지 성공하면 True, 실패하면 False,
+        리뷰 지적만 있었고 고칠 것이 없다고 판단해 아무것도 바꾸지 않았으면 "nochange"(PR 감시가 실패로 보지 않는다)"""
         owner, name = repo.split('/', 1)
         token = os.getenv("GITHUB_TOKEN", "")
         issue = await self.gh("get_issue", repo, issue_number)
@@ -736,7 +816,13 @@ class DevelopmentAgent(BaseAgent):
                                     merge_default=conflict, allow_workflows=self._is_ci_task(issue["title"], failures),
                                     docs_only=onboarding.step_of(issue.get("body")) != 0, time_limit=FIX_TIME_LIMIT,
                                     discard_on_timeout=True, key=f"{repo}#{issue_number}")
+            except Cancelled:
+                logger.info(f"PR 수정: 대표가 카드를 옮겨 멈췄습니다 ({repo}#{issue_number})")
+                return False
             except Exception as e:
+                if isinstance(e, NoChange) and feedback and not failures:
+                    logger.info(f"PR 수정: 리뷰 지적에 고칠 것이 없다고 판단했습니다 ({repo}#{issue_number})")
+                    return "nochange"
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 # 멈춤 코멘트만으로는 원인을 알 수 없어 이유를 이슈에 남긴다 (긴 git 출력은 앞부분만)
                 try:
@@ -938,7 +1024,7 @@ class DevelopmentAgent(BaseAgent):
 {files_list}
 
 관련 이슈: #{issue_number}
-(이슈는 병합 뒤 자동 QA(기본 브랜치 CI 확인)가 통과하면 서버가 닫아요. closes 키워드를 쓰면 병합 순간 닫혀 병합 뒤 처리를 건너뛰어서 쓰지 않아요)
+(이슈는 PR이 병합되면 서버가 닫아요. closes 키워드를 쓰면 병합 순간 닫혀 병합 뒤 처리를 건너뛰어서 쓰지 않아요)
 """
 
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:

@@ -732,11 +732,11 @@ def test_디자인_QA_차이는_레퍼런스와_다른_점으로_지시한다():
 
 
 def test_PR_본문은_지금_흐름대로_이슈가_닫히는_때를_안내한다():
-    # 대표가 종료하는 QA 단계는 v3.0.0에 없어졌다: 병합 뒤 자동 QA가 통과하면 서버가 닫는다
+    # v2.0.0: 병합 뒤 자동 QA는 없앴다. 병합되면 서버가 바로 닫는다
     from agents.development import DevelopmentAgent
     agent = DevelopmentAgent.__new__(DevelopmentAgent)
     body = agent._pr_body(7, ["a.py"])
-    assert body and "자동 QA" in body and "QA에서 대표" not in body
+    assert "병합되면 서버가 닫아요" in body and "자동 QA" not in body
 
 
 @pytest.mark.asyncio
