@@ -94,7 +94,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 | `pixelcorp on` | 모두 켜기(이미 켜져 있으면 상태만 보여요) |
 | `pixelcorp status` | 상태 보기(모두 ✅면 정상) |
 | `pixelcorp open` | 대시보드 열기 |
-| `pixelcorp off` / `restart` | 끄기 / 다시 켜기(AI가 작업 중이면 멈추지 않아요. 그래도 하려면 뒤에 `--force`) |
+| `pixelcorp off` / `restart` | 끄기 / 다시 켜기(AI가 작업 중이면 멈추지 않아요. 그래도 하려면 뒤에 `--force`). 끈 뒤에는 `pixelcorp on` 전까지 자동으로 다시 켜지지 않아요 |
 | `pixelcorp logs` | 서버 기록 보기 |
 
 `pixelcorp`를 못 찾는다고 나오면 프로젝트 폴더에서 `./scripts/pixelcorp on`처럼 쓰거나, 설치 스크립트가 알려 준 `PATH` 줄을 `~/.zshrc`에 넣고 터미널을 새로 열어요.

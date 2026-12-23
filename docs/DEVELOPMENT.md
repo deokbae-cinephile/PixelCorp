@@ -34,7 +34,7 @@ python3 scripts/rehearsal.py --name rehearsal-MMDD --items 3 --timeout-min 180  
 python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --timeout-min 360  # 1단계를 마쳐 2단계를 등록할 때까지
 ```
 - `--form` 레파지토리 양식 JSON, `--interval` GitHub 조회 간격(기본 120초, 바뀐 이슈의 코멘트만 다시 읽음), `--delete` 끝나면 저장소 삭제, `--no-auto-answer` 착수 질문에 직접 답함(기본은 추천 보기로 자동 답).
-- 기록은 `agent-server/logs/rehearsal-<이름>.md`. 멈춤 표식이 보이면 바로 끝낸다.
+- 기록은 `agent-server/logs/rehearsal-<이름>.md`. 이슈가 멈춰도(`status/stopped`·멈춤 코멘트) 진행 기록과 착수 질문 자동 답변을 이어 가고, 같은 멈춤이 `--stop-grace-min`(기본 30분) 넘게 그대로일 때만 끝낸다.
 - 2시간이 넘게 걸리면 `nohup`으로 띄운다. 조회 간격을 짧게 하지 않는다(GitHub 요청 한도를 넘기면 계정이 제한될 수 있다).
 
 ## 2. 브랜치·커밋·릴리스
@@ -73,7 +73,7 @@ pixelcorp off
 pixelcorp logs
 pixelcorp open
 ```
-- `stop`·`restart`는 에이전트가 작업 중이면 멈추지 않고 그 작업을 알려 준다. 그래도 하려면 `--force`(끊긴 작업은 복구 순찰이 이어 간다). `stop`은 10초 안에 꺼지지 않는 서버를 강제로 끈다. `setup.sh`는 `--force`가 없고, 작업 중이면 서버를 다시 켜지 않고 경고만 하므로 끝난 뒤 다시 실행한다.
+- `stop`·`restart`는 에이전트가 작업 중이면 멈추지 않고 그 작업을 알려 준다. 그래도 하려면 `--force`(끊긴 작업은 복구 순찰이 이어 간다). `stop`은 10초 안에 꺼지지 않는 서버를 강제로 끈다. `stop`(`pixelcorp off`)은 `logs/.stopped`를 남겨 `start`(`restart`·`pixelcorp on`)까지 자동 재시작을 막는다. `setup.sh`는 `--force`가 없고, 작업 중이면 서버를 다시 켜지 않고 경고만 하므로 끝난 뒤 다시 실행한다.
 - `start`는 `agent-server/venv/bin/python`이 없거나, 화면 빌드가 실패하거나, 백엔드가 20초 안에 응답하지 않으면 ✅ 대신 ❌를 보이고 0이 아닌 값으로 끝난다.
 - 받아 온 뒤(`git pull`)에는 `./scripts/setup.sh`를 다시 실행해 갱신한다(바뀐 파이썬 패키지, `package-lock.json`이 바뀌었으면 `npm ci`, Dockerfile이 바뀌었으면 실행 이미지).
 - 작업용 worktree에서는 `venv`·`node_modules`를 원래 폴더로 심볼릭 링크로 만들지 않는다(링크가 커밋되거나 원래 폴더의 환경을 고치게 된다). 테스트는 원래 폴더의 파이썬을 경로로 직접 부르거나 worktree에 새로 만든다. `ship.sh`는 링크·`venv`·`node_modules`가 든 PR을 병합하지 않는다.
@@ -95,7 +95,7 @@ Tailscale **Serve(tailnet 전용)**만 쓰고 Funnel(인터넷 공개)은 쓰지
 | `agent-server/logs/agent-runs/` | OpenCode 실행 기록 |
 
 ### 자동 시작·재시작
-launchd(`com.pixelcorp.watchdog`)가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 돌린다. 백엔드 `/`(외부 서비스를 부르지 않는 주소)가 응답하지 않으면 `restart --force`로 다시 켜고, 백엔드는 살아 있고 대시보드만 응답하지 않으면 진행 중 작업을 끊지 않게 Caddy만 다시 켜고, 8080을 다시 확인해 응답이 없으면 실패로 센다. `venv`가 없으면 재시작하지 않고, 3번 연속 실패하면 맥 알림을 한 번 띄운다(`logs/watchdog.failures`, `MAC_NOTIFY=0`이면 끔). LM Studio 서버나 Colima가 꺼져 있으면 켠다. `/health`는 GitHub·LM Studio 상태까지 보므로 재시작 기준으로 쓰지 않는다.
+launchd(`com.pixelcorp.watchdog`)가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 돌린다. 백엔드 `/`(외부 서비스를 부르지 않는 주소)가 응답하지 않으면 `restart --force`로 다시 켜고, 백엔드는 살아 있고 대시보드만 응답하지 않으면 진행 중 작업을 끊지 않게 Caddy만 다시 켜고, 8080을 다시 확인해 응답이 없으면 실패로 센다. `venv`가 없으면 재시작하지 않고, 3번 연속 실패하면 맥 알림을 한 번 띄운다(`logs/watchdog.failures`, `MAC_NOTIFY=0`이면 끔). LM Studio 서버나 Colima가 꺼져 있으면 켠다. `logs/.stopped`(일부러 끔 표시)가 있으면 아무것도 켜지 않는다. `/health`는 GitHub·LM Studio 상태까지 보므로 재시작 기준으로 쓰지 않는다.
 
 먼저 **시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한**에 `/bin/bash`를 추가한다(프로젝트가 `~/Documents` 아래라서).
 ```bash
