@@ -21,6 +21,8 @@ os.environ["MAC_NOTIFY"] = "0"
 os.environ["AGENT_RUNNER"] = "0"
 # 테스트가 실제 LM Studio 모델을 내리지 않게 한다
 os.environ["LLM_FREE_OTHER_MODELS"] = "0"
+# 테스트가 실제 LM Studio 모델을 다시 올리지 않게 한다 (다시 올리기는 test_llm_client에서 따로 본다)
+os.environ["MODEL_RELOAD_HOURS"] = "0"
 # 테스트가 커밋 작성자를 알아내려고 GitHub에 계정을 묻지 않게 한다 (계정에서 읽는 동작은 test_workspace에서 따로 본다)
 os.environ.setdefault("AGENT_GIT_NAME", "test-agent")
 os.environ.setdefault("AGENT_GIT_EMAIL", "test-agent@users.noreply.github.com")

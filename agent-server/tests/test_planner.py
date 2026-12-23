@@ -142,6 +142,36 @@ async def test_empty_plan_is_an_error():
     gh.replace_label_group.assert_not_called()
 
 
+def _cut_llm(replies):
+    """생각만 하다 끊긴 응답("")을 흉내 내는 LLM: 빈 응답이면 think_cut을 켠다"""
+    llm = Mock()
+
+    async def chat(messages, **kw):
+        reply = replies.pop(0)
+        llm.think_cut = reply == ""
+        return reply
+    llm.chat = AsyncMock(side_effect=chat)
+    return llm
+
+
+@pytest.mark.asyncio
+async def test_생각만_하다_끊기면_짧게_생각하라며_한_번_더_쓴다():
+    """150초 생각만 하다 끊긴 빈 응답에 바로 실패하면 대표가 다시 진행을 눌러야 했다"""
+    gh = _github()
+    llm = _cut_llm(["NONE", "", PLAN])
+    result = await PlannerAgent(llm, gh).execute(TASK)
+    assert result["status"] == "success" and llm.chat.await_count == 3
+    assert llm.chat.await_args.args[0][1]["content"].endswith("생각은 짧게 하고 바로 기획서를 쓰세요")
+
+
+@pytest.mark.asyncio
+async def test_다시_써도_비면_실패로_멈춘다():
+    gh = _github()
+    llm = _cut_llm(["NONE", "", ""])
+    result = await PlannerAgent(llm, gh).execute(TASK)
+    assert result["status"] == "error" and llm.chat.await_count == 3
+
+
 def test_planner_model_falls_back_to_developer_model(monkeypatch):
     """기획자 모델을 따로 정하지 않으면 개발자 모델을 쓰고, 정하면 그 모델을 쓴다"""
     monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-dev")

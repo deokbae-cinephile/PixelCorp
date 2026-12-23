@@ -238,6 +238,7 @@ class DevelopmentAgent(BaseAgent):
                 # 착수에서 받은 대표 답변 (이슈 번호, 제목, 답변)
                 decisions=(issue_number, issue["title"], kickoff.answers_text(comments)) if step == 0 and kickoff.answers_text(comments) else (),
                 design=(repo, issue_number, issue["title"]) if screen else (),
+                key=f"{repo}#{issue_number}",
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
@@ -316,11 +317,15 @@ class DevelopmentAgent(BaseAgent):
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
                        role: str = "developer", merge_default: bool = False,
                        allow_workflows: bool = False, docs_only: bool = False, decisions: tuple = (),
-                       time_limit: Optional[int] = None, design: tuple = (), discard_on_timeout: bool = False) -> List[str]:
-        """design=(저장소, 이슈 번호, 제목)이면 화면 작업이라 PR 전에 레퍼런스와 비교한다.
+                       time_limit: Optional[int] = None, design: tuple = (), discard_on_timeout: bool = False,
+                       key: str = "") -> List[str]:
+        """key=저장소#번호: 실행기에 넘겨 대표가 종료로 옮기면 agent_runner.cancel(key)로 멈출 수 있게 한다.
+        design=(저장소, 이슈 번호, 제목)이면 화면 작업이라 PR 전에 레퍼런스와 비교한다.
         discard_on_timeout=True(PR 수정)면 시간 초과로 끊긴 수정이 끝내 검사에 실패할 때 버리고 예외를 낸다.
         변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/WORKFLOW.md "개발 자세히")"""
+        # 이 PR의 실행기 실행(처음·검사 고치기·사전 비교 고치기)이 모두 같은 key로 돈다
+        self._run_key = key
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
         repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
         if merge_default:
@@ -473,7 +478,8 @@ class DevelopmentAgent(BaseAgent):
             checks = []
         pm = local_check.package_manager(repo_path)
         full = task.replace("{checks}", ", ".join(f"{local_check.RUN[pm]} {c}" for c in checks) or "저장소의 검사 스크립트")
-        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, time_limit=time_limit)
+        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, time_limit=time_limit,
+                                         key=getattr(self, "_run_key", ""))
         if not result.changed:
             raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
         # 검사 실패 고치기 회차에 앞 실행 요약으로 넘긴다 (처음 지시 전체를 다시 주지 않으려고)
@@ -501,6 +507,31 @@ class DevelopmentAgent(BaseAgent):
             "",
             "## 해야 할 일",
             "- 작업은 이미 대부분 끝났습니다. AGENTS.md 말고 문서(ROADMAP·인수인계)는 다시 읽지 말고, 검사 출력에 나온 파일만 열어 고치세요.",
+            "- 고친 뒤 {checks}를 실행해 통과시키세요.",
+            E2E_RULE,
+            WEB_RULE,
+            "- git commit과 git push는 하지 마세요(서버가 합니다).",
+            "- 마지막에 고친 내용을 세 줄로 요약하세요.",
+        ])
+
+    @staticmethod
+    def _agent_design_fix_task(score: int, diffs: List[str], diff_stat: str, summary: str) -> str:
+        """사전 비교 미달 고치기 지시: 레퍼런스와의 차이·바꾼 파일·앞 실행 요약만 준다"""
+        return "\n".join([
+            "이 저장소의 AGENTS.md 규칙을 따르세요.",
+            "",
+            "## 앞 실행에서 한 작업 (요약)",
+            summary.strip()[-1500:] or "(요약 없음)",
+            "",
+            "## 지금까지 바꾼 파일 (git diff --stat)",
+            diff_stat.strip() or "(없음)",
+            "",
+            f"## 레퍼런스와 비교했더니 {score}점입니다(목표 {DESIGN_TARGET_SCORE}점, 최소 {design_ref.PASS_SCORE}점). 아래 차이를 레퍼런스 값대로 고치세요",
+            *(f"- {d}" for d in diffs),
+            "",
+            "## 해야 할 일",
+            "- 작업은 이미 대부분 끝났습니다. AGENTS.md 말고 문서(ROADMAP·인수인계)는 다시 읽지 말고, 차이에 해당하는 화면 파일만 열어 고치세요.",
+            "- 기준 값은 docs/design/reference.json에 있습니다. docs/DESIGN.md와 docs/design/은 바꾸지 마세요(서버가 되돌립니다).",
             "- 고친 뒤 {checks}를 실행해 통과시키세요.",
             E2E_RULE,
             WEB_RULE,
@@ -635,6 +666,8 @@ class DevelopmentAgent(BaseAgent):
         if not ref or DESIGN_SELF_ROUNDS <= 0:
             return changed, None
         verdict = None
+        # 고치기 회차가 요약을 덮어쓰기 전에 원래 작업 요약을 잡아 둔다
+        summary = getattr(self, "_last_result", "")
         for round_no in range(DESIGN_SELF_ROUNDS + 1):
             keep = Path(tempfile.mkdtemp(prefix="design-self-"))
             try:
@@ -650,8 +683,10 @@ class DevelopmentAgent(BaseAgent):
             # 목표와 최소 통과 모두 90점 (2026-12-22 대표 결정)
             if score >= DESIGN_TARGET_SCORE or round_no == DESIGN_SELF_ROUNDS:
                 return changed, verdict
-            retry = (f"{agent_task}\n\n## 레퍼런스와 비교했더니 {score}점입니다(목표 {DESIGN_TARGET_SCORE}점, 최소 {design_ref.PASS_SCORE}점). 아래 차이를 레퍼런스 값대로 고치세요\n"
-                     + "\n".join(f"- {d}" for d in diffs))
+            # 처음 작업 지시 전체 대신 차이·바꾼 파일·앞 실행 요약만 준다 (검사 고치기 회차와 같은 까닭: 문서부터 다시 읽지 않게)
+            stat = await asyncio.to_thread(subprocess.run, ["git", "diff", "--stat", "HEAD"], cwd=repo_path,
+                                           capture_output=True, text=True)
+            retry = self._agent_design_fix_task(score, diffs, f"{stat.stdout}\n바뀐 파일: {', '.join(changed)}", summary)
             try:
                 changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, "screen", time_limit=time_limit)))
             except RuntimeError as e:
@@ -712,7 +747,7 @@ class DevelopmentAgent(BaseAgent):
                 await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task,
                                     merge_default=conflict, allow_workflows=self._is_ci_task(issue["title"], failures),
                                     docs_only=onboarding.step_of(issue.get("body")) != 0, time_limit=FIX_TIME_LIMIT,
-                                    discard_on_timeout=True)
+                                    discard_on_timeout=True, key=f"{repo}#{issue_number}")
             except Exception as e:
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 # 멈춤 코멘트만으로는 원인을 알 수 없어 이유를 이슈에 남긴다 (긴 git 출력은 앞부분만)
@@ -784,7 +819,7 @@ class DevelopmentAgent(BaseAgent):
         try:
             changed = await self._publish(owner, name, token, branch, [], f"fix: 이슈 #{issue_number} 병합 뒤 기본 브랜치 CI 실패 수정",
                                           False, system, task, allow_workflows=self._is_ci_task(issue["title"], failures),
-                                          time_limit=FIX_TIME_LIMIT, discard_on_timeout=True)
+                                          time_limit=FIX_TIME_LIMIT, discard_on_timeout=True, key=f"{repo}#{issue_number}")
             base = await self.gh("default_branch", repo)
             pr = await self.gh("create_pr", repo, title=f"fix: 이슈 #{issue_number} 병합 뒤 CI 실패 수정",
                                body=self._pr_body(issue_number, changed), head=branch, base=base)

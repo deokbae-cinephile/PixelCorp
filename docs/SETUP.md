@@ -186,6 +186,7 @@ pixelcorp on && pixelcorp open
 | `LLM_REQUIRED_PRESET` | 설정 창에서 preset을 고르지 않은 역할이 요청에 실을 preset(LM Studio에 없는 이름이면 싣지 않음) | 빈 값(그러면 `Qwen4 35B A3B`) |
 | `LLM_BASE_URL`, `LLM_API_KEY` | LM Studio 주소와 키 | `http://localhost:1234/v1`, `lm-studio` |
 | `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델 미리 올려 두기와 그때의 문맥 길이 | `0`, `131072` |
+| `MODEL_RELOAD_HOURS` | 개발 실행 전 모델을 다시 올리는 간격(시간, 다시 올릴 때 문맥은 `MODEL_CONTEXT_LENGTH`). `0`이면 끔 | `3` |
 | `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` | 한 번 답의 최대 토큰과 온도(preset을 쓰면 온도는 안 보냄) | `32768`, `0.7` |
 | `LLM_TIMEOUT_SECONDS`, `LLM_THINK_LIMIT_SECONDS` | LLM 호출 제한 시간, 생각만 하다 넘기면 다시 묻는 시간 | `1200`, `150` |
 
@@ -198,7 +199,7 @@ pixelcorp on && pixelcorp open
 | `AGENT_LLM_URL` | 컨테이너에서 LM Studio로 닿는 주소 | `http://host.docker.internal:1234/v1` |
 | `AGENT_TIMEOUT_SECONDS`, `AGENT_FIX_TIMEOUT_SECONDS` | 실행 한 번, PR 수정 한 번의 제한 시간 | `2400`, `1200` |
 | `AGENT_CONTEXT_TOKENS`, `AGENT_OUTPUT_TOKENS` | OpenCode의 문맥 한도와 출력 한도 | `100000`, `8192` |
-| `AGENT_COMPACT_AT_PERCENT` | OpenCode가 대화를 요약하기 시작하는 지점(문맥 한도의 %) | `75` |
+| `AGENT_COMPACT_AT_PERCENT` | OpenCode가 대화를 요약하기 시작하는 지점(문맥 한도의 %) | `50` |
 | `AGENT_WORKSPACE_ROOT`, `DESIGNER_WORKSPACE_ROOT` | 작업 폴더(홈 아래여야 colima가 연결) | `workspaces/`, `workspaces-designer/` |
 | `LOCAL_CHECK`, `LOCAL_FIX_ROUNDS` | 푸시 전 검사와 실패 시 모델 수정 횟수 | `1`, `2` |
 | `LOCAL_CHECK_IMAGE`, `LOCAL_CHECK_JAVA_IMAGE`, `LOCAL_CHECK_TIMEOUT_SECONDS` | 검사 이미지(JS, Java)와 제한 시간 | `node:22-bookworm`, `AGENT_IMAGE` 값, `1200` |

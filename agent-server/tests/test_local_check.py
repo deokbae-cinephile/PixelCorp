@@ -203,5 +203,6 @@ async def test_화면_작업은_PR_전에_레퍼런스와_비교해_미달이면
         changed, verdict = await agent._design_self_check(tmp_path, ["a.tsx"], "목록 화면", "할 일", "", None)
     assert verdict[0] >= design_ref.PASS_SCORE
     retry = agent._run_agent.await_args.args[1]
-    assert "할 일" in retry and "본문 시작 위치" in retry
+    # 처음 작업 지시 전체가 아니라 차이 목록만 주는 짧은 지시로 고친다
+    assert not retry.startswith("할 일") and "본문 시작 위치" in retry
     assert set(changed) == {"a.tsx", "src/app/page.tsx"}

@@ -797,3 +797,35 @@ def test_prettierignore가_심볼릭_링크면_쓰지_않는다(tmp_path):
     (tmp_path / ".prettierignore").symlink_to(target)
     assert design_ref.ignore_in_formatter(tmp_path) == []
     assert target.read_text() == "원래\n"
+
+
+@pytest.mark.asyncio
+async def test_실행기에_이슈_key를_넘겨_종료로_옮기면_멈출_수_있게_한다(development_agent, tmp_path):
+    """orchestrator가 agent_runner.cancel("저장소#번호")로 돌던 실행기를 멈춘다"""
+    development_agent.workspace = Mock()
+    run = Mock(return_value=Mock(ok=True, changed=["a.ts"], result="", timed_out=False))
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch("agent_runner.run", run), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        await development_agent._publish("o", "r", "t", "agent/issue-3-x", [], "feat: x", True, "", "작업 지시", key="o/r#3")
+    assert run.call_args.kwargs.get("key") == "o/r#3"
+
+
+@pytest.mark.asyncio
+async def test_사전_비교_고치기는_짧은_지시로_준다(tmp_path):
+    """처음 작업 지시 전체를 다시 주면 문서부터 다시 읽는다: 차이·바꾼 파일·앞 실행 요약만 준다"""
+    import json
+    from agents.development import DevelopmentAgent
+    ref = {"background": "rgb(27, 27, 27)", "font": "Pretendard", "header_height": 74, "content_left": 100,
+           "nav_count": 7, "nav_labels": ["예능"], "nav_icons": 2}
+    (tmp_path / "docs" / "design").mkdir(parents=True)
+    (tmp_path / "docs" / "design" / "reference.json").write_text(json.dumps({"desktop": ref}), encoding="utf-8")
+    agent = DevelopmentAgent(Mock(), Mock())
+    agent._last_result = "헤더를 만들었습니다"
+    agent._run_agent = AsyncMock(return_value=["src/app/page.tsx"])
+    agent._check_and_fix = AsyncMock(side_effect=lambda path, changed, *a, **k: changed)
+    with patch("design_ref.capture_app", side_effect=[{**ref, "content_left": 20, "nav_count": 2}, dict(ref)]):
+        await agent._design_self_check(tmp_path, ["a.tsx"], "목록 화면", "처음 작업 지시 전체", "", None)
+    retry = agent._run_agent.await_args.args[1]
+    assert "처음 작업 지시 전체" not in retry
+    assert "git diff --stat" in retry and "헤더를 만들었습니다" in retry and "CI에 맡기세요" in retry

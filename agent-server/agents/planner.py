@@ -21,6 +21,8 @@ logger = get_logger("planner")
 
 # 기획서에 넣는 앞선 기획서·이슈 본문의 최대 글자 수 (모델 문맥을 넘지 않게)
 TEXT_LIMIT = 6000
+# 기획서를 쓰다 생각만 하고 끊겼을 때 다시 물으며 붙이는 말
+PLAN_RETRY_NOTE = "생각은 짧게 하고 바로 기획서를 쓰세요"
 # 서버가 틀대로 만드는 문서 작업(ROADMAP·기본 문서)의 기획서: 이슈 본문이 이미 할 일을 다 정해 두었다
 DOCS_PLAN = (
     "### 목표\n이슈 본문에 적힌 프로젝트 문서를 틀대로 작성합니다.\n\n"
@@ -182,11 +184,19 @@ class PlannerAgent(BaseAgent):
             previous = kickoff.latest_plan(comments)
             if previous:
                 parts.append(f"# 앞선 기획서\n{previous[:TEXT_LIMIT]}")
-        response = await self.llm.chat(
-            [{"role": "system", "content": self.system_with_rules(self.PLAN, rules)}, {"role": "user", "content": "\n\n".join(parts)}],
-            model=self.model, preset=self.preset,
-        )
-        return kickoff.clean_response(response)
+        system = self.system_with_rules(self.PLAN, rules)
+        user = "\n\n".join(parts)
+        response = await self.llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                       model=self.model, preset=self.preset)
+        plan = kickoff.clean_response(response)
+        # 생각만 하다 끊겨 비었으면 짧게 생각하라며 한 번 더 쓴다 (전에는 바로 멈춰 대표가 '다시 진행'을 눌러야 했다)
+        if not plan and getattr(self.llm, "think_cut", False) is True:
+            logger.warning("기획서를 쓰다 생각만 하고 끊겨 한 번 더 씁니다")
+            response = await self.llm.chat(
+                [{"role": "system", "content": system}, {"role": "user", "content": f"{user}\n\n{PLAN_RETRY_NOTE}"}],
+                model=self.model, preset=self.preset)
+            plan = kickoff.clean_response(response)
+        return plan
 
     @staticmethod
     def _issue_text(issue: Dict[str, Any]) -> str:

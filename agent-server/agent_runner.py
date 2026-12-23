@@ -16,11 +16,11 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 import local_check
 import policy
-from llm.client import MODEL_LOCK, ensure_preset, free_other_models, required_preset
+from llm.client import MODEL_LOCK, ensure_preset, free_other_models, reload_if_stale, required_preset
 from logger import get_logger
 
 logger = get_logger("agent_runner")
@@ -49,15 +49,16 @@ CONTEXT_TOKENS = int(os.getenv("AGENT_CONTEXT_TOKENS", "100000"))
 
 
 def _compaction_buffer() -> str:
-    """OpenCode가 대화를 요약하기 시작할 지점: 문맥 한도의 AGENT_COMPACT_AT_PERCENT%(기본 75).
-    OpenCode는 '비워 둘 몫(buffer)'으로 받으므로 100에서 뺀 값을 넘긴다 (2026-12-22 대표 결정, 전에는 기본 85%)"""
+    """OpenCode가 대화를 요약하기 시작할 지점: 문맥 한도의 AGENT_COMPACT_AT_PERCENT%(기본 50).
+    OpenCode는 '비워 둘 몫(buffer)'으로 받으므로 100에서 뺀 값을 넘긴다
+    (2026-12-23 실측: 문맥이 6만 토큰을 넘으면 요청당 48초, 4만 이하는 13~22초라 75에서 50으로 낮춤)"""
     try:
-        at = int(os.getenv("AGENT_COMPACT_AT_PERCENT", "75"))
+        at = int(os.getenv("AGENT_COMPACT_AT_PERCENT", "50"))
     except ValueError:
-        at = 75
+        at = 50
     # 1~99%만 받는다 (OpenCode의 buffer 형식). 벗어나면 기본값
     if not 1 <= at <= 99:
-        at = 75
+        at = 50
     return f"{100 - at}%"
 # 한 번 답의 출력 한도(생각 포함). qwen이 본문 없이 생각만 한도까지 이어 가는 일이 있어(리허설 #11, 16384토큰에 약 5분)
 # 짧게 둔다. 한도에 닿으면 OpenCode가 "작게 나눠 하라"며 이어서 진행한다
@@ -76,6 +77,21 @@ class RunResult:
     result: str = ""
     # 제한 시간이 다 돼 끊었는지 (그때까지 바꾼 파일은 changed에 있다)
     timed_out: bool = False
+
+
+# 돌고 있는 실행의 key(저장소#번호)와 취소 표시. 대표가 카드를 종료로 옮기면 orchestrator가 cancel(key)를 부른다
+_RUNNING: Set[str] = set()
+_CANCELLED: Set[str] = set()
+CANCELLED_SUMMARY = "대표가 이슈를 종료로 옮겨 실행을 멈췄습니다(바꾼 파일은 가져오지 않음)."
+
+
+def cancel(key: str) -> bool:
+    """그 key로 도는 실행을 멈추게 표시한다 (감시 루프가 보고 컨테이너를 멈춘다). 돌고 있지 않으면 표시하지 않고 False"""
+    if key not in _RUNNING:
+        return False
+    _CANCELLED.add(key)
+    logger.info(f"실행 취소를 요청했습니다({key})")
+    return True
 
 
 # 컨테이너가 끝났는지 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 끝나면 바로 넘어간다
@@ -249,21 +265,35 @@ def apply_back(staged: Path, repo_path: Path) -> List[str]:
     return sorted(set(changed))
 
 
-def run(repo_path: Path, task: str, model: str, role: str = "developer", time_limit: Optional[int] = None) -> RunResult:
+def run(repo_path: Path, task: str, model: str, role: str = "developer", time_limit: Optional[int] = None,
+        key: str = "") -> RunResult:
     """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다
     (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, designer=디자인 기준 작성. 모델은 모두 qwen).
     모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다.
-    time_limit: 이 실행의 제한 시간(초). 없으면 AGENT_TIMEOUT_SECONDS (QA 수정은 짧게 준다)"""
-    # preset은 역할 설정 값을 요청마다 싣는다(opencode_config). LM Studio 기본 preset 확인은 하지 않는다 (v4.0.0)
-    with MODEL_LOCK:
-        free_other_models(model)
-        result = _run_once(repo_path, task, model, role, time_limit=time_limit)
-        if not result.ok and _LOAD_FAILED in result.summary:
-            logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
-            time.sleep(LOAD_RETRY_SECONDS)
+    time_limit: 이 실행의 제한 시간(초). 없으면 AGENT_TIMEOUT_SECONDS (QA 수정은 짧게 준다).
+    key: 저장소#번호. 주면 cancel(key)로 중간에 멈출 수 있다"""
+    if key:
+        _RUNNING.add(key)
+    try:
+        # preset은 역할 설정 값을 요청마다 싣는다(opencode_config). LM Studio 기본 preset 확인은 하지 않는다 (v4.0.0)
+        with MODEL_LOCK:
+            # 잠금을 기다리는 사이 취소됐으면 시작하지 않는다
+            if key in _CANCELLED:
+                return RunResult(False, CANCELLED_SUMMARY)
+            # 오래 켜 둔 모델은 느려져 실행 전에 다시 올린다 (MODEL_RELOAD_HOURS)
+            reload_if_stale(model)
             free_other_models(model)
-            result = _run_once(repo_path, task, model, role, time_limit=time_limit)
-    return result
+            result = _run_once(repo_path, task, model, role, time_limit=time_limit, key=key)
+            if not result.ok and _LOAD_FAILED in result.summary and key not in _CANCELLED:
+                logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
+                time.sleep(LOAD_RETRY_SECONDS)
+                free_other_models(model)
+                result = _run_once(repo_path, task, model, role, time_limit=time_limit, key=key)
+        return result
+    finally:
+        # 끝난 실행의 표시는 지운다 (같은 이슈를 다시 개발로 옮겼을 때 바로 멈추지 않게)
+        _RUNNING.discard(key)
+        _CANCELLED.discard(key)
 
 
 # 헤맴 감지 기준
@@ -315,9 +345,9 @@ def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: Di
     return ""
 
 
-def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = None) -> str:
+def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = None, key: str = "") -> str:
     """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 마무리 지시 말고 최대 MAX_STEERS번).
-    결과: "done"(끝남), "timeout"(시간 초과)"""
+    결과: "done"(끝남), "timeout"(시간 초과), "cancelled"(key가 취소됨)"""
     limit = time_limit or TIMEOUT_SECONDS
     # 마무리 지시는 제한 시간의 4분의 3에서 보낸다 (기본 40분이면 30분, PR 수정 20분이면 15분)
     wrap_up = min(WRAP_UP_SECONDS, limit * 0.75)
@@ -330,6 +360,12 @@ def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = Non
             return "done"
         except subprocess.TimeoutExpired:
             pass
+        if key and key in _CANCELLED:
+            # 컨테이너를 멈추면 docker run도 끝난다 (--rm이라 컨테이너는 지워진다)
+            subprocess.run(["docker", "stop", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=60)
+            proc.kill()
+            logger.info(f"취소 표시를 보고 실행기를 멈췄습니다({key})")
+            return "cancelled"
         now = time.time()
         if now - start > limit:
             proc.kill()
@@ -367,7 +403,8 @@ def _cleanup_stale(folder: Path) -> None:
             pass
 
 
-def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Optional[int] = None) -> RunResult:
+def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Optional[int] = None,
+              key: str = "") -> RunResult:
     _cleanup_stale(repo_path.parent)
     staged = local_check.stage_source(repo_path)
     cfg = repo_path.parent / f".agent-cfg-{uuid.uuid4().hex[:8]}"
@@ -385,7 +422,11 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
         cmd += [DESIGNER_IMAGE if role in BROWSER_ROLES else IMAGE, "sh", "/task/run.sh"]
-        timed_out = _watch(cmd, cfg, role, time_limit) == "timeout"
+        outcome = _watch(cmd, cfg, role, time_limit, key=key)
+        if outcome == "cancelled":
+            # 종료로 옮긴 이슈의 변경은 작업 폴더로 가져오지 않는다 (apply_back 건너뜀)
+            return RunResult(False, CANCELLED_SUMMARY)
+        timed_out = outcome == "timeout"
         if timed_out:
             # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림). 푸시 전 검사가 이 변경을 이어받는다
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)

@@ -66,6 +66,35 @@ def free_other_models(model: str) -> None:
         logger.warning(f"모델 정리를 하지 못했습니다(그대로 진행): {e}")
 
 
+# 마지막으로 모델을 다시 올린 때(time.monotonic). None이면 서버가 켜진 뒤 아직 안 올려 언제 올렸는지 모른다
+_last_reload: Optional[float] = None
+
+
+def reload_if_stale(model: str) -> bool:
+    """LM Studio를 내리지 않고 오래 쓰면 점점 느려져(47토큰/초 → 다시 올리면 61토큰/초, 2026-12-23 실측)
+    마지막으로 올린 뒤 MODEL_RELOAD_HOURS(기본 3)시간이 지났으면 내렸다 같은 문맥 길이(MODEL_CONTEXT_LENGTH)로 다시 올린다.
+    MODEL_LOCK을 잡은 쪽에서 부른다. 0이면 끈다. 실패해도 경고만 남기고 넘어간다. 다시 올렸으면 True"""
+    global _last_reload
+    try:
+        hours = float(os.getenv("MODEL_RELOAD_HOURS", "3"))
+    except ValueError:
+        hours = 3.0
+    now = time.monotonic()
+    if hours <= 0 or (_last_reload is not None and now - _last_reload < hours * 3600):
+        return False
+    # 실패해도 시각을 남긴다: 실행마다 다시 시도해 시간을 쓰지 않게 (내려간 모델은 다음 요청이 자동으로 올린다)
+    _last_reload = now
+    context = os.getenv("MODEL_CONTEXT_LENGTH", "131072")
+    try:
+        subprocess.run([_lms(), "unload", "--all"], capture_output=True, timeout=120, check=True)
+        subprocess.run([_lms(), "load", model, "--context-length", context, "-y"], capture_output=True, timeout=600, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning(f"모델을 다시 올리지 못했습니다(그대로 진행): {e}")
+        return False
+    logger.info(f"모델을 다시 올렸습니다({model}, 문맥 {context}, {hours:g}시간마다)")
+    return True
+
+
 # LLM_REQUIRED_PRESET을 정하면 모델이 그 추론 preset을 LM Studio의 기본 preset으로 쓰는지 확인한다 (생각 길이 상한 등을 고정하려는 경우).
 # preset은 추론 설정이라 lms load로 고를 수 없어, 쓰기 전에 지정돼 있는지 확인만 한다.
 # 기본은 빈 값(확인하지 않음): 모델 이름만 바꾸면 바로 쓸 수 있게 한다 (v3.1.0. 그 전에는 기본이 "Qwen4 35B A3B"였다)
@@ -186,6 +215,8 @@ class LLMClient:
         # 본문 없이 생각만 이 시간(초)을 넘기면 끊는다. 생각하기를 끌 수 없는 모델이 한도(32768토큰, 약 8분 반)까지
         # 생각만 하다 빈손으로 끝나는 일이 잦아, 일찍 끊고 호출한 쪽이 "짧게 생각하라"며 다시 묻게 한다. 0이면 끄기
         self.think_limit = float(os.getenv("LLM_THINK_LIMIT_SECONDS", "150"))
+        # 마지막 응답이 생각만 하다 끊겨 빈 것인지 (호출한 쪽이 그냥 빈 응답과 구분해 다시 묻게)
+        self.think_cut = False
     
     async def chat(self, messages: List[Dict[str, str]], model: str = None, preset: Optional[str] = None) -> str:
         """채팅 완료 (지수 백오프 재시도). preset: 역할 설정의 preset (요청 본문에 싣는다).
@@ -204,7 +235,8 @@ class LLMClient:
             await asyncio.to_thread(ensure_preset, model)
 
         last_error = None
-        
+        self.think_cut = False
+
         for attempt in range(self.max_retries):
             try:
                 # 비동기 클라이언트로 호출해 응답 대기 중에도 이벤트 루프(WebSocket·API)가 멈추지 않게 한다
@@ -272,6 +304,7 @@ class LLMClient:
                 if self.think_limit and not parts and time.monotonic() - started > self.think_limit:
                     # 연결을 끊으면 LM Studio도 생성을 멈춘다
                     logger.warning(f"본문 없이 생각만 {int(self.think_limit)}초를 넘겨 끊었습니다 (모델: {model})")
+                    self.think_cut = True
                     return ""
         finally:
             await stream.close()
