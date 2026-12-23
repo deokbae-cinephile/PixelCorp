@@ -20,10 +20,9 @@
 | `POST /api/projects/next-stage` | 손으로 종료해 멈춘 단계 다음을 시작 |
 | `POST /api/onboarding` | 기존 저장소의 프로젝트 문서 작성만 시작 |
 | `GET /api/repos` | 계정의 저장소 목록 |
-| `GET·PUT /api/settings` | 개발자 모델·preset |
 | `GET /api/kickoff/questions` | 답을 기다리는 착수 질문 |
 | `POST /api/kickoff/answer` | 착수 질문에 답하기 |
-| `GET /api/status` | 비서·지금 하는 일용 현황 |
+| `GET /api/status` | 지금 하는 일용 현황 |
 | `GET /api/issue-activity` | 상세 창의 진행 기록·소요 시간 |
 | `GET /api/repo-health` | 저장소 점검 결과 |
 | `GET /api/design-qa/{owner}/{name}/{number}/{file}` | 디자인 QA 캡처 |
@@ -80,13 +79,7 @@
 - 멈춘 단계가 없거나(이미 다음 단계를 시작함) 시작하지 못하면 409.
 
 ### `GET /api/repos`
-`{repos: [{name, full_name, private, known}]}`. `known: false`면 등록 창의 이슈 탭이 레파지토리 양식을 함께 보인다.
-
-## 설정 (`GET·PUT /api/settings`)
-
-역할은 `developer` 하나.
-- `GET`: `{roles: {developer: {model, preset}}, models: [...], presets: [...], defaults: {model, preset}}`. `models`는 LM Studio에 설치된 대화 모델(임베딩 모델은 뺌, 꺼져 있으면 빈 목록), `presets`는 `~/.lmstudio/config-presets/`의 preset 이름.
-- `PUT`: 본문 `{roles: {developer: {model?, preset?}}}`. 모르는 역할·빈 값은 무시한다. `agent-server/settings.json`에 저장하고 다음 실행부터 쓴다.
+`{repos: [{name, full_name, private, known}]}`. 앱 자신의 저장소(git 원격 `origin`의 저장소 이름, 원격이 없으면 폴더 이름)는 뺀다. `known: false`면 등록 창의 이슈 탭이 레파지토리 양식을 함께 보인다.
 
 ## 착수 질문
 

@@ -5,8 +5,7 @@ const REPO = 'acme/movie';
 const issue = (stage: string, stopped = false) => ({ id: 1, title: '검색', stage, repo: REPO, labels: [], priority: '보통', body: '', stopped });
 const EMPTY: Record<string, unknown> = {
   '/api/kickoff/questions': { questions: [] },
-  '/api/status': { llm: 'healthy', current: null, queued: [], deliveries: [] },
-  '/api/repo-health': { checked_at: '', repos: [] }
+  '/api/status': { llm: 'healthy', current: null, queued: [], deliveries: [] }
 };
 
 /** list: 지금 서버가 줄 이슈, onMove: 단계 변경 요청에 줄 응답 */

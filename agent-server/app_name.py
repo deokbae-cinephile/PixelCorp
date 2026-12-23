@@ -5,12 +5,26 @@
 """
 
 import os
+import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 
 def folder() -> str:
     """프로젝트 폴더 이름 (이 서비스 저장소를 가리키는 식별자로도 쓴다)"""
     return Path(__file__).resolve().parents[1].name
+
+
+@lru_cache(maxsize=1)
+def repo() -> str:
+    """이 서비스의 GitHub 저장소 이름 (git 원격 origin 기준, 원격이 없으면 폴더 이름)"""
+    try:
+        url = subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[1]), "remote", "get-url", "origin"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        url = ""
+    # https://…/이름.git 과 git@…:계정/이름 모두 마지막 조각이 저장소 이름이다
+    return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") or folder()
 
 
 def get() -> str:

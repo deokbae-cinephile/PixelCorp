@@ -728,8 +728,8 @@ async def test_다음_단계를_시작하지_못하면_계획_이슈에_사유�
 
 # --- 1단계 작업은 리뷰 없이 CI만 보고, 단계가 끝나면 바로 다음 단계로 간다 ---
 def test_작업_이슈의_단계를_본문으로_안다():
-    assert pf.item_stage("<!-- plan-item: parent=1 order=2 -->\n작업\n\n#1 계획의 2번째 작업") == 1
-    assert pf.item_stage("<!-- plan-item: parent=1 order=9 -->\n작업\n\n#1 계획 2단계의 1번째 작업") == 2
+    assert pf.item_stage("<!-- plan-item: parent=1 order=2 -->\n작업\n\n#1 계획의 두 번째 작업") == 1
+    assert pf.item_stage("<!-- plan-item: parent=1 order=9 -->\n작업\n\n#1 계획 2단계의 첫 번째 작업") == 2
     assert pf.item_stage("그냥 이슈") is None
 
 
@@ -761,3 +761,8 @@ async def test_디자인_기준을_쓰는_동안은_현황에_따로_알린다()
         await orch._project_steps("o/r", 5)
     assert seen["during"] == [orch.issue_key("o/r", 5)]
     assert orch.status()["designing"] == []
+
+
+@pytest.mark.parametrize("n, text", [(1, "첫 번째"), (2, "두 번째"), (11, "열한 번째"), (20, "스무 번째"), (21, "스물한 번째")])
+def test_차례는_우리말로_쓴다(n, text):
+    assert pf.ordinal(n) == text

@@ -35,7 +35,7 @@ describe('IssueDetailModal 진행 기록', () => {
       />
     );
     expect(await screen.findByText('🎨 디자인 문서')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /GitHub에서 보기/ })).toHaveAttribute('href', 'https://github.com/o/r/issues/7#issuecomment-1');
+    expect(screen.getByRole('link', { name: /^GitHub\s*\(새 창\)/ })).toHaveAttribute('href', 'https://github.com/o/r/issues/7#issuecomment-1');
     expect(screen.queryByText(/아주 긴 본문 내용/)).not.toBeInTheDocument();
     // 상세 내용도 숨은 표식 없이 보인다
     expect(screen.getByRole('region', { name: '상세 내용' })).toHaveTextContent(/^작업 설명$/);

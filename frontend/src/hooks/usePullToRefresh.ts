@@ -32,13 +32,14 @@ export function usePullToRefresh(
     let startY: number | null = null;
     let offset = 0;
     let armedNow = false;
-    const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    // 터치를 시작할 때 한 번만 읽는다 (움직일 때마다 묻지 않게)
+    let reducedMotion = false;
 
     // 화면을 offset만큼 내리고, 화살표는 당긴 만큼 돌린다
     const place = (y: number, transition: string) => {
       const content = contentRef.current;
       const indicator = indicatorRef.current;
-      const motion = reduced() ? 'none' : transition;
+      const motion = reducedMotion ? 'none' : transition;
       if (content) {
         content.style.transition = motion;
         content.style.transform = `translate3d(0, ${y}px, 0)`;
@@ -60,6 +61,7 @@ export function usePullToRefresh(
       // 맨 위에 있을 때만 당기기로 본다 (스크롤 중간의 아래 끌기는 보통 스크롤)
       startY = window.scrollY <= 0 && !busyRef.current && !fromHandle ? e.touches[0].clientY : null;
       offset = 0;
+      reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     };
     const move = (e: TouchEvent) => {
       if (startY === null) return;
@@ -69,7 +71,10 @@ export function usePullToRefresh(
         setArmedOnce(false);
         return;
       }
-      offset = Math.min(Math.max(0, e.touches[0].clientY - startY) * RESISTANCE, MAX_OFFSET);
+      const next = Math.min(Math.max(0, e.touches[0].clientY - startY) * RESISTANCE, MAX_OFFSET);
+      // 위치가 그대로면(맨 위에서 위로 미는 스크롤, 최대까지 당긴 상태) 스타일을 다시 쓰지 않는다
+      if (next === offset) return;
+      offset = next;
       // 손가락을 따라가는 동안에는 곡선 없이 바로 옮긴다
       place(offset, 'none');
       setArmedOnce(offset >= PULL_THRESHOLD);

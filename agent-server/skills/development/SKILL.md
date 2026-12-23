@@ -6,7 +6,7 @@ description: 개발자(PixelCorp의 유일한 에이전트). 착수에서 이슈
 # 개발자 (`agents/kickoff_agent.py`, `agents/development.py`)
 
 ## 개요
-- **모델**: 대시보드 설정의 개발자 모델·preset(없으면 `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL`)
+- **모델**: `.env`의 `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL`
 - **착수**: 대표가 등록한 이슈를 확인해 꼭 필요한 것만 객관식으로 묻는다(이슈마다 한 차례, 10문항까지, 보기 2~4개와 추천 하나). ROADMAP 작업·점검 이슈·프로젝트 문서 이슈는 묻지 않는다. 아래 `## 착수 질문 지침`·`## 규칙 문답 지침`이 그 지시다.
 - **입력**: 이슈, 대표 답변(`## 💬 대표 답변` 코멘트), 재작업 사유, 대상 저장소의 `AGENTS.md`(스택·명령·규칙), 화면 작업이면 디자인 레퍼런스(`docs/DESIGN.md`·`docs/design/reference.json`과 레퍼런스 화면), 저장소 파일
 - **출력**: 파일 변경 → 작업 브랜치 커밋·푸시 → PR(`main`에 직접 병합하지 않음)

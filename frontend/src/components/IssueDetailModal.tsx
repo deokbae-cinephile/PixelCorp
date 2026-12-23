@@ -280,7 +280,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
                     <>
                       {' '}
                       <a href={c.url} target="_blank" rel="noreferrer" className="underline text-crt-fg">
-                        GitHub에서 보기<span className="sr-only"> (새 창)</span>
+                        GitHub<span className="sr-only"> (새 창)</span>
                       </a>
                     </>
                   )}

@@ -10,7 +10,6 @@ vi.mock('../../services/api', () => ({
   api: {
     getIssues: vi.fn().mockResolvedValue({ issues: [], failedRepos: [] }),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
-    getRepoHealth: vi.fn().mockResolvedValue({ checked_at: '', repos: [] }),
     getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getRepos: vi.fn().mockResolvedValue([]),
     createIssue: vi.fn(),

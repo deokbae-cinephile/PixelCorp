@@ -35,11 +35,8 @@ os.environ["AGENT_RESULTS_DB"] = os.path.join(tempfile.mkdtemp(prefix="ihd-resul
 
 # 개발자 기기의 .env에 적힌 모델 이름이 테스트 결과에 영향을 주지 않도록 비워 둔다
 # (빈 값이면 "지정 안 됨"으로 취급되고, load_dotenv도 덮어쓰지 않는다. 필요한 테스트는 monkeypatch로 지정한다)
-for _name in ("AGENT_MODEL", "DEVELOPMENT_MODEL", "DEFAULT_MODEL"):
+for _name in ("AGENT_MODEL", "DEVELOPMENT_MODEL", "DEFAULT_MODEL", "LLM_REQUIRED_PRESET"):
     os.environ[_name] = ""
-
-# 이 기기의 설정 창에서 고른 모델·preset(settings.json)도 읽지 않게 임시 파일을 쓴다
-os.environ["SETTINGS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-settings-"), "settings.json")
 
 # 이슈 등록 테스트가 진짜 known_repos.json에 저장소를 남기지 않도록 임시 파일을 쓴다
 os.environ["KNOWN_REPOS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-test-"), "known_repos.json")

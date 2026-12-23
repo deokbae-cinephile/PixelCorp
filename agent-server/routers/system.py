@@ -1,5 +1,5 @@
 """
-서버 상태 API: 루트, 헬스 체크, 비서용 현황, 실시간 WebSocket
+서버 상태 API: 루트, 헬스 체크, 대시보드용 현황, 실시간 WebSocket
 """
 
 import asyncio
@@ -30,7 +30,7 @@ async def root():
 
 @router.get("/api/status")
 async def get_status(api_key: str = Depends(verify_api_key)):
-    """대시보드 비서용 현황: LLM 서버 상태와 오케스트레이터 작업 현황 (실행 중·대기·PR 감시)"""
+    """대시보드 대시보드용 현황: LLM 서버 상태와 오케스트레이터 작업 현황 (실행 중·대기·PR 감시)"""
     from health import check_llm_connection
 
     llm = await asyncio.to_thread(check_llm_connection)

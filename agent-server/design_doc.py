@@ -2,7 +2,7 @@
 디자인 기준 작성: qwen이 브라우저로 디자인 레퍼런스를 직접 열어 전체 레이아웃을 캡처하고 구조를 분석해
 docs/DESIGN.md를 쓴다 (v2.0.0, docs/WORKFLOW.md "새 프로젝트 자동 진행").
 
-개발자(대시보드 설정 창의 개발자 모델)가 새 프로젝트 준비 단계에서 직접 본다 (v2.0.0: 에이전트는 개발자 하나).
+개발자(.env의 개발자 모델)가 새 프로젝트 준비 단계에서 직접 본다 (v2.0.0: 에이전트는 개발자 하나).
 화면 작업에서 레퍼런스를 다시 보는 일은 개발 에이전트가 같은 캡처 순서(reference_steps)로 직접 한다.
 모델이 파일을 안 쓰고 답변으로만 결과를 내도 agent_runner가 마지막 답변을 결과로 받는다.
 """
@@ -54,7 +54,7 @@ def reference_steps(refs: List[str], target: str = "responsive") -> str:
 
 
 def model() -> str:
-    # 디자인 기준(DESIGN.md)도 개발자가 쓴다 (설정 창의 개발자 모델)
+    # 디자인 기준(DESIGN.md)도 개발자가 쓴다 (.env의 개발자 모델)
     import settings
     return settings.model_for("developer")
 

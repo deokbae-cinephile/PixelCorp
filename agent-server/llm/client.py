@@ -68,7 +68,7 @@ def free_other_models(model: str) -> None:
 
 # 마지막으로 모델을 다시 올린 때(time.monotonic). None이면 서버가 켜진 뒤 아직 안 올려 언제 올렸는지 모른다
 _last_reload: Optional[float] = None
-# 마지막으로 정한 문맥 길이로 올린 모델 (설정 창에서 모델을 바꿨는지 안다)
+# 마지막으로 정한 문맥 길이로 올린 모델 (모델 설정이 바뀌었는지 안다)
 _last_model: Optional[str] = None
 
 

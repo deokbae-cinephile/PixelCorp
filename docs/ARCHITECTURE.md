@@ -34,9 +34,9 @@
 main.py              앱 생성·시작/종료, 라우터 연결
 common.py            공용 설정(저장소 목록·버전·상수)
 app_name.py          앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)
-settings.py          개발자 모델·preset(settings.json, LM Studio 목록 읽기)
+settings.py          개발자 모델·preset(.env 값, LM Studio preset 목록 읽기)
 routers/             issues(이슈·목록 캐시·진행 기록·새 프로젝트), kickoff(착수 질문·답변),
-                     inspection(저장소 점검·자동 점검), settings(모델·preset), system(헬스·/api/status·/ws)
+                     inspection(저장소 점검·자동 점검), system(헬스·/api/status·/ws)
 orchestrator.py      작업 큐, 단계→에이전트, 연쇄 실행, PR 감시 시작, 멈춤 표시, 현황
   recovery.py        복구 순찰          after_merge.py  병합 뒤 종료·점검 이슈 처리
   project_flow.py    새 프로젝트 자동 진행·단계 이어 가기
@@ -72,7 +72,7 @@ tests/               pytest
 ## 화면 (`frontend/src/`)
 
 ```
-App.tsx                   고정 헤더·현황판, 당겨서 새로고침, WebSocket 연결(탭당 1개), 맨 위로 버튼
+App.tsx                   고정 헤더·현황판, 당겨서 새로고침, WebSocket 연결(탭당 1개), 이슈 등록·맨 위로 버튼
 components/
   AgentSummary            현황판(대기·착수·개발·QA·종료 5칸)
   NowWorking              지금 하는 일 한 줄
@@ -82,11 +82,10 @@ components/
   IssueModal              등록 창(이슈 / 레파지토리 탭)
   ProjectRegisterForm     레파지토리 탭 → POST /api/projects
   NewProjectFields        레파지토리 양식(앞 선택에 따라 칸이 차례로 보임)
-  Secretary               비서(이상·긴급·병목·점검 알림)
-  SettingsModal           개발자 모델·preset
+  PullToRefresh           당겨서 새로고침(당기는 상태를 안에만 둔다)
   ConnectionStatus, error/ErrorBoundary
 hooks/                    useWebSocket, useModalFocus, useBackToClose, usePullToRefresh
-services/                 api(Zod 검증·목록 보관), secretary·nowWorking(알림·문구 규칙), inspection(점검 알림),
+services/                 api(Zod 검증·목록 보관), nowWorking(문구 규칙),
                           projectForm(양식 규칙), stages(단계 이름), wsMessages, format, scroll
 styles/global.css         전역 스타일(CRT 테마)
 __tests__/                Vitest + Testing Library + axe
@@ -113,4 +112,4 @@ __tests__/                Vitest + Testing Library + axe
 
 - 로그: `logs/backend.log`, `logs/caddy.log`, `logs/watchdog.log`, `agent-server/logs/agent_server.log`
 - 헬스 체크: `GET /`(살아 있는지), `GET /health`(GitHub·LM Studio 포함), `/health/llm`, `/health/github`
-- 알림: 이슈 코멘트, 대시보드(착수 질문 패널·멈춤 배지·비서), 맥 알림
+- 알림: 이슈 코멘트, 대시보드(착수 질문 패널·멈춤 배지), 맥 알림

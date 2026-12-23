@@ -62,7 +62,7 @@ const pendingQuestionSchema = z.object({
   questions: z.array(kickoffQuestionSchema).min(1)
 });
 
-// 비서용 서버 현황: LLM 상태, 실행 중인 작업(없으면 null), 줄 선 이슈와 PR 감시 중인 이슈(둘 다 저장소#번호)
+// 서버 현황: LLM 상태, 실행 중인 작업(없으면 null), 줄 선 이슈와 PR 감시 중인 이슈(둘 다 저장소#번호)
 const serverStatusSchema = z.object({
   llm: z.string(),
   current: z
@@ -107,31 +107,7 @@ const issueActivitySchema = z.object({
   next_stage_ready: z.boolean().optional()
 });
 
-// 점검 화면: 저장소별 버전·PR 현황과 이상 항목 (등급 심각·경고·주의·정상)
-export const HEALTH_LEVELS = ['심각', '경고', '주의', '정상'] as const;
-const healthLevel = z.enum(HEALTH_LEVELS);
-const repoHealthSchema = z.object({
-  checked_at: z.string(),
-  repos: z.array(
-    z.object({
-      repo: z.string(),
-      url: z.string(),
-      version: z.string().nullable(),
-      release: z.string().nullable(),
-      open_pull_count: z.number(),
-      latest_pull: z
-        .object({ number: z.number(), title: z.string(), url: z.string(), state: z.string(), created_at: z.string() })
-        .nullable(),
-      ci: z.string().nullable(),
-      level: healthLevel,
-      findings: z.array(z.object({ level: healthLevel, text: z.string() }))
-    })
-  )
-});
-
 export type RepoInfo = z.infer<typeof repoInfoSchema>;
-export type HealthLevel = (typeof HEALTH_LEVELS)[number];
-export type RepoHealth = z.infer<typeof repoHealthSchema>;
 export type IssueActivity = z.infer<typeof issueActivitySchema>;
 
 /** 프로젝트 설정 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다. 유형·화면 대상과 고른 스택 */
@@ -161,16 +137,6 @@ export interface ProjectForm {
   component_docs?: string;
 }
 
-// 설정: 개발자의 모델과 preset (LM Studio 목록에서 고른다. 에이전트는 개발자 하나)
-const rolePickSchema = z.object({ model: z.string(), preset: z.string() });
-const settingsSchema = z.object({
-  roles: z.object({ developer: rolePickSchema }),
-  models: z.array(z.string()),
-  presets: z.array(z.string()),
-  defaults: z.object({ model: z.string(), preset: z.string() })
-});
-export type AgentSettings = z.infer<typeof settingsSchema>;
-export type AgentRole = keyof AgentSettings['roles'];
 export type ApiIssue = z.infer<typeof issueSchema>;
 /** 이슈 목록과, 이번에 다 읽지 못한 저장소 */
 export interface IssueList {
@@ -267,12 +233,7 @@ export const api = {
     return request(`/issue-activity?${query}`, issueActivitySchema);
   },
 
-  /** 저장소 점검 결과 */
-  async getRepoHealth(): Promise<RepoHealth> {
-    return request('/repo-health', repoHealthSchema);
-  },
-
-  /** 비서용 서버 현황 조회 */
+  /** 서버 현황 조회 (지금 하는 일) */
   async getStatus(): Promise<ServerStatus> {
     return request('/status', serverStatusSchema);
   },
@@ -316,16 +277,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ repo, issue_id: issueId, priority })
     });
-  },
-
-  /** 역할별 모델·preset과 고를 수 있는 목록 */
-  async getSettings(): Promise<AgentSettings> {
-    return request('/settings', settingsSchema);
-  },
-
-  /** 역할별 모델·preset 저장 (다음 작업부터 쓴다) */
-  async saveSettings(roles: Partial<Record<AgentRole, { model: string; preset: string }>>): Promise<AgentSettings> {
-    return request('/settings', settingsSchema, { method: 'PUT', body: JSON.stringify({ roles }) });
   },
 
   /** 대표의 답을 기다리는 착수 질문 목록 */
