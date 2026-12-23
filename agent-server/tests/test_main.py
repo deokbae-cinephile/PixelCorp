@@ -3,7 +3,7 @@ FastAPI 엔드포인트 테스트
 """
 import os
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import Mock, AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 # 테스트용 API Key (auth.py의 기본값과 동일하게 설정)
@@ -405,13 +405,26 @@ def test_repo_list_marks_known_repos(client, auth_headers):
 
 
 def test_repo_list_hides_app_repo(client, auth_headers):
-    """이 대시보드 자신의 저장소(프로젝트 폴더 이름)는 이슈 등록 목록에 넣지 않는다"""
-    import app_name
-    own = app_name.folder()
+    """이 대시보드 자신의 저장소(git 원격의 저장소 이름)는 이슈 등록 목록에 넣지 않는다"""
+    own = "my-dashboard"
     repos = [{"name": own, "full_name": f"o/{own}", "private": False}, {"name": "b", "full_name": "o/b", "private": False}]
-    with patch("main.orchestrator.github.get_repos", return_value=repos):
+    with patch("main.orchestrator.github.get_repos", return_value=repos), patch("app_name.repo", return_value=own):
         res = client.get("/api/repos", headers=auth_headers)
     assert [r["name"] for r in res.json()["repos"]] == ["b"]
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://github.com/o/Board.git\n", "Board"),
+    ("git@github.com:o/Board\n", "Board"),
+    ("", None),
+])
+def test_app_repo_name_comes_from_git_remote(url, expected):
+    """폴더 이름이 저장소 이름과 다른 곳(작업용 사본)에서도 자기 저장소를 알아본다. 원격이 없으면 폴더 이름"""
+    import app_name
+    app_name.repo.cache_clear()
+    with patch("app_name.subprocess.run", return_value=Mock(stdout=url)):
+        assert app_name.repo() == (expected or app_name.folder())
+    app_name.repo.cache_clear()
 
 
 def test_status_reports_llm_and_orchestrator_state(client, auth_headers):

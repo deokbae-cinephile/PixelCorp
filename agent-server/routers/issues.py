@@ -160,7 +160,7 @@ async def get_repos(api_key: str = Depends(verify_api_key)):
         # 동기 PyGithub 호출은 스레드로 보내 이벤트 루프(WebSocket)를 막지 않는다
         repos = await asyncio.to_thread(orchestrator.github.get_repos)
         # 이 대시보드 자신의 저장소는 이슈를 맡길 대상이 아니라 뺀다
-        repos = [r for r in repos if r.get("name") != app_name.folder()]
+        repos = [r for r in repos if r.get("name") != app_name.repo()]
         # 대시보드가 이미 아는 저장소인지 표시한다 (모르면 이슈 등록 창이 새 프로젝트 양식을 보여 준다)
         known = set(common.all_repos())
         for r in repos:

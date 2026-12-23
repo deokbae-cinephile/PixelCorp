@@ -79,7 +79,7 @@
 - 멈춘 단계가 없거나(이미 다음 단계를 시작함) 시작하지 못하면 409.
 
 ### `GET /api/repos`
-`{repos: [{name, full_name, private, known}]}`. 앱 자신의 저장소(프로젝트 폴더 이름)는 뺀다. `known: false`면 등록 창의 이슈 탭이 레파지토리 양식을 함께 보인다.
+`{repos: [{name, full_name, private, known}]}`. 앱 자신의 저장소(git 원격 `origin`의 저장소 이름, 원격이 없으면 폴더 이름)는 뺀다. `known: false`면 등록 창의 이슈 탭이 레파지토리 양식을 함께 보인다.
 
 ## 착수 질문
 
