@@ -12,6 +12,7 @@ import glob
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -51,9 +52,13 @@ def framework_of(form: ProjectForm) -> str:
     return "React"
 
 
+# 외부 생성 도구에 넘기지 않는 환경변수 (workspace.py의 규칙과 같다)
+_SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY")
+
+
 def _env() -> Dict[str, str]:
     """생성 도구가 쓸 환경: 서버가 launchd로 켜져 PATH에 node가 없을 수 있어 nvm의 node를 찾아 붙인다"""
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
     if not shutil.which("npm", path=env.get("PATH")):
         candidates = sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin")))
         if candidates:

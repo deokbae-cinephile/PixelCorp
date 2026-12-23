@@ -580,3 +580,12 @@ def test_지침은_개발자가_받지_않는_자료를_가리키지_않는다()
     text = load_skill("development") + load_skill("development", "착수 질문 지침")
     for gone in ("plan and design spec", "earlier comments", "같은 계획의 다른 작업"):
         assert gone not in text
+
+
+def test_외부_생성_도구에는_토큰과_키를_넘기지_않는다(monkeypatch):
+    import scaffold
+    for name in ("GITHUB_TOKEN", "LLM_API_KEY", "MY_SECRET", "DB_PASSWORD"):
+        monkeypatch.setenv(name, "비밀")
+    monkeypatch.setenv("SCAFFOLD_KEEP", "그대로")
+    env = scaffold._env()
+    assert "비밀" not in env.values() and env["SCAFFOLD_KEEP"] == "그대로" and env["PATH"] and env["CI"] == "1"
