@@ -27,23 +27,28 @@ DESIGN_PATH = "docs/DESIGN.md"
 _KOREAN = "중요: 모든 글은 한국어로 씁니다. 영어 문장으로 쓰지 마세요(색 값·코드·고유명사만 원문)."
 
 
-def reference_steps(refs: List[str]) -> str:
+def reference_steps(refs: List[str], target: str = "responsive") -> str:
     """디자인 레퍼런스를 직접 열어 전체 레이아웃을 캡처하고 구조를 분석하는 순서 (디자인 기준 작성과 화면 작업이 함께 쓴다).
-    캡처는 /task/shots/ 아래에 저장되고, 모델이 상대 경로로 못 찾은 적이 있어 절대 경로로 열게 한다"""
+    캡처는 /task/shots/ 아래에 저장되고, 모델이 상대 경로로 못 찾은 적이 있어 절대 경로로 열게 한다.
+    화면 대상(target)이 PC Only·Mobile Only면 그 크기로만 찍게 한다"""
     if not refs:
         return ""
+    steps = [
+        "browser_resize로 창을 " + ("390x844(모바일)" if target == "mobile" else "1440x900") + "으로 맞춥니다.",
+        "browser_navigate로 주소를 엽니다.",
+        # wavve-copy-6: 스크롤하지 않고 찍어 아래 목록이 빈 채로 찍혔다 (지연 로딩)
+        "browser_evaluate로 페이지를 **끝까지** 천천히 스크롤해(예: 화면 높이만큼 내리고 0.3초 기다리기를 반복) 아래 목록·그림을 모두 불러온 뒤 맨 위로 돌아옵니다.",
+        "browser_take_screenshot을 fullPage로 찍어 첫 화면부터 푸터까지 **전체 레이아웃**을 남기고, 저장된 이미지(/task/shots/ 아래 절대 경로)를 Read로 열어 직접 봅니다.",
+        *(["browser_resize로 390x844(모바일)로 바꿔 같은 방법으로 다시 찍어 봅니다."] if target == "responsive" else []),
+        "캡처를 보고 구조를 분석합니다: 영역 배치(첫 화면부터 푸터까지 위에서 아래, 왼쪽에서 오른쪽 순서와 대략의 비율), 배경 처리, 주요 색(16진수 값), "
+        "글꼴 계열과 굵기·크기 단계, 둥근 정도·테두리·그림자, 핵심 요소(이 사이트를 알아보게 하는 것 3가지 이상)"
+        + (", 모바일에서 바뀌는 점." if target == "responsive" else "."),
+    ]
     ref_lines = "\n".join(f"- {r}" for r in refs)
     return "\n".join([
         f"디자인 레퍼런스:\n{ref_lines}",
         "브라우저 도구로 레퍼런스를 직접 보세요. 주소마다 순서:",
-        "1. browser_resize로 창을 1440x900으로 맞춥니다.",
-        "2. browser_navigate로 주소를 엽니다.",
-        # wavve-copy-6: 스크롤하지 않고 찍어 아래 목록이 빈 채로 찍혔다 (지연 로딩)
-        "3. browser_evaluate로 페이지를 **끝까지** 천천히 스크롤해(예: 화면 높이만큼 내리고 0.3초 기다리기를 반복) 아래 목록·그림을 모두 불러온 뒤 맨 위로 돌아옵니다.",
-        "4. browser_take_screenshot을 fullPage로 찍어 첫 화면부터 푸터까지 **전체 레이아웃**을 남기고, 저장된 이미지(/task/shots/ 아래 절대 경로)를 Read로 열어 직접 봅니다.",
-        "5. browser_resize로 390x844(모바일)로 바꿔 같은 방법으로 다시 찍어 봅니다.",
-        "6. 캡처를 보고 구조를 분석합니다: 영역 배치(첫 화면부터 푸터까지 위에서 아래, 왼쪽에서 오른쪽 순서와 대략의 비율), 배경 처리, 주요 색(16진수 값), "
-        "글꼴 계열과 굵기·크기 단계, 둥근 정도·테두리·그림자, 핵심 요소(이 사이트를 알아보게 하는 것 3가지 이상), 모바일에서 바뀌는 점.",
+        *(f"{n}. {step}" for n, step in enumerate(steps, 1)),
         "레퍼런스의 로고·이미지·문구를 그대로 가져오지 말고, 구조와 시각 언어를 이 프로젝트의 내용으로 옮기세요.",
     ])
 
@@ -54,7 +59,7 @@ def model() -> str:
     return settings.model_for("developer")
 
 
-def design_doc_task(refs: List[str], reference_values: str = "") -> str:
+def design_doc_task(refs: List[str], reference_values: str = "", target: str = "responsive") -> str:
     """프로젝트 준비: 레퍼런스를 캡처·분석해 DESIGN.md를 쓰게 하는 지시.
     reference_values: 서버가 브라우저로 직접 뽑은 레퍼런스 값 (모델이 다른 색으로 바꾸지 않게 그대로 쓰게 한다)"""
     fixed = (
@@ -65,7 +70,7 @@ def design_doc_task(refs: List[str], reference_values: str = "") -> str:
     return "\n\n".join(part for part in [
         _KOREAN,
         "당신은 이 프로젝트의 개발자이고, 지금은 개발 전에 디자인 기준을 정합니다. 먼저 AGENTS.md를 읽어 서비스와 기능을 파악하세요.",
-        reference_steps(refs) or "디자인 레퍼런스가 없습니다. AGENTS.md의 서비스 성격에 맞게 정하세요.",
+        reference_steps(refs, target) or "디자인 레퍼런스가 없습니다. AGENTS.md의 서비스 성격에 맞게 정하세요.",
         fixed,
         # wavve-copy-4: 레퍼런스는 화면 끝까지 쓰는데 고정 폭으로 옮겨 달라 보였다 → 레이아웃 방식을 값으로 판단해 적게 한다 (2026-12-22 대표 결정)
         ("레퍼런스가 **풀페이지**(배너·목록 같은 영역이 뷰포트 전체 폭을 쓰고 좌우 여백만 둠)인지, **고정 폭**(가운데 max-width 컨테이너)인지 판단하세요. "
@@ -76,12 +81,15 @@ def design_doc_task(refs: List[str], reference_values: str = "") -> str:
          "어느 폭에서 영역 폭이 멈추거나 max-width가 있으면 그 값이 최대 폭인 고정 폭입니다. "
          "아래쪽 영역 구성까지 한눈에 보려면 browser_evaluate로 document.body.style.zoom을 0.5로 낮춰 스크린샷 한 장을 더 찍고 1로 되돌립니다(재는 값은 zoom 1에서). "
          "다 재면 창 폭을 1440px로 되돌립니다. "
-         if refs else
+         # 모바일 화면만 만들면 넓은 창에서 잴 것이 없다
+         if refs and target != "mobile" else
          # 레퍼런스가 없으면 잴 화면이 없으므로 서비스 성격에 맞게 정하게 한다
          "레이아웃 방식(풀페이지: 영역이 뷰포트 전체 폭 / 고정 폭: 가운데 max-width 컨테이너)을 서비스 성격에 맞게 정하세요. ")
-        + "DESIGN.md의 레이아웃 구조 절 맨 앞에 '레이아웃 방식: 풀페이지(뷰포트 전체 폭, 좌우 여백 N px)' 또는 '고정 폭(최대 N px, 가운데 정렬)'을 데스크톱·모바일 각각 적으세요.",
+        + "DESIGN.md의 레이아웃 구조 절 맨 앞에 '레이아웃 방식: 풀페이지(뷰포트 전체 폭, 좌우 여백 N px)' 또는 '고정 폭(최대 N px, 가운데 정렬)'을 "
+        + {"pc": "데스크톱 기준으로", "mobile": "모바일(폭 390px) 기준으로"}.get(target, "데스크톱·모바일 각각") + " 적으세요.",
         # test-4: 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 필요한 만큼만 보게 한다 (2026-12-18 대표 결정)
-        "브라우저는 꼭 필요한 만큼만 씁니다: 스크린샷은 주소마다 데스크톱·모바일 1장씩(레이아웃 판단용 축소 화면 1장은 따로), 색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, "
+        "브라우저는 꼭 필요한 만큼만 씁니다: 스크린샷은 주소마다 "
+        + {"pc": "데스크톱 1장", "mobile": "모바일 1장"}.get(target, "데스크톱·모바일 1장씩") + "(레이아웃 판단용 축소 화면 1장은 따로), 색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, "
         "클릭으로 다른 화면에 가지 않습니다(같은 페이지를 끝까지 스크롤하는 것은 합니다).",
         # CineHouse: 기준이 "Inter Bold 혹은 Display font"처럼 일반론에 머물러 화면이 레퍼런스와 달라졌다 → 값으로 적게 한다
         f"분석한 것을 바탕으로 `{DESIGN_PATH}`를 작성하세요(파일 쓰기 도구로 저장). 절: 분위기, 레이아웃 구조(영역 배치와 비율, 데스크톱·모바일. "
@@ -138,10 +146,10 @@ def capture_root() -> Path:
     return _workspace.root
 
 
-def write_design_doc(repo: str, refs: List[str], reference_values: str = "") -> Optional[str]:
+def write_design_doc(repo: str, refs: List[str], reference_values: str = "", target: str = "responsive") -> Optional[str]:
     """레퍼런스를 보고 DESIGN.md 내용을 만든다 (파일로 못 쓰면 마지막 답변). 쓸 수 없는 결과면 한 번 다시 하고, 그래도 안 되면 None"""
     for attempt in range(2):
-        content = _run(repo, design_doc_task(refs, reference_values)).result.strip()
+        content = _run(repo, design_doc_task(refs, reference_values, target)).result.strip()
         # 너무 짧거나 도구 호출을 흉내 낸 글은 디자인 문서가 아니다
         if len(content) >= 300 and usable(content):
             return content + "\n"
@@ -158,3 +166,8 @@ def design_refs(agents_md: str) -> List[str]:
     """AGENTS.md의 디자인 레퍼런스 항목에서 주소만 뽑는다 (화면 작업 지시에 넘길 것)"""
     m = _REFS_SECTION.search(agents_md or "")
     return list(dict.fromkeys(u.rstrip(".,") for u in _URL.findall(m.group(1)))) if m else []
+
+
+def first_url(refs: List[str]) -> str:
+    """레퍼런스 칸(주소나 설명)에서 처음 나오는 주소 (서버가 찍을 것, 없으면 빈 문자열)"""
+    return next((u.rstrip(".,") for r in refs for u in _URL.findall(r)), "")

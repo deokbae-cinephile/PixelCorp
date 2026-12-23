@@ -1,0 +1,295 @@
+"""v2.0.0 점검에서 찾은 버그: ROADMAP 읽기·작업 등록·온보딩 문서·개발 지시"""
+import itertools
+import json
+import re
+import subprocess
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+import onboarding
+import project_flow as pf
+from orchestrator import Orchestrator
+from project_setup import ProjectForm
+from task_types import HOLD_LABEL, STOPPED_LABEL
+
+HEAD = "| 대분류 | 작업 | 상태 | 비고 |\n|--|--|--|--|\n"
+
+
+class FakeGitHub:
+    """메모리 GitHub (이슈·코멘트·파일만)"""
+
+    def __init__(self, files=None):
+        self.issues, self.comments, self.files = {}, {}, dict(files or {})
+        self._numbers, self.created, self.fail_at, self.put = itertools.count(1), 0, None, []
+
+    def create_issue(self, repo, title, body, labels=None):
+        self.created += 1
+        if self.fail_at == self.created:
+            raise RuntimeError("GitHub 502")
+        n = next(self._numbers)
+        self.issues[n] = {"number": n, "title": title, "body": body, "labels": list(labels or []), "state": "open", "closed_at": None}
+        return dict(self.issues[n])
+
+    def get_issue(self, repo, n):
+        return dict(self.issues[n])
+
+    def get_issues(self, repo, state="open", labels=None, limit=None):
+        return [dict(i) for i in self.issues.values() if state == "all" or i["state"] == state]
+
+    def get_comments(self, repo, n):
+        return [{"body": b} for b in self.comments.get(n, [])]
+
+    def add_comment(self, repo, n, body):
+        self.comments.setdefault(n, []).append(body)
+
+    def replace_label_group(self, repo, n, prefix, label):
+        self.issues[n]["labels"] = [x for x in self.issues[n]["labels"] if not x.startswith(prefix)] + [label]
+
+    def set_issue_state(self, repo, n, state):
+        self.issues[n]["state"] = state
+
+    def read_file(self, repo, path):
+        return self.files.get(path, "")
+
+    def default_branch(self, repo):
+        return "main"
+
+    def create_branch(self, *args):
+        pass
+
+    def put_file(self, repo, path, content, message, branch):
+        self.put.append(path)
+
+    def create_pr(self, *args):
+        return {"number": 90}
+
+    def squash_merge_pr(self, *args):
+        return {"merged": True}
+
+    def close(self, n):
+        self.set_issue_state("", n, "closed")
+        self.replace_label_group("", n, "stage/", "stage/closed")
+
+
+@pytest.fixture
+def flow():
+    """(오케스트레이터, 가짜 GitHub, 시작한 작업 목록)"""
+    orch, gh = Orchestrator(), FakeGitHub()
+    started = []
+
+    async def process(stage, number, repo, chained=False):
+        started.append((stage, number))
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=process), patch("mac_notify.notify"), \
+            patch("websocket.manager.broadcast", new=AsyncMock()):
+        yield orch, gh, started
+
+
+def _plan(gh, project_type="frontend", closed=False):
+    n = gh.create_issue("o/r", "계획", pf.plan_body({"project_type": project_type}, "x"), ["stage/pending"])["number"]
+    if closed:
+        gh.close(n)
+        gh.add_comment("o/r", n, pf.PLAN_DONE)
+    return n
+
+
+def _titles(gh, plan):
+    return [i["title"] for i in gh.issues.values() if pf.item_of(i["body"]) and pf.item_of(i["body"])[0] == plan]
+
+
+# --- ROADMAP 읽기 ---
+def test_2단계_안의_하위_제목_작업은_1단계로_등록하지_않는다():
+    md = f"### 1단계. 프로토타입\n{HEAD}| 메인 | 진열 | TODO | |\n### 2단계. MVP\n#### 백엔드\n{HEAD}| API | 주문 | TODO | |\n"
+    assert [t for t, _ in pf.plan_items(md, backend=True)] == ["메인: 진열"]
+    assert [t for t, _ in pf.stage_items(md, 2)] == ["API: 주문"]
+
+
+def test_1단계_제목에_2단계라는_말이_있어도_1단계_작업이다():
+    md = f"### 1단계. 프로토타입 (백엔드는 2단계, 고도화 전)\n{HEAD}| 메인 | 진열 | TODO | |\n### 2단계. MVP\n{HEAD}| API | 주문 | TODO | |\n"
+    assert [t for t, _ in pf.plan_items(md, backend=True)] == ["메인: 진열"]
+    assert pf.stage_section(md, 2).startswith("### 2단계")
+
+
+def test_백로그의_하위_제목_작업은_등록하지_않는다():
+    md = f"### 1단계. 프로토타입\n{HEAD}| 메인 | 진열 | TODO | |\n## 백로그\n### 아이디어\n- [ ] 다국어\n"
+    assert [t for t, _ in pf.plan_items(md, backend=True)] == ["메인: 진열"]
+
+
+def test_배포라는_말이_든_화면_작업은_버리지_않고_웹_배포_작업만_뺀다():
+    md = (f"### 1단계. 프로토타입\n{HEAD}| 쿠폰 | 쿠폰 배포 화면 | TODO | |\n| 배포 | 도메인 연결 | TODO | |\n"
+          "| CI/CD·배포 | 파이프라인 | TODO | |\n| 운영 | Vercel 연결 | TODO | |\n| 운영 | 프로덕션 배포 | TODO | |\n")
+    assert [t for t, _ in pf.plan_items(md, backend=True)] == ["쿠폰: 쿠폰 배포 화면"]
+
+
+def test_ROADMAP_비고를_작업_이슈_본문에_넣는다():
+    md = f"### 1단계. 프로토타입\n{HEAD}| 메인 | 진열 | TODO | 레퍼런스 영역 배치 그대로 |\n"
+    assert "비고: 레퍼런스 영역 배치 그대로" in pf.plan_items(md, backend=True)[0][1]
+
+
+@pytest.mark.parametrize("title, screen", [
+    ("통합 검색: 검색 결과 화면", True), ("통합 검색: 결과 목록", True), ("회원 인증: 로그인 화면", True), ("설정: 알림 설정 화면", True),
+    ("프로토타입: 메인 진열", True), ("프로젝트 기반 설정 2: 화면 테스트(Playwright)", False), ("데이터 연결: 화면 코드는 두고 실제 API로 교체", False),
+    ("테스트: 로그인 화면", False), ("README 오타 수정", False), ("로그인 500 오류 수정", False), ("로그인 버튼 색 수정", True),
+])
+def test_화면_작업을_제목으로_가른다(title, screen):
+    assert pf.is_screen_task(title) is screen
+
+
+# --- 작업 이슈 등록 ---
+@pytest.mark.asyncio
+async def test_작업_등록이_중간에_실패해도_다시_하면_두_번_만들지_않는다(flow):
+    orch, gh, started = flow
+    plan = _plan(gh)
+    gh.files["docs/ROADMAP.md"] = f"### 1단계. 프로토타입\n{HEAD}| 메인 | 상단 | TODO | |\n| 메인 | 하단 | TODO | |\n"
+    gh.fail_at = gh.created + 3
+    with pytest.raises(RuntimeError):
+        await orch._create_plan_items("o/r", plan)
+    await orch._create_plan_items("o/r", plan)
+    assert _titles(gh, plan) == [pf.DESIGN_ITEM[0], "메인: 상단", "메인: 하단"]
+    assert [pf.item_of(i["body"])[1] for i in gh.issues.values() if i["number"] != plan] == [1, 2, 3]
+    assert started == [("pending", 2)]
+    assert all("docs/ROADMAP.md에서" not in i["body"] for i in gh.issues.values() if i["number"] != plan)
+
+
+@pytest.mark.asyncio
+async def test_등록_완료_코멘트_뒤_닫기_전에_끊겼으면_마저_닫고_첫_작업을_시작한다(flow):
+    orch, gh, started = flow
+    plan = _plan(gh)
+    for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.BASE_DOCS_DONE, pf.DESIGN_DOC_DONE, pf.DOCS_STARTED, pf.PLAN_DONE):
+        gh.add_comment("o/r", plan, h)
+    item = gh.create_issue("o/r", "메인", f"<!-- plan-item: parent={plan} order=1 -->", ["stage/pending"])["number"]
+    await orch._project_steps("o/r", plan)
+    assert gh.issues[plan]["state"] == "closed" and "stage/closed" in gh.issues[plan]["labels"]
+    assert started == [("pending", item)] and gh.comments[plan].count(pf.PLAN_DONE) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_type, roadmap", [("backend", "### 1단계. API\n- 도메인 모델\n"), ("frontend", "")])
+async def test_1단계_작업을_하나도_못_읽으면_완료로_처리하지_않는다(flow, project_type, roadmap):
+    orch, gh, started = flow
+    plan = _plan(gh, project_type)
+    gh.files["docs/ROADMAP.md"] = roadmap
+    with pytest.raises(RuntimeError, match="1단계 작업"):
+        await orch._create_plan_items("o/r", plan)
+    assert gh.issues[plan]["state"] == "open" and not started and _titles(gh, plan) == []
+
+
+@pytest.mark.asyncio
+async def test_미룬_작업_등록이_끊겨도_끝난_작업을_다시_만들지_않는다(flow):
+    orch, gh, started = flow
+    plan = _plan(gh, closed=True)
+    gh.add_comment("o/r", plan, pf.deferred_comment([("가", "가"), ("나", "나"), ("다", "다")]))
+    gh.fail_at = gh.created + 3
+    await orch._finish_stage("o/r", plan)
+    assert _titles(gh, plan) == ["가", "나"]
+    for n in (2, 3):
+        gh.close(n)
+    await orch._finish_stage("o/r", plan)
+    assert _titles(gh, plan) == ["가", "나", "다"] and started == [("pending", 4)]
+
+
+@pytest.mark.asyncio
+async def test_2단계도_상한을_넘으면_미뤘다가_3단계보다_먼저_만든다(flow):
+    orch, gh, started = flow
+    plan = _plan(gh, closed=True)
+    gh.files["docs/ROADMAP.md"] = (f"### 1단계. 프로토타입\n{HEAD}| 메인 | 진열 | DONE | |\n### 2단계. MVP\n{HEAD}"
+                                   + "".join(f"| 기능 | 작업 {i} | TODO | |\n" for i in range(1, 19)) + f"### 3단계. 고도화\n{HEAD}| 성능 | 최적화 | TODO | |\n")
+    await orch._finish_stage("o/r", plan)
+    assert len(_titles(gh, plan)) == pf.MAX_STAGE_ITEMS
+    assert any(c.startswith("## ⏳ 2단계") and "작업 18" in c for c in gh.comments[plan])
+    for n in list(gh.issues):
+        gh.close(n)
+    await orch._finish_stage("o/r", plan)
+    assert _titles(gh, plan)[-3:] == ["기능: 작업 16", "기능: 작업 17", "기능: 작업 18"]
+    # 미룬 작업도 2단계 작업이라 리뷰를 받는다
+    assert pf.item_stage(list(gh.issues.values())[-1]["body"]) == 2
+    for n in list(gh.issues):
+        gh.close(n)
+    await orch._finish_stage("o/r", plan)
+    assert _titles(gh, plan)[-1] == "성능: 최적화"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("roadmap", ["", "### 1단계. 프로토타입\n- [x] 메인\n### 2단계. MVP\n- 표도 체크리스트도 아닌 작업\n"])
+async def test_다음_단계_작업을_못_읽으면_완성으로_알리지_않고_다시_시작할_수_있게_한다(flow, roadmap):
+    orch, gh, _ = flow
+    plan = _plan(gh, closed=True)
+    gh.files["docs/ROADMAP.md"] = roadmap
+    assert await orch._finish_stage("o/r", plan) is False
+    heads = gh.comments[plan]
+    assert not any(h.startswith((pf.ALL_DONE, pf.stage_started(2))) for h in heads)
+    assert "시작하지 못했어요" in heads[-1] and pf.stage_paused(heads)
+
+
+@pytest.mark.asyncio
+async def test_방금_닫은_작업이_목록에_남아_있어도_다음_단계를_바로_시작한다(flow):
+    orch, gh, started = flow
+    plan = _plan(gh, closed=True)
+    gh.files["docs/ROADMAP.md"] = f"### 2단계. MVP\n{HEAD}| API | 주문 | TODO | |\n"
+    item = gh.create_issue("o/r", "메인", f"<!-- plan-item: parent={plan} order=1 -->", ["stage/qa"])["number"]
+    stale = gh.get_issues("o/r")
+    gh.close(item)
+    fresh = gh.get_issues
+    gh.get_issues = lambda repo, state="open", *a: stale if state == "open" else fresh(repo, state)
+    await orch.start_next_plan_item("o/r", gh.issues[item]["body"])
+    assert "API: 주문" in _titles(gh, plan) and started == [("pending", 3)]
+
+
+# --- 다음 차례 ---
+def _items(gh, *labels):
+    return [gh.create_issue("o/r", f"작업 {k}", f"<!-- plan-item: parent=99 order={k} -->", list(ls))["number"] for k, ls in enumerate(labels, 1)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("label", [HOLD_LABEL, STOPPED_LABEL])
+async def test_보류하거나_멈춘_다음_작업은_시작하지_않는다(flow, label):
+    orch, gh, started = flow
+    first, *_ = _items(gh, ["stage/closed"], ["stage/pending", label], ["stage/pending"])
+    gh.close(first)
+    await orch.start_next_plan_item("o/r", gh.issues[first]["body"])
+    assert started == []
+
+
+@pytest.mark.asyncio
+async def test_차례가_아닌_작업을_닫으면_가장_앞선_열린_작업을_이어_간다(flow):
+    orch, gh, started = flow
+    _, second, third, _ = _items(gh, ["stage/closed"], ["stage/pending"], ["stage/pending"], ["stage/pending"])
+    gh.close(1)
+    gh.close(third)
+    await orch.start_next_plan_item("o/r", gh.issues[third]["body"], merged=False)
+    assert started == [("pending", second)]
+
+
+# --- 디자인 기준 ---
+def _design(gh, content, captured=None):
+    return (patch("agent_runner.enabled", return_value=True), patch("design_doc.write_design_doc", return_value=content),
+            patch.object(pf.ProjectMixin, "_capture_reference", return_value=(captured or {}, "값")))
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준을_못_써도_찍은_레퍼런스_값은_올리고_오류로_멈춘다(flow):
+    orch, gh, _ = flow
+    a, b, c = _design(gh, None, {"docs/design/reference.json": b"{}"})
+    with a, b, c as capture, pytest.raises(RuntimeError, match="디자인 기준"):
+        await orch._commit_design_doc("o/r", ProjectForm.parse({"design_refs": ["차분한 느낌", "참고 https://a.com/x"]}))
+    assert gh.put == ["docs/design/reference.json"]
+    # 설명이 먼저 있어도 주소를 찍는다
+    assert capture.call_args.args[0] == "https://a.com/x"
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준을_다시_쓸_때는_이미_올린_레퍼런스_값을_쓴다(flow):
+    orch, gh, _ = flow
+    gh.files["docs/design/reference.json"] = json.dumps({"target": "responsive", "desktop": {"background": "rgb(1, 2, 3)"}})
+    a, b, c = _design(gh, "# 디자인\n" + "값 " * 200)
+    with a, b as write, c as capture:
+        await orch._commit_design_doc("o/r", ProjectForm.parse({"design_refs": ["https://a.com"]}))
+    capture.assert_not_called()
+    assert "rgb(1, 2, 3)" in write.call_args.kwargs["reference_values"] and gh.put == ["docs/DESIGN.md"]
+
+
+@pytest.mark.parametrize("target, there, gone", [("pc", "1440x900", "390x844"), ("mobile", "390x844", "1440x900"), ("responsive", "390x844", "없는 말")])
+def test_레퍼런스는_화면_대상의_크기로만_찍게_한다(target, there, gone):
+    import design_doc
+    for text in (design_doc.reference_steps(["https://a.com"], target), design_doc.design_doc_task(["https://a.com"], target=target)):
+        assert there in text and gone not in text
