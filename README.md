@@ -9,7 +9,6 @@
 - [프로젝트 구조](#프로젝트-구조)
 - [시작하기](#시작하기)
 - [관련 문서](#관련-문서)
-- [라이선스](#라이선스)
 
 ## 한눈에 보기
 사람은 일을 맡기고, 질문에 답하고, 멈춘 이슈만 확인하면 돼요.
@@ -73,6 +72,3 @@ docs/           설치·사용·흐름·구조·API·개발 문서
 5. [API (API.md)](./docs/API.md): 엔드포인트, WebSocket 메시지
 6. [개발·운영 가이드 (DEVELOPMENT.md)](./docs/DEVELOPMENT.md): 개발 환경, 테스트, 릴리스, 서버 실행·로그·자동 시작·롤백
 7. [변경 기록 (CHANGELOG.md)](./CHANGELOG.md)
-
-## 라이선스
-[MIT](LICENSE)예요. 누구나 쓰고, 고치고, 나눠 줄 수 있어요. 함께 든 글꼴은 [SIL Open Font License](frontend/public/fonts/OFL.txt)를 따라요.

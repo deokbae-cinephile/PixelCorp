@@ -11,7 +11,7 @@ vi.mock('../services/api', () => ({
     createIssue: vi.fn(),
     getRepoHealth: vi.fn().mockResolvedValue({
       checked_at: '',
-      repos: [{ repo: 'deokbae-cinephile/movie', url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패' }] }]
+      repos: [{ repo: 'acme/movie', url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패' }] }]
     })
   }
 }));
@@ -20,7 +20,7 @@ import { Secretary } from '../components/Secretary';
 import { api } from '../services/api';
 
 const issue = (id: number, stage: string, priority: ApiIssue['priority'] = '보통'): ApiIssue => ({
-  id, title: `이슈 ${id}`, stage, repo: 'deokbae-cinephile/CineHouse', labels: [], priority
+  id, title: `이슈 ${id}`, stage, repo: 'acme/CineHouse', labels: [], priority
 });
 
 const idle: ServerStatus = { llm: 'healthy', current: null, queued: [], deliveries: [] };
@@ -37,18 +37,18 @@ describe('secretaryAlerts', () => {
   });
 
   it('PR 감시 중이거나 줄 서 있는 이슈는 멈춘 것으로 보지 않는다', () => {
-    const status = { ...idle, queued: ['deokbae-cinephile/CineHouse#1'], deliveries: ['deokbae-cinephile/CineHouse#2'] };
+    const status = { ...idle, queued: ['acme/CineHouse#1'], deliveries: ['acme/CineHouse#2'] };
     expect(secretaryAlerts({ ...base, issues: [issue(1, 'planning'), issue(2, 'development')], status })).toEqual([]);
   });
 
   it('오래 실행 중인 단계는 지연으로 알린다', () => {
-    const status = { ...idle, current: { repo: 'deokbae-cinephile/CineHouse', issue: 1, stage: 'development', started_at: 0 } };
+    const status = { ...idle, current: { repo: 'acme/CineHouse', issue: 1, stage: 'development', started_at: 0 } };
     const alerts = secretaryAlerts({ ...base, now: 45 * 60 * 1000, issues: [issue(1, 'development')], status });
     expect(alerts).toEqual([expect.objectContaining({ kind: '병목', text: expect.stringContaining('45분째') })]);
   });
 
   it('오래 걸리는 PR 감시와 GitHub 요청 한도 임박을 알린다', () => {
-    const status = { ...idle, deliveries: ['deokbae-cinephile/CineHouse#1'], delivery_since: { 'deokbae-cinephile/CineHouse#1': 0 }, github_remaining: 50 };
+    const status = { ...idle, deliveries: ['acme/CineHouse#1'], delivery_since: { 'acme/CineHouse#1': 0 }, github_remaining: 50 };
     const alerts = secretaryAlerts({ ...base, now: 40 * 60 * 1000, issues: [issue(1, 'development')], status });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '병목']);
     expect(alerts[0].text).toContain('50회');
@@ -59,24 +59,24 @@ describe('secretaryAlerts', () => {
     const health = {
       checked_at: '',
       repos: (['심각', '주의'] as const).map((level, i) => ({
-        repo: `deokbae-cinephile/r${i}`, url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: null, level,
+        repo: `acme/r${i}`, url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: null, level,
         findings: [{ level, text: `항목${i}` }]
       }))
     };
-    const waiting = [{ repo: 'deokbae-cinephile/CineHouse', id: 3 }];
+    const waiting = [{ repo: 'acme/CineHouse', id: 3 }];
     const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'kickoff'), issue(1, 'development')], status: idle, health, waiting });
     expect(alerts.map(a => [a.kind, a.target])).toEqual([
       ['긴급', { anchor: 'kickoff-panel' }],
-      ['병목', { anchor: 'issue-deokbae-cinephile--CineHouse-1' }],
+      ['병목', { anchor: 'issue-acme--CineHouse-1' }],
       ['점검', undefined]
     ]);
     expect(alerts[2].text).toBe('r0 심각: 항목0');
-    expect(alerts[2].finding).toMatchObject({ repo: 'deokbae-cinephile/r0', level: '심각', text: '항목0' });
+    expect(alerts[2].finding).toMatchObject({ repo: 'acme/r0', level: '심각', text: '항목0' });
   });
 
   it('점검 항목이 이미 이슈로 등록됐거나 24시간 안에 처리됐으면 알리지 않고, 아무도 안 맡은 항목만 알린다', () => {
     const now = Date.parse('2026-12-15T07:00:00Z');
-    const repo = 'deokbae-cinephile/CineHouse';
+    const repo = 'acme/CineHouse';
     const health = {
       checked_at: '',
       repos: [{
@@ -100,7 +100,7 @@ describe('secretaryAlerts', () => {
   });
 
   it('이상을 긴급보다 먼저 알린다 (LLM 꺼짐, 답 대기, 중요도 높음)', () => {
-    const waiting = [{ repo: 'deokbae-cinephile/CineHouse', id: 3 }];
+    const waiting = [{ repo: 'acme/CineHouse', id: 3 }];
     const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'kickoff'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' }, waiting });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '긴급', '긴급']);
     expect(alerts[1].text).toBe('개발자가 답을 기다리는 이슈 1건: CineHouse#3');
@@ -109,20 +109,20 @@ describe('secretaryAlerts', () => {
   it('멈춘 이슈는 긴급으로 한 번만 알린다 (곧 자동으로 다시 시작한다는 병목 알림은 내지 않는다)', () => {
     const stopped = { ...issue(5, 'qa'), stopped: true };
     const alerts = secretaryAlerts({ ...base, issues: [stopped], status: idle });
-    expect(alerts.map(a => [a.kind, a.target?.anchor])).toEqual([['긴급', 'issue-deokbae-cinephile--CineHouse-5']]);
+    expect(alerts.map(a => [a.kind, a.target?.anchor])).toEqual([['긴급', 'issue-acme--CineHouse-5']]);
     expect(alerts[0].text).toContain('멈춘 이슈 1건: CineHouse#5');
   });
 
   it('개발은 실행 제한(40분)보다 긴 45분부터, 착수는 30분부터 지연으로 알린다', () => {
     const at = (stage: string, minutes: number) =>
-      secretaryAlerts({ ...base, now: minutes * 60_000, issues: [issue(1, stage)], status: { ...idle, current: { repo: 'deokbae-cinephile/CineHouse', issue: 1, stage, started_at: 0 } } });
+      secretaryAlerts({ ...base, now: minutes * 60_000, issues: [issue(1, stage)], status: { ...idle, current: { repo: 'acme/CineHouse', issue: 1, stage, started_at: 0 } } });
     expect(at('development', 44)).toEqual([]);
     expect(at('development', 45)).toHaveLength(1);
     expect(at('kickoff', 30)).toHaveLength(1);
   });
 
   it('오래 걸리는 새 프로젝트 준비는 PR 감시가 아니라 준비로 알린다', () => {
-    const key = 'deokbae-cinephile/CineHouse#1';
+    const key = 'acme/CineHouse#1';
     const status = { ...idle, deliveries: [key], preparing: [key], delivery_since: { [key]: 0 } };
     const alerts = secretaryAlerts({ ...base, now: 40 * 60_000, issues: [issue(1, 'pending')], status });
     expect(alerts.map(a => a.text)).toEqual(['CineHouse의 새 프로젝트 준비가 40분째 진행 중입니다.']);
@@ -131,11 +131,11 @@ describe('secretaryAlerts', () => {
   it('앞 차례를 기다리는 ROADMAP 작업과 보류한 이슈는 병목으로 알리지 않는다', () => {
     const item = (id: number, stage: string, order: number, parent = 9): ApiIssue => ({ ...issue(id, stage), body: `<!-- plan-item: parent=${parent} order=${order} -->` });
     const held: ApiIssue = { ...issue(5, 'development'), labels: ['stage/development', 'status/hold'] };
-    const status = { ...idle, deliveries: ['deokbae-cinephile/CineHouse#1'] };
+    const status = { ...idle, deliveries: ['acme/CineHouse#1'] };
     expect(secretaryAlerts({ ...base, issues: [item(1, 'qa', 1), item(2, 'development', 2), held], status })).toEqual([]);
     // 앞 차례가 끝났거나 다른 계획의 작업이면 기다릴 것이 없으므로 알린다
-    const alerts = secretaryAlerts({ ...base, issues: [item(1, 'closed', 1), item(3, 'qa', 1, 8), item(2, 'development', 2)], status: { ...idle, deliveries: ['deokbae-cinephile/CineHouse#3'] } });
-    expect(alerts.map(a => a.target?.anchor)).toEqual(['issue-deokbae-cinephile--CineHouse-2']);
+    const alerts = secretaryAlerts({ ...base, issues: [item(1, 'closed', 1), item(3, 'qa', 1, 8), item(2, 'development', 2)], status: { ...idle, deliveries: ['acme/CineHouse#3'] } });
+    expect(alerts.map(a => a.target?.anchor)).toEqual(['issue-acme--CineHouse-2']);
   });
 });
 
@@ -165,7 +165,7 @@ describe('Secretary', () => {
     // 알림마다 칸이 나뉜다
     expect(within(panel).getAllByRole('listitem').length).toBe(2);
     await user.click(within(panel).getByRole('button', { name: /이슈 등록$/ }));
-    expect(api.createIssue).toHaveBeenCalledWith('deokbae-cinephile/movie', expect.stringMatching(/^\[점검\] /), expect.stringContaining('<!-- inspection:'), '높음');
+    expect(api.createIssue).toHaveBeenCalledWith('acme/movie', expect.stringMatching(/^\[점검\] /), expect.stringContaining('<!-- inspection:'), '높음');
     expect(await within(panel).findByText('등록됨 movie#21')).toBeInTheDocument();
   });
 

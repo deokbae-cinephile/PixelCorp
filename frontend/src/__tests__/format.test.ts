@@ -28,7 +28,7 @@ describe('summaryLine', () => {
 
 describe('displayRepo', () => {
   it('어느 계정이든 계정 이름을 빼고 저장소 이름만 보여 준다', () => {
-    expect(displayRepo('deokbae-cinephile/PixelCorp')).toBe('PixelCorp');
+    expect(displayRepo('acme/PixelCorp')).toBe('PixelCorp');
     expect(displayRepo('someone/my-app')).toBe('my-app');
     expect(issueRef('someone/my-app', 7)).toBe('my-app#7');
   });

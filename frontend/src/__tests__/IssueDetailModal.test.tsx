@@ -12,7 +12,7 @@ vi.mock('../services/api', async (importOriginal) => {
       getIssueActivity: vi.fn().mockResolvedValue({
         comments: [
           {
-            user: 'deokbae-cinephile',
+            user: 'acme',
             body: '<!-- x -->\n## 🎨 디자인 문서\n\n아주 긴 본문 내용',
             created_at: '2026-12-15T11:08:58+00:00',
             url: 'https://github.com/o/r/issues/7#issuecomment-1'

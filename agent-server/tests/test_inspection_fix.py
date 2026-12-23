@@ -103,7 +103,7 @@ async def test_stale_human_pr_needs_the_boss():
 
 @pytest.mark.asyncio
 async def test_stale_bot_pr_with_green_ci_is_merged_and_agent_pr_left_to_recovery():
-    gh = _pr_gh(_stale_repo((4, "dependabot[bot]"), (5, "deokbae-cinephile")), {4: "dependabot/npm/x", 5: "agent/issue-9-a"})
+    gh = _pr_gh(_stale_repo((4, "dependabot[bot]"), (5, "acme")), {4: "dependabot/npm/x", 5: "agent/issue-9-a"})
     outcome, note = await fix.handle_start(gh, "o/r", "N일 넘게 열린 PR N건")
     gh.squash_merge_pr.assert_called_once_with("o/r", 4)
     assert outcome == fix.RESOLVED and "#4" in note and "#5" in note

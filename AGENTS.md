@@ -13,8 +13,7 @@ AI 개발 에이전트가 PixelCorp를 개발·테스트·배포할 때 지키�
 ---
 
 ## 2. Git 워크플로우와 배포
-- **Git 계정**: `user.name` `deokbae-cinephile`, `user.email` `353639103+deokbae-cinephile@users.noreply.github.com`
-- **원격**: https://github.com/deokbae-cinephile/PixelCorp
+- **Git 계정·원격**: 이 저장소의 git 설정(`git config user.name`·`user.email`, `git remote -v`)을 그대로 쓴다. 계정이나 주소를 문서와 코드에 박지 않는다.
 - **시작 전**: `git checkout main && git pull origin main` 뒤 새 작업 브랜치를 만든다.
 - **커밋**: 기능·화면 단위로 쪼갠다.
 - **버전**: `package.json`과 `CHANGELOG.md`의 버전을 PR에 함께 올린다. 기능 추가는 부 버전, 버그 수정·접근성 개선은 수 버전.

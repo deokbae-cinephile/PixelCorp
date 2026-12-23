@@ -31,8 +31,8 @@ const toolNames = () =>
     .map(item => item.querySelector('strong')?.textContent);
 
 const MOCK_REPOS = [
-  { name: 'PixelCorp', full_name: 'deokbae-cinephile/PixelCorp', private: false },
-  { name: 'other-repo', full_name: 'deokbae-cinephile/other-repo', private: true }
+  { name: 'PixelCorp', full_name: 'acme/PixelCorp', private: false },
+  { name: 'other-repo', full_name: 'acme/other-repo', private: true }
 ];
 
 describe('IssueModal', () => {
@@ -69,7 +69,7 @@ describe('IssueModal', () => {
     expect(mockGetRepos).toHaveBeenCalledTimes(1);
 
     // 옵션이 렌더링될 때까지 대기 (저장소가 로드되면 "불러오는 중" 옵션은 사라짐)
-    // 옵션 표시 텍스트는 name만 사용 (deokbae-cinephile/ 제거)
+    // 옵션 표시 텍스트는 name만 사용 (acme/ 제거)
     await screen.findByText('PixelCorp');
     const options = select.querySelectorAll('option');
     expect(options.length).toBe(2); // 목킹된 저장소 2개
@@ -82,7 +82,7 @@ describe('IssueModal', () => {
 
     // 저장소 선택 (두 번째 옵션)
     const select = await screen.findByRole('combobox');
-    await user.selectOptions(select, 'deokbae-cinephile/other-repo');
+    await user.selectOptions(select, 'acme/other-repo');
 
     // 제목과 내용 입력
     await user.type(screen.getByLabelText('제목'), '새 기능 추가');
@@ -93,7 +93,7 @@ describe('IssueModal', () => {
 
     // createIssue가 올바른 인자로 호출되었는지 확인 (저장소, 제목, 내용, 우선순위)
     expect(mockCreateIssue).toHaveBeenCalledWith(
-      'deokbae-cinephile/other-repo',
+      'acme/other-repo',
       '새 기능 추가',
       '설명 텍스트',
       '보통'
@@ -111,7 +111,7 @@ describe('IssueModal', () => {
 
   it('처음 보는 저장소면 프로젝트 설정 양식을 받아 함께 보낸다', async () => {
     const user = userEvent.setup();
-    mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'deokbae-cinephile/movie', private: false, known: false }]);
+    mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'acme/movie', private: false, known: false }]);
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
 
     const form = await screen.findByRole('group', { name: '레파지토리 설정' });
@@ -127,7 +127,7 @@ describe('IssueModal', () => {
     await user.type(screen.getByLabelText('디자인 레퍼런스 (한 줄에 하나, 주소나 설명)'), 'https://example.com');
     await user.click(screen.getByRole('button', { name: '등록' }));
 
-    expect(mockCreateIssue).toHaveBeenCalledWith('deokbae-cinephile/movie', '프로젝트 시작', '', '보통', {
+    expect(mockCreateIssue).toHaveBeenCalledWith('acme/movie', '프로젝트 시작', '', '보통', {
       overview: '영화 OTT',
       stack: ['Three.js', 'GSAP'],
       package_manager: 'pnpm',
@@ -168,7 +168,7 @@ describe('IssueModal', () => {
 
     // 저장소는 선택하되 제목이 없는 상태
     const select = await screen.findByRole('combobox');
-    await userEvent.setup().selectOptions(select, 'deokbae-cinephile/PixelCorp');
+    await userEvent.setup().selectOptions(select, 'acme/PixelCorp');
 
     const submitBtn = screen.getByRole('button', { name: '등록' });
     expect(submitBtn).toBeDisabled();
@@ -271,7 +271,7 @@ describe('IssueModal', () => {
   it('레파지토리 탭에서 만들면 기본은 공개로, 고른 스택·디자인 레퍼런스와 함께 보낸다', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-cinephile/movie', issue: { number: 1, title: '', body: '' } });
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'acme/movie', issue: { number: 1, title: '', body: '' } });
     render(<IssueModal isOpen={true} onClose={onClose} />);
     await user.click(screen.getByRole('tab', { name: '레파지토리' }));
 
@@ -296,7 +296,7 @@ describe('IssueModal', () => {
 
   it('레파지토리 탭에서 유형을 고르면 맞는 스택만 보이고, 호환 도구와 외부 API(키 없이)를 함께 보낸다', async () => {
     const user = userEvent.setup();
-    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-cinephile/movie', issue: { number: 1, title: '', body: '' } });
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'acme/movie', issue: { number: 1, title: '', body: '' } });
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
     await user.click(screen.getByRole('tab', { name: '레파지토리' }));
 
@@ -372,7 +372,7 @@ describe('IssueModal', () => {
 
   it('Spring Boot를 고르면 Java 빌드 도구를 따로 고르고 그대로 만든다', async () => {
     const user = userEvent.setup();
-    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-cinephile/api', issue: { number: 1, title: '', body: '' } });
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'acme/api', issue: { number: 1, title: '', body: '' } });
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
     await user.click(screen.getByRole('tab', { name: '레파지토리' }));
     await user.type(screen.getByLabelText('저장소 이름'), 'api');
@@ -446,7 +446,7 @@ describe('IssueModal', () => {
 
   it('레파지토리 탭에서 필수 칸을 고르지 않고 만들면 그 칸마다 오류를 연결하고 첫 오류 칸으로 초점을 옮긴다', async () => {
     const user = userEvent.setup();
-    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-cinephile/movie', issue: { number: 1, title: '', body: '' } });
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'acme/movie', issue: { number: 1, title: '', body: '' } });
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
     await user.click(screen.getByRole('tab', { name: '레파지토리' }));
     await user.type(screen.getByLabelText('저장소 이름'), 'movie');
@@ -474,7 +474,7 @@ describe('IssueModal', () => {
 
   it('처음 보는 저장소의 이슈도 필수 칸을 고르지 않으면 등록하지 않고 그 칸으로 초점을 옮긴다', async () => {
     const user = userEvent.setup();
-    mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'deokbae-cinephile/movie', private: false, known: false }]);
+    mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'acme/movie', private: false, known: false }]);
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
     await screen.findByRole('group', { name: '레파지토리 설정' });
     await user.type(screen.getByLabelText('제목'), '프로젝트 시작');

@@ -11,7 +11,7 @@ vi.mock('../services/api', async (importOriginal) => {
     api: {
       getStatus: vi.fn().mockResolvedValue({
         llm: 'healthy',
-        current: { repo: 'deokbae-cinephile/CineHouse', issue: 11, stage: 'development', started_at: 0 },
+        current: { repo: 'acme/CineHouse', issue: 11, stage: 'development', started_at: 0 },
         queued: [],
         deliveries: [],
         fixing: []
@@ -25,7 +25,7 @@ describe('NowWorking', () => {
     const onOpenIssue = vi.fn();
     render(<NowWorking onOpenIssue={onOpenIssue} />);
     await userEvent.click(await screen.findByRole('button', { name: '지금은 개발자가 CineHouse#11을 작업 중입니다.' }));
-    expect(onOpenIssue).toHaveBeenCalledWith('deokbae-cinephile/CineHouse', 11);
+    expect(onOpenIssue).toHaveBeenCalledWith('acme/CineHouse', 11);
   });
 
   it('서버가 응답하지 않으면 지난 상태를 남기지 않고 읽지 못했다고 알린다', async () => {
