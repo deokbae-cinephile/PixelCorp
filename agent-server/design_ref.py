@@ -207,6 +207,12 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool, top: bool = Fa
              f"헤더 메뉴: 레퍼런스 {ref_n}개({labels}), 지금 {app_n}개({', '.join(app.get('nav_labels') or []) or '없음'})")
         ref_i, app_i = int(ref.get("nav_icons") or 0), int(app.get("nav_icons") or 0)
         part(7, 7 if ref_i == app_i else 0, f"헤더 오른쪽 아이콘(검색·프로필 등): 레퍼런스 {ref_i}개, 지금 {app_i}개")
+        # 메뉴 사이 간격: 붙어 있으면 메뉴가 한 덩어리 글자로 보인다 (wavve-copy-8 #12, 간격 값이 없는 옛 레퍼런스는 보지 않는다)
+        if ref.get("nav_gap") is not None:
+            ref_g, app_g = int(ref["nav_gap"]), app.get("nav_gap")
+            narrow = app_g is None or app_g < 4 or app_g < ref_g / 2
+            part(5, 0 if narrow else 5,
+                 f"헤더 메뉴 간격: 레퍼런스 약 {ref_g}px, 지금 {str(int(app_g)) + 'px' if app_g is not None else '알 수 없음'}")
     if home:
         ref_hero, app_hero = ref.get("hero"), app.get("hero")
         if ref_hero:
@@ -271,6 +277,8 @@ def summary(ref: Dict[str, Any]) -> str:
         lines.append(f"- 본문: 데스크톱 {VIEW_WIDTH}px에서 왼쪽 {left}px부터 시작(본문 폭 약 {VIEW_WIDTH - 2 * left}px, 가운데)")
     if ref.get("nav_count") is not None and ref.get("header_height"):
         lines.append(f"- 헤더 메뉴 {ref['nav_count']}개: {', '.join(ref.get('nav_labels') or [])} / 오른쪽 아이콘 {ref.get('nav_icons') or 0}개")
+        if ref.get("nav_gap") is not None:
+            lines.append(f"- 헤더 메뉴 간격 약 {ref['nav_gap']}px(앞 메뉴 오른쪽 끝과 다음 메뉴 왼쪽 끝 사이, 붙이지 않는다)")
     if ref.get("hero"):
         lines.append(f"- 첫 화면 큰 그림(배너): {_box(ref['hero'])}")
     regions = ref.get("regions") or []
@@ -329,16 +337,26 @@ function extract() {
     const k = Math.round(r.left / 8) * 8; lefts[k] = (lefts[k] || 0) + 1; }
   const repeated = Object.keys(lefts).map(Number).filter((k) => lefts[k] >= 2).sort((a, b) => a - b);
   const content_left = repeated.length ? repeated[0] : null;
-  // 헤더 구성: 글자가 있는 메뉴(링크·버튼)와 오른쪽 절반의 글자 없는 아이콘 버튼
-  let nav_labels = [], nav_icons = 0;
+  // 헤더 구성: 글자가 있는 메뉴와 오른쪽 절반의 글자 없는 아이콘 버튼
+  // 화면이 없는 메뉴는 링크가 아닌 글자(비활성)로 두기도 해서 메뉴 목록 항목도 센다 (wavve-copy-8 #12: 7개 중 2개만 셌다)
+  const NAV = "a, button, [role=link], [aria-disabled], nav li, ul li";
+  let nav_labels = [], nav_icons = 0; const navRects = [];
   if (header) {
-    for (const e of header.querySelectorAll("a, button")) {
-      if (!vis(e)) continue; const t = (e.innerText || "").trim(); const r = e.getBoundingClientRect();
+    for (const e of header.querySelectorAll(NAV)) {
+      // 같은 메뉴를 두 번 세지 않게 가장 안쪽 항목만 본다 (li 안의 a는 a만)
+      if (!vis(e) || e.querySelector(NAV)) continue; const t = (e.innerText || "").trim(); const r = e.getBoundingClientRect();
       // 오른쪽 절반의 그림 버튼은 아이콘 (화면에 안 보이는 접근성 글자가 있어도, wavve의 검색·프로필)
       if (r.left > innerWidth / 2 && e.querySelector("svg, img")) nav_icons++;
       // 왼쪽 끝 로고 자리는 메뉴가 아니다
-      else if (t && t.length <= 20 && r.left > innerWidth * 0.08 && !e.querySelector("a, button")) nav_labels.push(t); }
+      else if (t && t.length <= 20 && r.left > innerWidth * 0.08) { nav_labels.push(t); navRects.push(r); } }
   }
+  // 메뉴 간격: 같은 줄에서 이웃한 메뉴 사이(앞 항목 오른쪽 끝 ~ 다음 항목 왼쪽 끝) 거리의 중앙값
+  navRects.sort((a, b) => a.left - b.left);
+  const gaps = [];
+  for (let i = 1; i < navRects.length; i++) { const p = navRects[i - 1], c = navRects[i];
+    if (Math.abs(c.top - p.top) < Math.max(p.height, c.height) / 2) gaps.push(Math.max(0, c.left - p.right)); }
+  gaps.sort((a, b) => a - b);
+  const nav_gap = gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)]) : null;
   // 첫 화면 큰 그림: 헤더 아래에서 화면 안에 보이는 넓이가 가장 큰 그림(사진·영상·배경 그림)
   const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
   let hero = null, best = innerWidth * innerHeight * 0.08;
@@ -351,7 +369,7 @@ function extract() {
     // 모서리는 그림과 그것을 잘라 내는 부모 세 겹까지 중 가장 둥근 값
     let radius = 0, p = e; for (let i = 0; i < 4 && p; i++, p = p.parentElement) radius = Math.max(radius, parseFloat(getComputedStyle(p).borderTopLeftRadius) || 0);
     best = w * h; hero = { x: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height), radius: Math.round(radius) }; }
-  return { content_left, nav_count: nav_labels.length, nav_labels: nav_labels.slice(0, 12), nav_icons, hero, background: bgOf(main), text: getComputedStyle(main).color,
+  return { content_left, nav_count: nav_labels.length, nav_labels: nav_labels.slice(0, 12), nav_icons, nav_gap, hero, background: bgOf(main), text: getComputedStyle(main).color,
     font: getComputedStyle(document.body).fontFamily, accents: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]),
     header_height: header ? Math.round(header.getBoundingClientRect().height) : 0, header_bg: header ? bgOf(header) : "",
     regions: regions.slice(0, 15), sections: sections.slice(0, 40), view_h: innerHeight,

@@ -189,3 +189,29 @@ def test_같은_계열_글꼴은_같다고_본다():
     app = {**REF, "font": '"Pretendard Variable", Pretendard, -apple-system, sans-serif'}
     assert design_ref.compare(REF, app, home=False) == (100, [])
     assert design_ref.compare(REF, {**REF, "font": "Inter, sans-serif"}, home=False)[0] < 100
+
+
+def test_헤더_메뉴_간격이_좁으면_감점하고_간격을_알려준다():
+    """wavve-copy-8 #12: 메뉴 7개가 띄어쓰기 없이 붙어 한 덩어리로 보였는데 93점으로 통과했다"""
+    ref = {**REF, **LAYOUT, "nav_gap": 32}
+    score, diffs = design_ref.compare(ref, {**ref, "nav_gap": 0}, home=False)
+    assert score < 100
+    assert "헤더 메뉴 간격: 레퍼런스 약 32px, 지금 0px" in diffs
+    # 레퍼런스의 절반 미만이면 4px 이상이어도 좁다
+    assert design_ref.compare(ref, {**ref, "nav_gap": 12}, home=False)[0] < 100
+    assert design_ref.compare(ref, {**ref, "nav_gap": 20}, home=False) == (100, [])
+
+
+def test_메뉴_간격이_없는_옛_레퍼런스는_간격을_비교하지_않는다():
+    ref = {**REF, **LAYOUT}
+    assert design_ref.compare(ref, {**ref, "nav_gap": 0}, home=False) == (100, [])
+
+
+def test_요약에_메뉴_간격을_넣는다():
+    assert "메뉴 간격 약 32px" in design_ref.summary({**REF, **LAYOUT, "nav_gap": 32})
+
+
+def test_캡처_스크립트는_링크가_아닌_비활성_메뉴도_세고_간격을_뽑는다():
+    js = design_ref.CAPTURE_JS
+    assert "[role=link]" in js and "[aria-disabled]" in js and "nav li" in js and "ul li" in js
+    assert "nav_gap" in js
