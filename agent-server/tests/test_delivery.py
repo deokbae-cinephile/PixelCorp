@@ -212,9 +212,9 @@ async def test_failed_delivery_comments_and_keeps_stage():
 
     replace.assert_not_called()
     process.assert_not_awaited()
-    # v4.0.0부터 QA는 개발 안의 PR 감시이고 착수 칸은 기획이다
+    # 열린 PR이 있으면 착수로 옮겨도 그 PR을 이어 가므로, 처음부터 하는 방법은 PR을 닫고 개발로 옮기는 것이다
     body = comment.call_args_list[-1].args[2]
-    assert "PR 감시를 멈췄어요" in body and "착수로" in body and "기획" not in body
+    assert "PR 감시를 멈췄어요" in body and "PR을 닫고 카드를 개발로" in body and "기획" not in body
     # 카드에 "멈춤"으로 보이고 복구 순찰이 다시 시작하지 않게 라벨을 붙인다
     label.assert_called_once_with("o/r", 3, "status/stopped")
 
