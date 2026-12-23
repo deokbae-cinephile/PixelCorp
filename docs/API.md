@@ -20,7 +20,7 @@
 | `POST /api/projects/next-stage` | 손으로 종료해 멈춘 단계 다음을 시작 |
 | `POST /api/onboarding` | 기존 저장소의 프로젝트 문서 작성만 시작 |
 | `GET /api/repos` | 계정의 저장소 목록 |
-| `GET·PUT /api/settings` | 역할별 모델·preset |
+| `GET·PUT /api/settings` | 개발자 모델·preset |
 | `GET /api/kickoff/questions` | 답을 기다리는 착수 질문 |
 | `POST /api/kickoff/answer` | 착수 질문에 답하기 |
 | `GET /api/status` | 비서·지금 하는 일용 현황 |

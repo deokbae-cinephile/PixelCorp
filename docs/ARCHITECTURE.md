@@ -1,6 +1,6 @@
 # PixelCorp 아키텍처
 
-이슈 등록부터 병합(배포)까지를 에이전트로 자동화하는 시스템이다. 이슈는 GitHub Issues에 있고, 단계는 `stage/*`, 중요도는 `priority/*`, 멈춤은 `status/stopped` 라벨로 나타낸다. 흐름 규칙은 [WORKFLOW.md](WORKFLOW.md), API는 [API.md](API.md)에 있다.
+이슈 등록부터 병합(배포)까지를 에이전트로 자동화하는 시스템이다. 이슈는 GitHub Issues에 있고, 단계는 `stage/*`, 중요도는 `priority/*`, 멈춤은 `status/stopped`, 보류는 `status/hold` 라벨로 나타낸다. 흐름 규칙은 [WORKFLOW.md](WORKFLOW.md), API는 [API.md](API.md)에 있다.
 
 ## 전체 구조
 
@@ -54,11 +54,13 @@ inspection_fix.py    점검 이슈 처리(재점검, 설정 API, Dependabot, 봇
 repo_health.py       저장소 점검 판정
 local_check.py       푸시 전 검사(Docker 안에서 CI와 같은 검사)
 agent_runner.py      OpenCode 실행기(Docker 안, 바뀐 파일만 가져옴)
-workspace.py         작업 폴더 클론·커밋·푸시
+workspace.py         작업 폴더 클론·커밋·푸시(토큰은 명령마다 환경변수로)
+redact.py            코멘트·로그·오류에서 토큰 가리기
+policy.py            에이전트가 바꿀 수 없는 보호 경로
 repos.py             처음 이슈를 등록한 저장소 기억(known_repos.json)
 approval.py          답을 기다리는 착수 질문(SQLite)
 mac_notify.py        맥 알림
-websocket.py, auth.py, health.py, logger.py, policy.py
+websocket.py, auth.py, health.py, logger.py
 agents/              개발자 에이전트: kickoff_agent(착수), development(개발·수정) — BaseAgent 상속
 skills/development/SKILL.md  개발자 지침(개발·착수 질문·규칙 문답 절이 system 프롬프트)
 llm/client.py        AsyncOpenAI 클라이언트(요청마다 preset을 실음)
@@ -104,7 +106,8 @@ __tests__/                Vitest + Testing Library + axe
 1. 모든 `/api/*`는 `X-API-Key`가 필요하다. Caddy가 서버 쪽에서 키를 붙이므로 브라우저에는 키가 없고, 접근 제어는 tailnet이 맡는다. `PIXELCORP_API_KEY`가 없으면 모든 API가 503이다.
 2. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 열린다. `/ws`는 tailnet 전용이라 따로 인증하지 않는다.
 3. 토큰·비밀값은 `agent-server/.env`에만 두고 git에서 제외한다. 모델이 만든 코드는 Docker 안에서만 돌고, 컨테이너에는 `.git`과 `.env`를 넘기지 않는다.
-4. GitHub 요청 한도에 걸려도 기다리지 않고 바로 실패로 돌려준다(서버가 멈추지 않게). 남은 한도가 10% 아래면 기록에 경고한다.
+4. 토큰은 git 주소·설정·로그·코멘트에 남기지 않는다. 모델이 만든 심볼릭 링크와 보호 경로(`.env`·`.npmrc`·키 파일)는 저장소로 가져오지 않는다.
+5. GitHub 요청 한도에 걸리면 그 요청만 실패로 돌려 서버가 멈추지 않게 한다. PR 감시는 한도가 풀릴 때까지 기다린다.
 
 ## 모니터링
 

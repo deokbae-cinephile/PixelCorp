@@ -49,3 +49,7 @@
 - **서버**: Python, FastAPI, SQLite
 - **AI**: LM Studio(로컬 모델), OpenCode(Docker 안에서 실행)
 - **검사**: Vitest, Playwright, axe, pytest, GitHub Actions
+
+## 라이선스
+
+[MIT](LICENSE). 누구나 쓰고, 고치고, 나눠 줄 수 있어요. 함께 든 글꼴은 [SIL Open Font License](frontend/public/fonts/OFL.txt)를 따라요.

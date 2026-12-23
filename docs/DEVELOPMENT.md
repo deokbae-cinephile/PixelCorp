@@ -43,8 +43,12 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 - 커밋은 Conventional Commits(`feat:`·`fix:`·`refactor:`·`test:`·`docs:`·`chore:`)로 쓴다.
 - 버전은 `frontend/package.json`(`npm version X --no-git-tag-version`)과 `CHANGELOG.md`에 함께 올린다. 기능은 부 버전, 버그 수정·문서는 수 버전.
 - PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시한다.
-- `./scripts/ship.sh <브랜치> <버전>`이 CI 확인(통과한 필수 검사가 1개 이상, 실패·진행 중·취소·조회 실패는 거부) → CodeRabbit 리뷰 확인(리뷰가 있거나 지적이 없어 CodeRabbit 검사만 통과했으면 인정, 아니면 병합 거부) → PR 내용 검사(머리 커밋에 심볼릭 링크·`venv`·`node_modules`가 있으면 거부, 지우는 PR은 통과) → 확인한 머리 커밋으로 squash 병합 → main 최신화 → 그 버전 절로 GitHub 릴리스 → 버전 백업까지 한다(원래 폴더의 main 체크아웃에서 돌린다).
-- **버전 백업**: `agent-server/.env`에 `RELEASE_BACKUP_SCRIPT=백업 스크립트 경로`를 적으면 릴리스 직후 그 스크립트를 돌린다(경로는 기기마다 달라 코드에 두지 않음, 비우면 건너뜀). 이 맥은 `~/Documents/Archive/Backup/backup.sh`로, 태그마다 소스와 릴리스 노트를 `~/Documents/Archive/Backup/<저장소>/<태그>/`에 받고 이미 받은 태그는 건너뛴다(매일 자동 실행도 따로 돈다).
+- `./scripts/ship.sh <브랜치> <버전>`이 병합과 릴리스를 한 번에 한다(원래 폴더의 main에서 돌린다). 순서대로 확인하고, 하나라도 어긋나면 병합하지 않는다.
+  1. 필수 CI가 모두 통과했는지
+  2. CodeRabbit 리뷰를 받았는지
+  3. 심볼릭 링크·`venv`·`node_modules`가 들어 있지 않은지
+  4. squash 병합 → main 최신화 → CHANGELOG의 그 버전 절로 릴리스 → 버전 백업
+- **버전 백업**: `agent-server/.env`에 `RELEASE_BACKUP_SCRIPT=백업 스크립트 경로`를 적으면 릴리스 직후 그 스크립트를 돌린다(경로는 기기마다 달라 코드에 두지 않음, 비우면 건너뜀).
 
 ## 3. 테스트
 
@@ -73,7 +77,9 @@ pixelcorp off
 pixelcorp logs
 pixelcorp open
 ```
-- `stop`·`restart`는 에이전트가 작업 중이면 멈추지 않고 그 작업을 알려 준다. 그래도 하려면 `--force`(끊긴 작업은 복구 순찰이 이어 간다). PR 감시나 병합 뒤 처리만 남았으면 막지 않고 알려만 준다. `stop`은 10초 안에 꺼지지 않는 서버를 강제로 끈다. `stop`(`pixelcorp off`)은 `logs/.stopped`를 남겨 `start`(`restart`·`pixelcorp on`)까지 자동 재시작을 막는다. `setup.sh`는 `--force`가 없고, 작업 중이면 서버를 다시 켜지 않고 경고만 하므로 끝난 뒤 다시 실행한다.
+- **작업 중 끄기**: `off`·`restart`는 에이전트가 작업 중이면 멈추지 않고 알려 준다. 그래도 끄려면 `--force`(끊긴 작업은 복구 순찰이 잇는다). PR 감시만 남았으면 막지 않는다.
+- **끈 상태 유지**: `off`는 `logs/.stopped`를 남겨 `on`이나 `restart`를 할 때까지 자동으로 켜지지 않게 한다.
+- `setup.sh`는 작업 중이면 서버를 다시 켜지 않고 경고만 한다.
 - `start`는 `agent-server/venv/bin/python`이 없거나, 화면 빌드가 실패하거나, 백엔드가 20초 안에 응답하지 않으면 ✅ 대신 ❌를 보이고 0이 아닌 값으로 끝난다.
 - 받아 온 뒤(`git pull`)에는 `./scripts/setup.sh`를 다시 실행해 갱신한다(바뀐 파이썬 패키지, `package-lock.json`이 바뀌었으면 `npm ci`, Dockerfile이 바뀌었으면 실행 이미지).
 - 작업용 worktree에서는 `venv`·`node_modules`를 원래 폴더로 심볼릭 링크로 만들지 않는다(링크가 커밋되거나 원래 폴더의 환경을 고치게 된다). 테스트는 원래 폴더의 파이썬을 경로로 직접 부르거나 worktree에 새로 만든다. `ship.sh`는 링크·`venv`·`node_modules`가 든 PR을 병합하지 않는다.
@@ -97,7 +103,16 @@ Tailscale **Serve(tailnet 전용)**만 쓰고 Funnel(인터넷 공개)은 쓰지
 로그와 오류 코멘트에서는 GitHub 토큰을 `***`로 가린다(`redact.py`). git에는 토큰을 주소가 아니라 명령마다 환경변수 헤더로 넘겨(`workspace.auth_env`, github.com에만) `.git/config`에 남지 않는다.
 
 ### 자동 시작·재시작
-launchd(`com.pixelcorp.watchdog`)가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 돌린다. 백엔드 `/`(외부 서비스를 부르지 않는 주소)가 응답하지 않으면 `restart --force`로 다시 켜고, 백엔드는 살아 있고 대시보드만 응답하지 않으면 진행 중 작업을 끊지 않게 Caddy만 다시 켜고, 8080을 다시 확인해 응답이 없으면 실패로 센다. `venv`가 없으면 재시작하지 않고, 3번 연속 실패하면 맥 알림을 한 번 띄운다(`logs/watchdog.failures`, `MAC_NOTIFY=0`이면 끔). LM Studio 서버나 Colima가 꺼져 있으면 켠다. `logs/.stopped`(일부러 끔 표시)가 있으면 아무것도 켜지 않는다. `/health`는 GitHub·LM Studio 상태까지 보므로 재시작 기준으로 쓰지 않는다.
+launchd(`com.pixelcorp.watchdog`)가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 돌린다.
+
+| 상황 | 하는 일 |
+|---|---|
+| 백엔드가 응답하지 않음 | 전부 다시 켠다 |
+| 대시보드만 응답하지 않음 | Caddy만 다시 켠다(작업을 끊지 않게) |
+| LM Studio·Colima가 꺼짐 | 켠다 |
+| `venv`가 없음 | 켜지 않는다 |
+| 3번 연속 실패 | 맥 알림을 한 번 띄운다 |
+| `logs/.stopped`가 있음 | 아무것도 켜지 않는다 |
 
 먼저 **시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한**에 `/bin/bash`를 추가한다(프로젝트가 `~/Documents` 아래라서).
 ```bash
@@ -114,7 +129,7 @@ tail -f logs/watchdog.log
 - 운영 기기의 preset `Qwen4 35B A3B`: temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰. 모델은 문맥 131072로 적재한다.
 
 ### GitHub 요청 한도
-서버 토큰은 시간당 5,000회다. 한도에 걸리면 서버는 기다리지 않고 그 요청만 실패로 돌려주며, 남은 한도가 10% 아래면 `agent_server.log`에 경고한다. 리허설·스크립트로 GitHub을 자주 조회하지 않는다.
+서버 토큰은 시간당 5,000회다. 한도에 걸리면 그 요청만 실패로 돌려주고(PR 감시는 풀릴 때까지 기다림), 남은 한도가 10% 아래면 `agent_server.log`에 경고한다. 리허설·스크립트로 GitHub을 자주 조회하지 않는다.
 
 ### 긴급 롤백
 1. 문제 커밋을 `git revert <hash>`로 되돌린 PR을 병합한다.
