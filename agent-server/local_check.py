@@ -65,6 +65,8 @@ def _scripts(repo_path: Path) -> dict:
     return scripts
 
 
+# 끝나지 않는 스크립트 (E2E가 앱을 띄울 때 쓴다)
+_LONG_RUNNING = ("start", "dev", "preview", "serve")
 _RUN_LINE = re.compile(r"^\s*(?:-\s*)?run:\s*(.*)$")
 
 
@@ -74,30 +76,33 @@ def ci_scripts(repo_path: Path, scripts: dict) -> List[str]:
     found: List[str] = []
     workflows = repo_path / ".github" / "workflows"
     for wf in sorted(workflows.glob("*.y*ml")) if workflows.is_dir() else []:
-        lines = wf.read_text(encoding="utf-8", errors="replace").splitlines()
-        commands, block = [], None
-        for line in lines:
+        # 단계(run)마다 명령 줄 묶음 하나
+        steps, block = [], None
+        for line in wf.read_text(encoding="utf-8", errors="replace").splitlines():
             m = _RUN_LINE.match(line)
             if m:
                 cmd = m.group(1).strip()
-                # "run: |" 아래 들여쓴 줄들이 명령이다
-                block = len(line) - len(line.lstrip()) if cmd in ("|", ">") else None
-                if block is None:
-                    commands.append(cmd)
-                continue
-            if block is not None:
-                if line.strip() and len(line) - len(line.lstrip()) > block:
-                    commands.append(line.strip())
-                elif line.strip():
+                # "run: |"(|-, >+ 등도) 아래 들여쓴 줄들이 명령이다
+                block = len(line) - len(line.lstrip()) if re.fullmatch(r"[|>][-+\d]*", cmd) else None
+                steps.append([] if block is not None else [cmd.strip("\"'")])
+            elif block is not None and line.strip():
+                if len(line) - len(line.lstrip()) > block:
+                    steps[-1].append(line.strip())
+                else:
                     block = None
-        for cmd in commands:
-            # --if-present 같은 플래그는 건너뛰고 스크립트 이름만 본다
-            tokens = [t for t in cmd.split() if not t.startswith("-")]
-            if len(tokens) < 2 or tokens[0] not in ("pnpm", "npm", "yarn", "bun"):
-                continue
-            name = tokens[2] if tokens[1] == "run" and len(tokens) > 2 else tokens[1]
-            if name in scripts and "e2e" not in name and name not in found:
-                found.append(name)
+        for step in steps:
+            for cmd in re.split(r"&&|\|\||;|\n", "\n".join(step)):
+                # CI=true 같은 앞쪽 환경변수와 --if-present 같은 플래그는 건너뛰고 스크립트 이름만 본다
+                tokens = [t for t in cmd.split() if not t.startswith("-") and not re.match(r"^[A-Z_][A-Z0-9_]*=", t)]
+                if tokens[:1] == ["cd"]:
+                    # 여기부터는 다른 폴더의 스크립트다
+                    break
+                if len(tokens) < 2 or tokens[0] not in ("pnpm", "npm", "yarn", "bun"):
+                    continue
+                name = tokens[2] if tokens[1] == "run" and len(tokens) > 2 else tokens[1]
+                # 끝나지 않는 서버 명령을 검사로 돌리면 시간 초과까지 멈춘다
+                if name in scripts and "e2e" not in name and name.split(":")[0] not in _LONG_RUNNING and name not in found:
+                    found.append(name)
     return found or [s for s in SCRIPTS if s in scripts]
 
 
@@ -156,6 +161,11 @@ def _is_secret(rel: str) -> bool:
     return (name == ".env" or name.startswith(".env.")) and name != ".env.example"
 
 
+def inside(path: Path, root: Path) -> bool:
+    """링크를 모두 따라간 실제 경로가 root 안인지"""
+    return path.resolve().is_relative_to(root.resolve())
+
+
 def stage_source(repo_path: Path) -> Path:
     """컨테이너에 넘길 깨끗한 사본을 만든다: git이 아는 파일(커밋 전 새 파일 포함, 무시 파일 제외)만 복사하고
     .git(토큰이 든 origin 주소가 있다)과 비밀값 파일은 뺀다. colima가 홈 폴더만 연결하므로 작업 폴더 옆에 만든다"""
@@ -164,7 +174,8 @@ def stage_source(repo_path: Path) -> Path:
     staged = repo_path.parent / f".check-{repo_path.name}-{uuid.uuid4().hex[:8]}"
     for rel in filter(None, out.split("\0")):
         src = repo_path / rel
-        if rel.startswith(".git/") or _is_secret(rel) or not src.is_file():
+        # 저장소 밖을 가리키는 링크는 맥의 다른 파일이라 넘기지 않는다 (안을 가리키는 링크는 내용을 넘긴다)
+        if rel.startswith(".git/") or _is_secret(rel) or not src.is_file() or not inside(src, repo_path):
             continue
         dst = staged / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -307,6 +318,9 @@ def run_format(repo_path: Path) -> List[str]:
         # 작업 폴더에 있던 파일 가운데 내용이 바뀐 것만 가져온다 (node_modules 등은 가져오지 않는다)
         for rel in filter(None, listed.split("\0")):
             src, dst = staged / rel, repo_path / rel
+            # 컨테이너가 링크로 바꿔 놓은 파일은 가져오지 않는다
+            if src.is_symlink() or not inside(src, staged) or not inside(dst, repo_path):
+                continue
             if src.is_file() and dst.is_file() and src.read_bytes() != dst.read_bytes():
                 dst.write_bytes(src.read_bytes())
                 changed.append(rel)
