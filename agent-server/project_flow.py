@@ -152,6 +152,12 @@ def screen_task(title: str, rules: str = "") -> bool:
     return SCREENLESS_MARK not in (rules or "") and is_screen_task(title)
 
 
+def target_of(rules: str) -> str:
+    """AGENTS.md에 적힌 화면 대상 (pc·mobile, 적혀 있지 않으면 반응형)"""
+    m = re.search(r"\*\*화면 대상\*\*:\s*(PC|Mobile) Only", rules or "")
+    return m.group(1).lower() if m else "responsive"
+
+
 def waiting_items(issues: List[Dict[str, Any]]) -> set:
     """차례가 아직 안 온 작업 이슈 번호 (같은 계획에서 앞 차례가 열려 있는 것). 복구 순찰이 건너뛴다"""
     first: Dict[int, int] = {}

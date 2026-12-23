@@ -350,3 +350,233 @@ def test_bun_CI에는_setup_node가_모르는_cache를_넣지_않는다():
 
 def test_ROADMAP_상태는_서버가_바꾼다고_규칙에_적는다():
     assert "작업 상태는 서버가" in _agents(project_type="frontend")
+
+
+# --- 개발 지시 ---
+from agents.development import Cancelled, DevelopmentAgent, NoChange  # noqa: E402  (아래 시험만 쓴다)
+
+LONG = " / ".join(f"아주 긴 다른 작업 제목 {i}: 화면 아래쪽 목록과 상세 정보 영역 전체" for i in range(20))
+
+
+@pytest.mark.parametrize("target", ["responsive", "pc", "mobile"])
+def test_화면_작업_규칙은_필요한_것을_모두_담고_800자를_넘지_않는다(target):
+    rules = DevelopmentAgent._work_rules("메인 (상단): 헤더", True, target, LONG.split(" / "))
+    assert len(rules) <= 800
+    for word in ("맡은", "지어내지", "아주 긴 다른 작업", "lorem ipsum", "max-width", "초점", "로딩", "완료 기준", "한자"):
+        assert word in rules, word
+    assert re.search(r"오늘은 20\d\d-\d\d-\d\d", rules)
+    assert {"pc": "PC Only", "mobile": "Mobile Only", "responsive": "데스크톱과 모바일"}[target] in rules
+
+
+def test_화면이_아닌_작업에는_화면_규칙을_넣지_않는다():
+    rules = DevelopmentAgent._work_rules("백엔드 기반: DB 스키마", False, "responsive", [])
+    assert "max-width" not in rules and "lorem ipsum" not in rules and "다른 작업의 몫" not in rules and "완료 기준" in rules
+    # 목 데이터를 만드는 작업에는 목 데이터 규칙이 필요하다
+    assert "lorem ipsum" in DevelopmentAgent._work_rules("목 데이터: 영화 목록", False, "responsive", [])
+
+
+class DevGitHub(FakeGitHub):
+    def open_agent_pull(self, repo, n):
+        return None
+
+    def get_agents_md(self, repo):
+        return self.files.get("AGENTS.md", "")
+
+    def create_pr(self, repo, title, body, head, base):
+        return {"number": 9, "url": "u"}
+
+
+def _agent(gh, answer=""):
+    agent = DevelopmentAgent(Mock(chat=AsyncMock(return_value=answer)), gh)
+    agent._overview_for = lambda *a: "### 파일 목록"
+    return agent
+
+
+@pytest.mark.asyncio
+async def test_화면_작업_지시에_화면_대상과_남은_작업과_그_화면의_레퍼런스_값이_들어간다():
+    gh = DevGitHub({"AGENTS.md": _agents(project_type="frontend", target="mobile", design_refs=["https://a.com"]),
+                    "docs/design/reference.json": '{"target": "mobile", "mobile": {"background": "x"}}'})
+    for k, title in enumerate(("기반 설정", "메인 (상단): 헤더", "메인 (하단): 목록"), 1):
+        gh.create_issue("o/r", title, f"<!-- plan-item: parent=9 order={k} -->", ["stage/pending"])
+    gh.close(1)
+    agent = _agent(gh)
+    # reference_text는 QA 갈래가 design_ref에 만든다 (합치기 전에도 이 시험이 돌게 create=True)
+    with patch("agent_runner.enabled", return_value=True), patch.object(agent, "_publish", AsyncMock(return_value=["a.ts"])) as publish, \
+            patch("design_ref.reference_text", return_value="모바일 측정값", create=True) as text:
+        await agent.execute({"issue_number": 2, "repo": "o/r"})
+    task = publish.await_args.args[8]
+    assert "모바일 측정값" in task and text.call_args.args[1] == "mobile"
+    assert "메인 (하단): 목록" in task and "기반 설정" not in task
+    assert "390x844" in task and "1440x900" not in task and "Mobile Only" in task
+
+
+# --- 온보딩 문서 ---
+@pytest.mark.asyncio
+async def test_규칙_문답에_기록할_것이_없으면_이슈를_닫고_넘기게_한다():
+    gh = DevGitHub({"AGENTS.md": "# 규칙"})
+    gh.create_issue("o/r", "규칙 문답", onboarding.issue_spec(1)["body"])
+    result = await _agent(gh).execute({"issue_number": 1, "repo": "o/r"})
+    assert result["status"] == "success" and result["data"] == {"close_onboarding": True}
+    gh.files.clear()
+    assert (await _agent(gh).execute({"issue_number": 1, "repo": "o/r"}))["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_이미_있는_문서는_덮어쓰지_않고_없는_것만_만든다():
+    gh = DevGitHub({"AGENTS.md": "# 규칙", "README.md": "# 손으로 쓴 소개", "CLAUDE.md": "내 규칙", "CHANGELOG.md": "# 기록"})
+    gh.create_issue("o/r", "기본 문서", onboarding.issue_spec(3)["body"])
+    names = ("README.md", "CHANGELOG.md", "docs/DEVELOPMENT.md", "docs/DEPLOYMENT.md")
+    agent = _agent(gh, "\n".join(f"===FILE: {n}===\n# 새 글\n===END_FILE===" for n in names))
+    with patch.object(agent, "_publish", AsyncMock(return_value=["docs/DEVELOPMENT.md"])) as publish:
+        await agent.execute({"issue_number": 1, "repo": "o/r"})
+    assert sorted(c["path"] for c in publish.await_args.args[4]) == ["docs/DEPLOYMENT.md", "docs/DEVELOPMENT.md"]
+    assert "templates/README.md" not in agent.llm.chat.await_args.args[0][1]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", [2, 3])
+async def test_만들_문서가_모두_있으면_모델을_부르지_않고_넘긴다(step):
+    gh = DevGitHub({"AGENTS.md": "# 규칙", **{p: "# 있음" for p in onboarding.step_docs(step)}})
+    gh.create_issue("o/r", "문서", onboarding.issue_spec(step)["body"])
+    agent = _agent(gh)
+    assert (await agent.execute({"issue_number": 1, "repo": "o/r"}))["data"] == {"close_onboarding": True}
+    agent.llm.chat.assert_not_awaited()
+
+
+# --- 작업 범위 되돌리기 ---
+def _git(path, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=path, capture_output=True, text=True).stdout
+
+
+def _repo(path):
+    _git(path, "init", "-q", "-b", "main")
+    for name, text in ((".github/workflows/ci.yml", "처음\n"), ("docs/DESIGN.md", "처음\n"), ("a.txt", "처음\n")):
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text)
+    _git(path, "add", "-A")
+    _git(path, "commit", "-qm", "init")
+    return path
+
+
+def test_충돌을_합치는_중에는_main에서_온_변경을_되돌리지_않는다(tmp_path):
+    repo = _repo(tmp_path)
+    _git(repo, "checkout", "-qb", "pr")
+    (repo / "a.txt").write_text("PR\n")
+    _git(repo, "commit", "-qam", "pr")
+    _git(repo, "checkout", "-q", "main")
+    for name in ("a.txt", ".github/workflows/ci.yml", "docs/DESIGN.md"):
+        (repo / name).write_text("main\n")
+    _git(repo, "commit", "-qam", "main")
+    _git(repo, "checkout", "-q", "pr")
+    _git(repo, "merge", "main")
+    (repo / "a.txt").write_text("둘 다\n")
+    # 모델이 기준 문서를 또 고쳤으면 main의 내용으로 되돌린다
+    (repo / "docs/DESIGN.md").write_text("모델\n")
+    DevelopmentAgent._keep_in_scope(repo, ["a.txt"], False, False)
+    assert (repo / ".github/workflows/ci.yml").read_text() == "main\n" and (repo / "docs/DESIGN.md").read_text() == "main\n"
+    assert (repo / "a.txt").read_text() == "둘 다\n"
+
+
+def test_문서_이슈여도_CI를_추가해_달라는_요청이면_워크플로를_남긴다(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / ".github/workflows/new.yml").write_text("name: CI\n")
+    (repo / "app.ts").write_text("x\n")
+    assert DevelopmentAgent._keep_in_scope(repo, [".github/workflows/new.yml", "app.ts"], True, True) == [".github/workflows/new.yml"]
+    assert (repo / ".github/workflows/new.yml").exists() and not (repo / "app.ts").exists()
+
+
+def test_이름을_바꾼_파일은_옛_경로도_온전히_읽는다(tmp_path):
+    repo = _repo(tmp_path)
+    _git(repo, "mv", "a.txt", "b.txt")
+    assert sorted(DevelopmentAgent._dirty_files(repo)) == ["a.txt", "b.txt"]
+
+
+# --- 대표 결정·PR 수정·취소 ---
+@pytest.mark.asyncio
+async def test_대표_결정은_푸시_전_검사_전에_기록한다(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "AGENTS.md").write_text("# 규칙\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "rules")
+    agent, seen = _agent(DevGitHub()), {}
+    agent.workspace = Mock()
+
+    async def run(path, *a, **k):
+        (path / "app.ts").write_text("x\n")
+        return ["app.ts"]
+
+    async def check(path, changed, *a):
+        seen["agents"] = (path / "AGENTS.md").read_text()
+        return changed
+    with patch.object(agent, "_prepare_branch", return_value=repo), patch.object(agent, "_run_agent", run), patch.object(agent, "_check_and_fix", check):
+        changed = await agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "작업", decisions=(3, "제목", "1. 색?\n   - 답: 파랑"))
+    assert "파랑" in seen["agents"] and "AGENTS.md" in changed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures, feedback, expected", [
+    ([], [{"path": "a", "line": 1, "body": "지적"}], "nochange"), (["lint"], [{"path": "a", "line": 1, "body": "지적"}], False), (["lint"], [], False)])
+async def test_리뷰_지적만_있고_고칠_것이_없었으면_실패로_보지_않는다(tmp_path, failures, feedback, expected):
+    gh = DevGitHub()
+    gh.create_issue("o/r", "메인", "본문")
+    agent = _agent(gh)
+    with patch.object(agent, "_checkout_for_fix", return_value=tmp_path), patch("agents.development.refresh_lockfile", return_value=False), \
+            patch("agent_runner.enabled", return_value=True), patch.object(agent, "_publish", AsyncMock(side_effect=NoChange("바뀐 것이 없어요"))):
+        assert await agent.fix_pull_request("o/r", "b", 1, failures, feedback) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ok, timed_out, error", [(True, False, NoChange), (False, False, RuntimeError), (False, True, RuntimeError)])
+async def test_정상으로_끝났는데_바꾼_것이_없을_때만_고칠_것이_없었다고_본다(tmp_path, ok, timed_out, error):
+    from agent_runner import RunResult
+    with patch("agent_runner.run", return_value=RunResult(ok, "기록", [], "지적이 맞지 않음", timed_out)), pytest.raises(RuntimeError) as caught:
+        await _agent(DevGitHub())._run_agent(tmp_path, "작업")
+    assert type(caught.value) is error
+
+
+@pytest.mark.asyncio
+async def test_취소되면_검사와_캡처의_다음_회차를_시작하지_않고_이슈에_실패를_남기지_않는다(tmp_path):
+    agent = _agent(DevGitHub())
+    agent._run_key = "o/r#1"
+    (tmp_path / "docs/design").mkdir(parents=True)
+    (tmp_path / "docs/design/reference.json").write_text('{"desktop": {"background": "x"}}')
+    with patch("agent_runner.is_cancelled", return_value=True), patch("local_check.enabled", return_value=True), \
+            patch("agents.development.refresh_lockfile", return_value=False), patch("local_check.run") as check, patch("design_ref.capture_app") as capture:
+        with pytest.raises(Cancelled):
+            await agent._check_and_fix(tmp_path, ["a"], "", "작업")
+        with pytest.raises(Cancelled):
+            await agent._design_self_check(tmp_path, ["a"], "메인", "작업", "", None)
+    check.assert_not_called()
+    capture.assert_not_called()
+    gh = DevGitHub()
+    gh.create_issue("o/r", "기반 설정", "본문")
+    agent = _agent(gh)
+    with patch("agent_runner.enabled", return_value=True), patch.object(agent, "_publish", AsyncMock(side_effect=Cancelled("멈춤"))), \
+            patch("agents.development.refresh_lockfile", return_value=False), patch.object(agent, "_checkout_for_fix", return_value=tmp_path):
+        assert (await agent.execute({"issue_number": 1, "repo": "o/r"}))["status"] == "info"
+        before = len(gh.comments[1])
+        assert await agent.fix_pull_request("o/r", "b", 1, ["lint"], []) is False
+    assert len(gh.comments[1]) == before
+
+
+# --- 규칙 전달·모델 ---
+@pytest.mark.asyncio
+async def test_긴_AGENTS_md를_잘라도_대표_결정은_남긴다(monkeypatch):
+    monkeypatch.setenv("AGENTS_MD_MAX_CHARS", "2000")
+    text = "# 규칙\n" + "가" * 5000 + "\n\n## 대표 결정 사항\n\n### #3 메뉴\n\n1. 색?\n   - 답: 파랑\n\n## 문답 기록\n" + "나" * 3000
+    rules = await _agent(DevGitHub({"AGENTS.md": text})).project_rules("o/r")
+    assert "답: 파랑" in rules and rules.startswith("# 규칙") and len(rules) < 2200
+
+
+def test_모델은_쓸_때_설정을_읽는다(monkeypatch):
+    agent = _agent(DevGitHub())
+    monkeypatch.setattr("settings.model_for", lambda role: "새 모델")
+    monkeypatch.setattr("settings.request_preset", lambda role: "새 preset")
+    assert agent.model == "새 모델" and agent.preset == "새 preset"
+
+
+def test_지침은_개발자가_받지_않는_자료를_가리키지_않는다():
+    from agents.base import load_skill
+    text = load_skill("development") + load_skill("development", "착수 질문 지침")
+    for gone in ("plan and design spec", "earlier comments", "같은 계획의 다른 작업"):
+        assert gone not in text
