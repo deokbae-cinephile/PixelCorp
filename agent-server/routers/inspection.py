@@ -84,6 +84,8 @@ INSPECTION_AUTO_SECONDS = float(os.getenv("INSPECTION_AUTO_SECONDS", "1800"))
 INSPECTION_AUTO_START_SECONDS = float(os.getenv("INSPECTION_AUTO_START_SECONDS", "60"))
 # 같은 항목의 점검 이슈가 닫힌 뒤 이 시간(초) 안에는 다시 등록하지 않는다 (해결 직후 점검 반영이 늦거나, 대표가 종료한 항목이 곧바로 되살아나지 않게)
 REREGISTER_COOLDOWN_SECONDS = 86400
+# 새 프로젝트 진행 중에 기본 브랜치 CI 실패를 알린 (저장소, 커밋): 같은 커밋은 한 번만 알린다
+_ci_alerted: set = set()
 # 점검 등급 → 이슈 중요도 (화면 RepoHealthPanel과 같다)
 LEVEL_PRIORITY = {"심각": "높음", "경고": "보통", "주의": "낮음"}
 
@@ -107,6 +109,16 @@ def _building(opened: list) -> bool:
     이때 점검 이슈·봇 PR 수정이 끼어들면 모델 시간을 빼앗고(CineHouse 측정 중 #20·#21이 작업 사이에 끼어듦),
     봇 PR 병합은 진행 중인 작업 브랜치와 충돌할 수 있다"""
     return any(project_flow.is_plan(i.get("body")) or project_flow.item_of(i.get("body")) for i in opened)
+
+
+def _alert_main_ci(health: dict):
+    """기본 브랜치 CI 실패를 맥 알림으로 알린다 (같은 커밋은 한 번만)"""
+    repo, sha = health["repo"], health.get("head_sha")
+    if health.get("ci") != "failure" or (repo, sha) in _ci_alerted:
+        return
+    _ci_alerted.add((repo, sha))
+    mac_notify.notify(f"기본 브랜치 CI 실패: {repo.split('/')[-1]}", "ROADMAP 작업은 계속 진행해요. 다음 PR의 CI도 실패할 수 있으니 확인해 주세요.",
+                      key=f"ci:{repo}:{sha}")
 
 
 async def _taken_keys(repo: str, opened: list) -> set:
@@ -151,6 +163,8 @@ async def auto_inspect() -> list:
             continue
         # 만드는 중인 저장소는 봇 PR도 점검 이슈도 건드리지 않는다 (ROADMAP 작업이 끝난 뒤 다음 점검에서 정리)
         if _building(opened):
+            # 이슈로 만들지는 않아도 기본 브랜치 CI 실패는 알린다: 병합 뒤 CI를 기다리지 않아, 모르면 다음 작업들이 깨진 채 쌓인다
+            _alert_main_ci(r)
             continue
         try:
             merged, _, _, failing = await inspection_fix.tidy_pulls(orchestrator.github, repo)

@@ -34,8 +34,6 @@ PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "90"))
 MAX_DESIGN_FIXES = int(os.getenv("DESIGN_QA_MAX_FIXES", "2"))
 TIMEOUT_SECONDS = int(os.getenv("DESIGN_QA_TIMEOUT_SECONDS", "900"))
 VIEWPORTS = (("desktop", 1440, 900), ("mobile", 390, 844))
-# 점수는 데스크톱 값으로 매긴다 (본문 폭 계산의 기준)
-VIEW_WIDTH = 1440
 # 화면 대상(레파지토리 양식, v4.0.0): PC Only는 데스크톱만, Mobile Only는 모바일만 찍고 비교한다
 TARGET_NAMES = {"responsive": "반응형 웹(데스크톱 1440·모바일 390)", "pc": "PC Only(데스크톱 1440만)", "mobile": "Mobile Only(모바일 390만)"}
 
@@ -195,9 +193,10 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool, top: bool = Fa
     # 본문 왼쪽 시작 위치: 가운데 좁은 본문인지 화면 끝까지 쓰는지를 가른다 (wavve-copy-3 #12: 레퍼런스 100px, 앱 20px)
     if ref.get("content_left") is not None:
         ref_l, app_l = int(ref["content_left"]), app.get("content_left")
+        width = _screen(ref)[1]
         gap = abs(ref_l - int(app_l)) if app_l is not None else 999
         part(20, 20 if gap <= 24 else 10 if gap <= 48 else 0,
-             f"본문 시작 위치(좌우 여백): 레퍼런스 왼쪽 {ref_l}px(본문 폭 약 {VIEW_WIDTH - 2 * ref_l}px 가운데), "
+             f"본문 시작 위치(좌우 여백): 레퍼런스 왼쪽 {ref_l}px(본문 폭 약 {width - 2 * ref_l}px 가운데), "
              f"지금 {str(app_l) + 'px' if app_l is not None else '알 수 없음'}")
     # 헤더 구성: 메뉴 수와 오른쪽 아이콘(검색·프로필 등) 수
     if ref.get("nav_count") is not None and ref_h:
@@ -264,6 +263,26 @@ def _box(hero: Dict[str, Any]) -> str:
     return f"왼쪽 {hero.get('x')}px·폭 {hero.get('w')}px·높이 {hero.get('h')}px·{corner}"
 
 
+def _screen(view: Dict[str, Any]) -> Tuple[str, int]:
+    """이 값을 잰 화면의 (이름, 폭). 잰 창 높이(view_h)로 가리고, 없는 옛 값은 데스크톱으로 본다"""
+    names = {"desktop": "데스크톱", "mobile": "모바일"}
+    name, width, _ = next((v for v in VIEWPORTS if v[2] == view.get("view_h")), VIEWPORTS[0])
+    return names[name], width
+
+
+def reference_text(raw: str, target: str = "") -> str:
+    """reference.json 글 → 작업 지시에 넣을 값 요약. 화면 대상(target, 없으면 파일에 적힌 것)에서 만드는 화면만 담는다.
+    읽지 못하면 빈 문자열"""
+    try:
+        data = json.loads(raw) if raw and raw.strip() else {}
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    views = [data.get(v) for v in target_views(target or str(data.get("target") or ""))]
+    return "\n\n".join(f"[{_screen(v)[0]} {_screen(v)[1]}px]\n{summary(v)}" for v in views if isinstance(v, dict) and v)
+
+
 def summary(ref: Dict[str, Any]) -> str:
     """작업 지시에 넣는 레퍼런스 값 요약 (모델이 이미지를 못 봐도 값으로 맞추게)"""
     lines = [
@@ -274,7 +293,8 @@ def summary(ref: Dict[str, Any]) -> str:
     ]
     if ref.get("content_left") is not None:
         left = int(ref["content_left"])
-        lines.append(f"- 본문: 데스크톱 {VIEW_WIDTH}px에서 왼쪽 {left}px부터 시작(본문 폭 약 {VIEW_WIDTH - 2 * left}px, 가운데)")
+        name, width = _screen(ref)
+        lines.append(f"- 본문: {name} {width}px에서 왼쪽 {left}px부터 시작(본문 폭 약 {width - 2 * left}px, 가운데)")
     if ref.get("nav_count") is not None and ref.get("header_height"):
         lines.append(f"- 헤더 메뉴 {ref['nav_count']}개: {', '.join(ref.get('nav_labels') or [])} / 오른쪽 아이콘 {ref.get('nav_icons') or 0}개")
         if ref.get("nav_gap") is not None:

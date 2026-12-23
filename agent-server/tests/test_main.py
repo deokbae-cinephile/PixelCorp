@@ -444,7 +444,8 @@ def test_rate_limit_floor_fails_fast_without_sleeping():
     gh = GitHubClient()
     gh.client = MagicMock(spec=Github)
     gh.client.rate_limiting = (3, 5000)
-    gh.client.rate_limiting_resettime = 0
+    # 아직 풀리지 않은 한도 (풀리는 시각이 지났으면 새 값을 받으려고 요청을 보낸다)
+    gh.client.rate_limiting_resettime = 9_999_999_999
     with patch("git_client.client.time.sleep") as sleep, pytest.raises(Exception, match="한도"):
         gh._check_rate_limit()
     sleep.assert_not_called()
