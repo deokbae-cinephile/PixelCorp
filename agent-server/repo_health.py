@@ -81,6 +81,8 @@ def assess(snap: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, An
         "open_pull_count": len(snap.get("open_pulls", [])),
         "latest_pull": snap.get("latest_pull"),
         "ci": snap.get("ci"),
+        # 같은 커밋의 CI 실패를 한 번만 알리는 데 쓴다
+        "head_sha": snap.get("head_sha"),
         "level": level,
         "findings": findings,
     }
