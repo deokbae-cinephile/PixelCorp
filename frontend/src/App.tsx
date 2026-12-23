@@ -9,7 +9,7 @@ import { NowWorking } from './components/NowWorking';
 import { KickoffPanel } from './components/KickoffPanel';
 import { Secretary } from './components/Secretary';
 import type { AlertTarget } from './services/secretary';
-import { issueAnchor } from './services/format';
+import { displayRepo, issueAnchor } from './services/format';
 import { fastScrollIntoView, fastScrollTo } from './services/scroll';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
@@ -31,8 +31,12 @@ function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   // 지난번에 받은 목록이 있으면 먼저 보여 주고, 새 목록이 오면 바꾼다
   const [issues, setIssues] = useState<ApiIssue[]>(() => issueCache.read() ?? []);
-  // 보여 줄 목록이 하나도 없을 때만 첫 조회가 끝날 때까지 로딩을 보여 준다
-  const [isLoading, setIsLoading] = useState(() => issueCache.read() === null);
+  // 보여 줄 목록이 있는지: 없으면 첫 조회가 끝날 때까지 로딩을, 실패하면 빈 보드 대신 안내만 보인다
+  const [hasList, setHasList] = useState(() => issueCache.read() !== null);
+  // 마지막 조회에서 목록 전체를 읽지 못했는지와, 일부만 못 읽은 저장소
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedRepos, setFailedRepos] = useState<string[]>([]);
+  const [retrying, setRetrying] = useState(false);
   // 스크롤을 내린 상태에서만 "맨 위로" 버튼을 보여 준다
   const [showScrollTop, setShowScrollTop] = useState(false);
 
@@ -51,35 +55,45 @@ function App() {
     fastScrollTo(0);
   };
 
-  // 이슈 데이터를 가져온다 (실패하면 null)
-  const fetchIssues = useCallback(async () => {
+  // 못 읽은 저장소의 카드를 남길 때 쓰는 지금 목록 (실시간 알림으로 바뀐 단계까지 담긴 것)
+  const issuesRef = useRef(issues);
+  useEffect(() => {
+    issuesRef.current = issues;
+  }, [issues]);
+
+  // 조회 순번: 늦게 온 옛 응답이 새 목록을 덮지 않게 마지막 요청의 응답만 반영한다
+  const requestSeq = useRef(0);
+  const loadIssues = useCallback(async () => {
+    const seq = ++requestSeq.current;
     try {
-      return await api.getIssues();
+      const { issues: fresh, failedRepos: failed } = await api.getIssues();
+      if (seq !== requestSeq.current) return;
+      const known = new Set(fresh.map(i => `${i.repo}#${i.id}`));
+      const kept = issuesRef.current.filter(i => failed.includes(i.repo) && !known.has(`${i.repo}#${i.id}`));
+      const next = [...fresh, ...kept];
+      setIssues(next);
+      issueCache.write(next);
+      setFailedRepos(failed);
+      setLoadFailed(false);
+      setHasList(true);
     } catch (error) {
+      if (seq !== requestSeq.current) return;
       console.error('이슈 로딩 실패:', error);
-      return null;
+      setLoadFailed(true);
     }
   }, []);
 
   // 마운트 시 초기 로드, 이후에는 WebSocket 메시지 또는 이슈 변경 이벤트 수신 시 재로딩
   useEffect(() => {
-    let cancelled = false;
-    const refresh = async () => {
-      const data = await fetchIssues();
-      if (cancelled) return;
-      if (data) {
-        setIssues(data);
-        issueCache.write(data);
-      }
-      setIsLoading(false);
-    };
-    void refresh();
+    void loadIssues();
 
     // 짧은 시간에 메시지가 몰려도 재조회는 한 번만 한다 (GitHub API 호출 절약)
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleReload = () => {
+      // 곧 다시 읽으므로 지금 오는 중인 옛 응답은 버린다 (방금 바뀐 단계를 잠깐 되돌리지 않게)
+      requestSeq.current += 1;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(refresh, 300);
+      timer = setTimeout(() => void loadIssues(), 300);
     };
 
     // 알림에 담긴 변경은 먼저 화면에 바로 적용하고, 필요할 때만 뒤에서 전체 목록을 다시 읽어 맞춘다
@@ -94,26 +108,71 @@ function App() {
     window.addEventListener('issues-changed', scheduleReload);
 
     return () => {
-      cancelled = true;
+      // 떠난 뒤 오는 응답은 버린다
+      requestSeq.current += 1;
       if (timer) clearTimeout(timer);
       window.removeEventListener('ws-message', onWsMessage);
       window.removeEventListener('issues-changed', scheduleReload);
     };
-  }, [fetchIssues]);
+  }, [loadIssues]);
 
-  // 당겨서 새로고침: 이슈 목록을 바로 다시 읽고, 현황·착수 질문·비서도 새로 읽게 알린다 (모르는 알림 종류라 목록은 그대로 둔다)
+  // 전부 다시 읽기: 이슈 목록을 바로 읽고, 현황·착수 질문·비서도 새로 읽게 알린다 (모르는 알림 종류라 목록은 그대로 둔다)
   const reloadAll = useCallback(async () => {
     window.dispatchEvent(new CustomEvent('ws-message', { detail: { type: 'refresh' } }));
-    const data = await fetchIssues();
-    if (data) {
-      setIssues(data);
-      issueCache.write(data);
-    }
-  }, [fetchIssues]);
+    await loadIssues();
+  }, [loadIssues]);
+
+  // 실시간 연결이 끊긴 동안의 알림은 다시 오지 않으므로, 다시 연결되면 전부 다시 읽는다
+  const missedMessages = useRef(false);
+  useEffect(() => {
+    if (ws.isReconnecting) missedMessages.current = true;
+    if (!ws.isConnected || !missedMessages.current) return;
+    missedMessages.current = false;
+    void reloadAll();
+  }, [ws.isConnected, ws.isReconnecting, reloadAll]);
+
+  // 다른 탭·앱에 있다가 돌아왔을 때도 다시 읽는다 (휴대폰은 뒤로 보낸 탭의 연결을 조용히 멈춘다)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reloadAll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [reloadAll]);
+
+  const retry = async () => {
+    setRetrying(true);
+    await reloadAll();
+    setRetrying(false);
+  };
+
   const pullContentRef = useRef<HTMLDivElement>(null);
   const pullIndicatorRef = useRef<HTMLDivElement>(null);
   const { armed, refreshing } = usePullToRefresh(reloadAll, pullContentRef, pullIndicatorRef);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+
+  // 목록을 다 읽지 못했을 때의 안내와 다시 시도 버튼
+  const failure = loadFailed
+    ? `이슈 목록을 불러오지 못했습니다. 서버가 켜져 있는지 확인해 주세요.${hasList ? ' 지난번에 받은 목록을 보여 줍니다.' : ''}`
+    : failedRepos.length > 0
+      ? `${failedRepos.map(displayRepo).join(', ')}의 이슈를 다 읽지 못해 지난번에 받은 카드를 함께 보여 줍니다.`
+      : null;
+  const loadNotice = failure && (
+    <div className="px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
+      <div className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm">
+        <p role="alert">{failure}</p>
+        <button
+          type="button"
+          onClick={() => void retry()}
+          disabled={retrying}
+          aria-busy={retrying}
+          className="mt-2 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 px-4 py-1 hover:bg-crt-fg/30 disabled:opacity-60 disabled:cursor-wait"
+        >
+          다시 시도
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <ErrorBoundary>
@@ -121,7 +180,7 @@ function App() {
         {/* 헤더: 로고·연결 상태. 스크롤해도 맨 위에 고정 */}
         <header className="sticky top-0 z-30 bg-crt-bg border-b-2 border-crt-line">
           <div className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-            <span className="font-teko text-3xl font-bold tracking-wide glow">{__APP_NAME__}</span>
+            <h1 className="font-teko text-3xl font-bold tracking-wide glow">{__APP_NAME__}</h1>
             <ConnectionStatus {...ws} />
           </div>
         </header>
@@ -149,7 +208,7 @@ function App() {
             <span>{refreshing ? '새로 읽는 중...' : armed ? '놓으면 새로 읽어요' : '당겨서 새로고침'}</span>
           </div>
         {/* 하단 고정 비서·설정(56px 두 개)과 버튼이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
-        {isLoading ? (
+        {!hasList && !loadFailed ? (
           // 처음 불러오는 동안은 헤더 아래 전체를 불러오는 중 화면으로 (현황판의 '-'가 0건처럼 보이지 않게)
           <main className="flex-1 flex flex-col items-center justify-center gap-3 pb-36 min-h-[60dvh]">
             <div role="status" className="flex flex-col items-center gap-3 text-crt-dim">
@@ -157,8 +216,12 @@ function App() {
               <p className="glow animate-pulse motion-reduce:animate-none">대시보드를 불러오는 중...</p>
             </div>
           </main>
+        ) : !hasList ? (
+          // 한 번도 읽지 못했으면 "이슈가 없습니다"로 보이는 빈 보드 대신 실패만 알린다
+          <main className="flex-1 pb-36">{loadNotice}</main>
         ) : (
         <main className="flex-1 pb-36">
+          {loadNotice}
           {/* 현황판: 대기 · 착수 · 개발 · QA · 종료 이슈 수, 누르면 그 칸으로 이동 */}
           <AgentSummary issues={issues} onSelect={anchor => navigate({ anchor })} />
           {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
@@ -204,7 +267,7 @@ function App() {
         {/* 비서 (좌측 하단 고정)와 그 아래 설정 버튼 */}
         <Secretary
           issues={issues}
-          wsDown={!ws.isConnected && !ws.isReconnecting}
+          wsDown={ws.gaveUp}
           onNavigate={navigate}
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
