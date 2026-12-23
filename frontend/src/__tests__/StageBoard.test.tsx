@@ -23,8 +23,8 @@ vi.mock('../services/api', async (importOriginal) => {
 });
 
 const baseIssues: ApiIssue[] = [
-  { id: 1, title: '낮은 일', stage: 'development', repo: 'deokbae-cinephile/a', priority: '낮음', labels: [], body: '첫 줄\n둘째 줄' },
-  { id: 2, title: '급한 일', stage: 'development', repo: 'deokbae-cinephile/a', priority: '높음', labels: [] },
+  { id: 1, title: '낮은 일', stage: 'development', repo: 'acme/a', priority: '낮음', labels: [], body: '첫 줄\n둘째 줄' },
+  { id: 2, title: '급한 일', stage: 'development', repo: 'acme/a', priority: '높음', labels: [] },
   { id: 1, title: '다른 저장소 일', stage: 'qa', repo: 'o/b', priority: '보통', labels: [] }
 ];
 
@@ -71,7 +71,7 @@ describe('StageBoard', () => {
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     expect(screen.getByRole('dialog', { name: '이슈: a#2' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '낮음' }));
-    expect(api.updatePriority).toHaveBeenCalledWith('deokbae-cinephile/a', 2, '낮음');
+    expect(api.updatePriority).toHaveBeenCalledWith('acme/a', 2, '낮음');
     // 선택하면 창이 닫힌다
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -102,10 +102,10 @@ describe('StageBoard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('저장소 표시에서 deokbae-cinephile/ 는 뺀다', () => {
+  it('저장소 표시에서 acme/ 는 뺀다', () => {
     render(<Harness initial={baseIssues} />);
     expect(screen.getAllByText('a').length).toBeGreaterThan(0);
-    expect(screen.queryByText('deokbae-cinephile/a')).not.toBeInTheDocument();
+    expect(screen.queryByText('acme/a')).not.toBeInTheDocument();
   });
 
   it('상세 창에 단계 아래로 상세 내용을 보여 준다', async () => {
@@ -131,7 +131,7 @@ describe('StageBoard', () => {
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     await user.click(await screen.findByRole('button', { name: '다음 단계 시작' }));
-    expect(api.startNextStage).toHaveBeenCalledWith('deokbae-cinephile/a', 2);
+    expect(api.startNextStage).toHaveBeenCalledWith('acme/a', 2);
     expect(await screen.findByText('a#2의 다음 단계를 시작했습니다.')).toBeInTheDocument();
   });
 
@@ -159,8 +159,8 @@ describe('StageBoard', () => {
   it('종료 칸은 저장소별로 묶여 기본으로 접혀 있고 펼치면 카드가 보인다', async () => {
     const user = userEvent.setup();
     const closed: ApiIssue[] = [
-      { id: 7, title: '끝난 일', stage: 'closed', repo: 'deokbae-cinephile/a', priority: '보통', labels: [] },
-      { id: 8, title: '또 끝난 일', stage: 'closed', repo: 'deokbae-cinephile/b', priority: '보통', labels: [] }
+      { id: 7, title: '끝난 일', stage: 'closed', repo: 'acme/a', priority: '보통', labels: [] },
+      { id: 8, title: '또 끝난 일', stage: 'closed', repo: 'acme/b', priority: '보통', labels: [] }
     ];
     render(<Harness initial={closed} />);
     const groupA = screen.getByText('a (1)').closest('details') as HTMLDetailsElement;
@@ -176,8 +176,8 @@ describe('StageBoard', () => {
     render(
       <Harness
         initial={[
-          { id: 9, title: '모르는 이슈', stage: 'mystery', repo: 'deokbae-cinephile/a', priority: '보통', labels: [] },
-          { id: 10, title: 'PR 올린 이슈', stage: 'qa', repo: 'deokbae-cinephile/a', priority: '높음', labels: [] }
+          { id: 9, title: '모르는 이슈', stage: 'mystery', repo: 'acme/a', priority: '보통', labels: [] },
+          { id: 10, title: 'PR 올린 이슈', stage: 'qa', repo: 'acme/a', priority: '높음', labels: [] }
         ]}
       />
     );

@@ -44,25 +44,25 @@ async def test_kickoff_question_notifies_boss_once():
     """착수에서 개발자가 질문하면 대표에게 맥 알림을 보낸다 (이미 올라 있는 질문은 다시 알리지 않는다)"""
     from orchestrator import Orchestrator, Stage, Task
     orch = Orchestrator()
-    task = Task(stage=Stage.KICKOFF, issue_number=32, repo_owner="o", repo_name="CineHouse")
+    task = Task(stage=Stage.KICKOFF, issue_number=32, repo_owner="o", repo_name="movie-app")
     with patch("websocket.manager.broadcast", new=AsyncMock()), patch("orchestrator.QUESTION_NOTIFY_DELAY", 0), \
          patch("orchestrator.mac_notify.notify") as notify:
-        await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
-        await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
+        await orch._request_answer(task, "o/movie-app", [{"question": "?"}])
+        await orch._request_answer(task, "o/movie-app", [{"question": "?"}])
         await asyncio.gather(*orch._question_alerts)
     notify.assert_called_once()
-    assert notify.call_args.args[0] == "답변 필요: CineHouse#32"
+    assert notify.call_args.args[0] == "답변 필요: movie-app#32"
 
 
 @pytest.mark.asyncio
 async def test_기다리는_동안_답이_오면_답변_필요_알림을_보내지_않는다():
-    """wavve-copy-3: 리허설 스크립트가 30초 안에 답했는데 알림이 바로 가서, 열어 보면 이미 답이 끝나 있었다"""
+    """리허설 스크립트가 30초 안에 답했는데 알림이 바로 가서, 열어 보면 이미 답이 끝나 있었다"""
     from orchestrator import Orchestrator, Stage, Task
     orch = Orchestrator()
-    task = Task(stage=Stage.KICKOFF, issue_number=33, repo_owner="o", repo_name="CineHouse")
+    task = Task(stage=Stage.KICKOFF, issue_number=33, repo_owner="o", repo_name="movie-app")
     with patch("websocket.manager.broadcast", new=AsyncMock()), patch("orchestrator.QUESTION_NOTIFY_DELAY", 0), \
          patch("orchestrator.mac_notify.notify") as notify:
-        await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
+        await orch._request_answer(task, "o/movie-app", [{"question": "?"}])
         from approval import get_approval_queue
         with patch.object(get_approval_queue(), "get_approval_status", return_value={"status": "approved"}):
             await asyncio.gather(*orch._question_alerts)
@@ -78,7 +78,7 @@ async def test_stop_for_boss_comments_notifies_and_marks_stopped():
          patch.object(orch.github, "add_comment") as comment, \
          patch.object(orch.github, "add_label") as label, \
          patch("orchestrator.mac_notify.notify") as notify:
-        await orch._stop_for_boss("o/CineHouse", 7, "기본 브랜치 CI가 여전히 실패해요.")
+        await orch._stop_for_boss("o/movie-app", 7, "기본 브랜치 CI가 여전히 실패해요.")
     assert "기본 브랜치 CI가 여전히 실패해요." in comment.call_args.args[2]
-    label.assert_called_once_with("o/CineHouse", 7, "status/stopped")
-    assert notify.call_args.args[0] == "대표 확인 필요: CineHouse#7"
+    label.assert_called_once_with("o/movie-app", 7, "status/stopped")
+    assert notify.call_args.args[0] == "대표 확인 필요: movie-app#7"

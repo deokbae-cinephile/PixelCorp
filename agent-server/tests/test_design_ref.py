@@ -1,7 +1,7 @@
 """디자인 고정·디자인 QA(design_ref.py): 레퍼런스 값과 완성 화면 값을 기계로 비교한다"""
 import design_ref
 
-# wavve.com 첫 화면에서 실제로 뽑은 값과 비슷하게 (배경 #1B1B1B, 파랑 포인트, Pretendard, 헤더 74px)
+# 실제 동영상 서비스 첫 화면에서 뽑은 값과 비슷하게 (배경 #1B1B1B, 파랑 포인트, Pretendard, 헤더 74px)
 REF = {
     "background": "rgb(27, 27, 27)", "text": "rgb(165, 165, 165)", "font": "Pretendard, sans-serif",
     "accents": ["rgb(0, 80, 255)"], "header_height": 74,
@@ -15,8 +15,8 @@ def test_같은_값이면_통과한다():
     assert score == 100 and diffs == []
 
 
-def test_wavve_copy처럼_포인트색이_다르고_헤더가_없으면_미달이고_차이를_값으로_알려준다():
-    """wavve-copy 완성 화면: 배경은 비슷(#0F1114), 포인트는 보라 #7B2FF7, 헤더 없음"""
+def test_포인트색이_다르고_헤더가_없으면_미달이고_차이를_값으로_알려준다():
+    """완성 화면: 배경은 비슷(#0F1114), 포인트는 보라 #7B2FF7, 헤더 없음"""
     app = {**REF, "background": "rgb(15, 17, 20)", "text": "rgb(255, 255, 255)", "accents": ["rgb(123, 47, 247)"],
            "header_height": 0, "regions": [{"y": 24, "h": 520, "imgs": 1}, {"y": 580, "h": 320, "imgs": 6}]}
     score, diffs = design_ref.compare(REF, app, home=True)
@@ -49,7 +49,7 @@ def test_색_문자열을_읽는다():
 
 
 def test_디자인_기준_파일은_고정한다():
-    """개발자가 레퍼런스에서 뽑은 기준을 바꾸지 못하게 한다 (wavve-copy #9가 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
+    """개발자가 레퍼런스에서 뽑은 기준을 바꾸지 못하게 한다 (한 작업이 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
     assert design_ref.locked("docs/DESIGN.md")
     assert design_ref.locked("docs/design/reference.json")
     assert not design_ref.locked("src/app/page.tsx")
@@ -61,21 +61,21 @@ def test_레퍼런스_값을_지시에_넣을_요약으로_만든다():
 
 
 def test_앱_캡처_스크립트는_운영_빌드로_띄우고_안_되면_개발_서버로_찍는다():
-    """wavve-copy-3: 개발 서버로 찍어 Next.js 개발 표시(N)가 캡처에 들어갔다"""
+    """개발 서버로 찍어 Next.js 개발 표시(N)가 캡처에 들어갔다"""
     script = design_ref.app_script("pnpm")
     assert "pnpm install" in script and "capture.js" in script
     assert script.index("run build") < script.index("run start") < script.index("run dev")
     assert "3000" in script and "5173" in script and "4173" in script
 
 
-# wavve.com 첫 화면의 배치 값 (가운데 1240px 본문, 메뉴 7개·아이콘 2개, 둥근 배너 카드)
+# 같은 서비스 첫 화면의 배치 값 (가운데 1240px 본문, 메뉴 7개·아이콘 2개, 둥근 배너 카드)
 LAYOUT = {
     "content_left": 100, "nav_count": 7, "nav_labels": ["예능", "드라마", "영화", "시사교양", "애니", "해외시리즈", "라이브"],
     "nav_icons": 2, "hero": {"x": 100, "w": 1240, "h": 508, "radius": 8},
 }
 
 
-def test_wavve_copy_3처럼_배치가_다르면_색이_같아도_미달이고_배치_차이를_알려준다():
+def test_배치가_다르면_색이_같아도_미달이고_배치_차이를_알려준다():
     """#12: 색·글꼴·헤더 높이·영역 수는 같았지만 본문이 화면 끝까지, 메뉴 3개·아이콘 없음, 꽉 찬 띠 배너라 눈으로는 크게 달랐는데 100점이었다"""
     ref = {**REF, **LAYOUT}
     app = {**REF, "content_left": 20, "nav_count": 3, "nav_labels": ["홈", "영화 목록", "검색"], "nav_icons": 0,
@@ -128,7 +128,7 @@ def test_사전_비교를_통과한_커밋이면_QA가_그_결과를_쓴다(tmp_
     assert design_ref.passed_before("o/r", 5, "abc") is None
 
 
-# 첫 화면 아래까지 (wavve-copy-5·6: 레퍼런스를 첫 화면(1440×900)만 찍고 비교해 아래 목록 디자인이 반영되지 않았다, 2026-12-22 대표 결정)
+# 첫 화면 아래까지 (레퍼런스를 첫 화면(1440×900)만 찍고 비교해 아래 목록 디자인이 반영되지 않았다, 2026-12-22 대표 결정)
 FULL = {
     **REF, "view_h": 900, "page_h": 3400,
     "sections": REF["regions"] + [{"y": 1260, "h": 496, "imgs": 40}, {"y": 1800, "h": 496, "imgs": 40},
@@ -170,7 +170,7 @@ def test_최소_통과_점수는_90점이다(monkeypatch):
 
 
 def test_상단_작업은_첫_화면_위쪽만_비교하고_아래_목록으로_감점하지_않는다():
-    """wavve-copy-8 #12 '홈 (상단)': 다음 작업(#13 홈 하단) 몫인 아래 목록이 없다고 감점돼 69점이었다"""
+    """'홈 (상단)' 작업이 다음 작업(홈 하단) 몫인 아래 목록이 없다고 감점돼 69점이었다"""
     app = {**FULL, "regions": REF["regions"][:2], "sections": REF["regions"][:2], "page_h": 600, "footer": None}
     score, diffs = design_ref.compare(FULL, app, home=True, top=True)
     assert score == 100 and diffs == []
@@ -185,14 +185,14 @@ def test_상단_작업을_알아본다():
 
 
 def test_같은_계열_글꼴은_같다고_본다():
-    """'Pretendard Variable'과 'Pretendard'는 같은 계열이다 (wavve-copy-8 #12에서 다르다고 감점)"""
+    """'Pretendard Variable'과 'Pretendard'는 같은 계열이다 (다르다고 감점했었다)"""
     app = {**REF, "font": '"Pretendard Variable", Pretendard, -apple-system, sans-serif'}
     assert design_ref.compare(REF, app, home=False) == (100, [])
     assert design_ref.compare(REF, {**REF, "font": "Inter, sans-serif"}, home=False)[0] < 100
 
 
 def test_헤더_메뉴_간격이_좁으면_감점하고_간격을_알려준다():
-    """wavve-copy-8 #12: 메뉴 7개가 띄어쓰기 없이 붙어 한 덩어리로 보였는데 93점으로 통과했다"""
+    """메뉴 7개가 띄어쓰기 없이 붙어 한 덩어리로 보였는데 93점으로 통과했다"""
     ref = {**REF, **LAYOUT, "nav_gap": 32}
     score, diffs = design_ref.compare(ref, {**ref, "nav_gap": 0}, home=False)
     assert score < 100

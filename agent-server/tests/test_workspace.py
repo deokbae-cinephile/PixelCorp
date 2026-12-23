@@ -176,7 +176,7 @@ def test_실패한_시도가_남긴_병합_상태를_정리하고_최신화한�
 
 
 def test_끊긴_작업이_남긴_수정_파일을_버리고_최신화한다(manager, tmp_path):
-    """작업을 중간에 끊으면 커밋하지 않은 변경이 남아 다음 이슈의 git pull이 막혔다 (test-3 #19)"""
+    """작업을 중간에 끊으면 커밋하지 않은 변경이 남아 다음 이슈의 git pull이 막혔다"""
     path = manager.ensure_repo("owner", "repo")
     (path / "README.md").write_text("끊긴 작업의 변경\n")
     (path / "leftover.txt").write_text("끊긴 작업이 만든 파일\n")

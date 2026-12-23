@@ -290,7 +290,7 @@ def test_api_field_drops_assigned_keys_and_keys_at_the_length_limit():
 
 
 def test_project_api_refuses_to_start_when_runner_is_not_ready():
-    """Docker나 실행 이미지가 없으면 저장소를 만들기 전에 거부한다 (test-2: Colima가 꺼진 채 시작해 옛 방식으로 돌았다)"""
+    """Docker나 실행 이미지가 없으면 저장소를 만들기 전에 거부한다 (Colima가 꺼진 채 시작해 옛 방식으로 돌았다)"""
     from fastapi.testclient import TestClient
     import main
     from auth import verify_api_key

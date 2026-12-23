@@ -256,7 +256,7 @@ def test_problems_reports_docker_down_and_missing_images(monkeypatch):
 
 
 def test_디자인_기준_작성은_의존성을_설치하지_않는다():
-    """디자인 기준은 코드를 고치지 않아 설치가 필요 없다 (test-4: 설치에 패키지 344개를 받으며 시간을 썼다)"""
+    """디자인 기준은 코드를 고치지 않아 설치가 필요 없다 (설치에 패키지 344개를 받으며 시간을 썼다)"""
     import local_check
     assert local_check.INSTALL["pnpm"] not in agent_runner.run_script("pnpm", "design-doc")
     assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "developer")
@@ -264,7 +264,7 @@ def test_디자인_기준_작성은_의존성을_설치하지_않는다():
 
 
 def test_마무리_지시는_정해진_제한_시간의_4분의_3에서_보낸다():
-    """QA 수정은 20분 제한이라 30분 기준 마무리 지시가 오기 전에 끝나 버린다 (wavve-copy #15: 40분 다 쓰고 바뀐 파일 0개)"""
+    """QA 수정은 20분 제한이라 30분 기준 마무리 지시가 오기 전에 끝나 버린다 (40분 다 쓰고 바뀐 파일 0개)"""
     assert agent_runner.detect_stray(["← Write a.ts"], 0, 950, {}, wrap_up=900) == "time"
     assert agent_runner.detect_stray(["← Write a.ts"], 0, 850, {}, wrap_up=900) == ""
 

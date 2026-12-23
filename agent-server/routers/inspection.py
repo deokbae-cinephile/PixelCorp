@@ -106,7 +106,7 @@ def _finding_body(repo: str, level: str, text: str, checked_at: str) -> str:
 
 def _building(opened: list) -> bool:
     """새 프로젝트를 만드는 중인지: 계획 이슈나 ROADMAP 작업 이슈가 열려 있다.
-    이때 점검 이슈·봇 PR 수정이 끼어들면 모델 시간을 빼앗고(CineHouse 측정 중 #20·#21이 작업 사이에 끼어듦),
+    이때 점검 이슈·봇 PR 수정이 끼어들면 모델 시간을 빼앗고(실제로 작업 사이에 끼어들었다),
     봇 PR 병합은 진행 중인 작업 브랜치와 충돌할 수 있다"""
     return any(project_flow.is_plan(i.get("body")) or project_flow.item_of(i.get("body")) for i in opened)
 

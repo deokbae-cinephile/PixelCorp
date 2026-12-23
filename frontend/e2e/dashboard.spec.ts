@@ -3,8 +3,8 @@ import { appName } from '../appName.ts';
 
 // 화면 흐름만 검사하도록 API 응답을 가짜로 돌려준다 (실제 서버·GitHub에 접속하지 않는다)
 const ISSUES = [
-  { id: 1, title: '프로젝트 시작', stage: 'development', repo: 'deokbae-cinephile/movie', labels: [], priority: '높음', body: '첫 이슈' },
-  { id: 2, title: '문서 정리', stage: 'closed', repo: 'deokbae-cinephile/movie', labels: [], priority: '보통', body: '' }
+  { id: 1, title: '프로젝트 시작', stage: 'development', repo: 'acme/movie', labels: [], priority: '높음', body: '첫 이슈' },
+  { id: 2, title: '문서 정리', stage: 'closed', repo: 'acme/movie', labels: [], priority: '보통', body: '' }
 ];
 
 async function mockApi(page: Page) {
@@ -17,7 +17,7 @@ async function mockApi(page: Page) {
       case '/api/status':
         return json({ llm: 'healthy', current: null, queued: [], deliveries: [] });
       case '/api/repos':
-        return json({ repos: [{ name: 'new-app', full_name: 'deokbae-cinephile/new-app', private: false, known: false }] });
+        return json({ repos: [{ name: 'new-app', full_name: 'acme/new-app', private: false, known: false }] });
       case '/api/issue-activity':
         return json({
           comments: [{ user: 'bot', body: 'PR #9을 올렸습니다.', created_at: '2026-12-14T06:00:00' }],
@@ -27,7 +27,7 @@ async function mockApi(page: Page) {
       case '/api/issues':
         // 이슈 등록(POST)은 만든 번호를 돌려준다
         if (route.request().method() === 'POST') return json({ status: 'success', issue: { number: 3, title: '', body: '' } });
-        return json({ issues: ISSUES, repos: ['deokbae-cinephile/movie'] });
+        return json({ issues: ISSUES, repos: ['acme/movie'] });
       case '/api/settings':
         return json({
           roles: {
@@ -41,7 +41,7 @@ async function mockApi(page: Page) {
         return json({
           checked_at: '2026-12-15T01:00:00Z',
           repos: [{
-            repo: 'deokbae-cinephile/movie', url: 'https://github.com/deokbae-cinephile/movie', version: '0.1.0', release: 'v0.1.0',
+            repo: 'acme/movie', url: 'https://github.com/acme/movie', version: '0.1.0', release: 'v0.1.0',
             open_pull_count: 1, latest_pull: null, ci: 'none', level: '경고',
             findings: [{ level: '경고', text: 'main 브랜치에 CI 검사가 없습니다' }]
           }]
@@ -79,7 +79,7 @@ test('착수 질문에 보기를 골라 답하면 패널이 사라진다', async
   let answered: unknown = null;
   const question = { question: '목록을 어떻게 나눌까요?', options: ['페이지 번호', '더 보기 버튼'], recommended: 0 };
   await page.route('**/api/kickoff/questions', route =>
-    route.fulfill({ json: { questions: answered ? [] : [{ repo: 'deokbae-cinephile/movie', issue_number: 1, requested_at: 'x', questions: [question] }] } })
+    route.fulfill({ json: { questions: answered ? [] : [{ repo: 'acme/movie', issue_number: 1, requested_at: 'x', questions: [question] }] } })
   );
   await page.route('**/api/kickoff/answer', route => {
     answered = route.request().postDataJSON();
@@ -94,7 +94,7 @@ test('착수 질문에 보기를 골라 답하면 패널이 사라진다', async
   await group.getByRole('radio', { name: /더 보기 버튼/ }).check();
   await panel.getByRole('button', { name: '답변 보내기' }).click();
   await expect(panel.getByRole('status')).toContainText('movie#1에 답했습니다');
-  expect(answered).toEqual({ repo: 'deokbae-cinephile/movie', issue_number: 1, answers: ['더 보기 버튼'] });
+  expect(answered).toEqual({ repo: 'acme/movie', issue_number: 1, answers: ['더 보기 버튼'] });
   await expect(panel.getByRole('group', { name: '1. 목록을 어떻게 나눌까요?' })).toBeHidden();
 });
 
@@ -129,7 +129,7 @@ test('비서의 점검 알림에서 바로 이슈를 등록한다', async ({ pag
   const request = page.waitForRequest(r => r.url().endsWith('/api/issues') && r.method() === 'POST');
   await panel.getByRole('button', { name: 'main 브랜치에 CI 검사가 없습니다: 이슈 등록' }).click();
   const body = (await request).postDataJSON();
-  expect(body).toMatchObject({ repo: 'deokbae-cinephile/movie', title: '[점검] main 브랜치에 CI 검사가 없습니다', priority: '보통' });
+  expect(body).toMatchObject({ repo: 'acme/movie', title: '[점검] main 브랜치에 CI 검사가 없습니다', priority: '보통' });
   await expect(panel.getByText('등록됨 movie#3')).toBeVisible();
 });
 

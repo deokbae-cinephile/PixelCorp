@@ -291,7 +291,7 @@ def test_agent_task_gives_overview_and_speed_rules():
     assert "서버가 바꾸니 건드리지 마세요" in task and "상태를 완료로 바꾸세요" not in task
     # 시작할 때 인수인계를 읽고, 끝낼 때 꼭 갱신한다
     assert "인수인계를 믿고" in task and "꼭 갱신하세요" in task
-    # 화면 테스트(E2E)는 직접 돌리지 않고 CI에 맡긴다 (wavve-copy-5 #9: webServer 120초 시간 초과로 두 번 헛돌았다)
+    # 화면 테스트(E2E)는 직접 돌리지 않고 CI에 맡긴다 (webServer 120초 시간 초과로 두 번 헛돌았다)
     assert "E2E" in task and "CI에 맡기세요" in task
 
 
@@ -333,7 +333,7 @@ async def test_conflict_request_merges_default_branch_for_the_agent(development_
 
 @pytest.mark.asyncio
 async def test_PR_수정이_실패하면_이유를_이슈에_남긴다(development_agent, mock_github_client, tmp_path):
-    """멈춤 코멘트만으로는 왜 못 고쳤는지 알 수 없어 서버 로그를 뒤져야 했다 (wavve-copy-4 #9)"""
+    """멈춤 코멘트만으로는 왜 못 고쳤는지 알 수 없어 서버 로그를 뒤져야 했다"""
     mock_github_client.get_issue = Mock(return_value={"title": "기반 설정", "body": "본문"})
     mock_github_client.add_comment = Mock()
     with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
@@ -378,7 +378,7 @@ def _git_repo(path):
 
 @pytest.mark.asyncio
 async def test_agent_workflow_changes_are_reverted_unless_ci_task(development_agent, tmp_path):
-    """CI와 상관없는 작업에서 에이전트가 고친 워크플로는 커밋 전에 되돌린다 (test-web #5: ROADMAP 작업이 ci.yml을 깨뜨려 멈춤)"""
+    """CI와 상관없는 작업에서 에이전트가 고친 워크플로는 커밋 전에 되돌린다 (ROADMAP 작업이 ci.yml을 깨뜨려 멈춤)"""
     _git_repo(tmp_path)
 
     async def run_agent(repo_path, *a, **k):
@@ -429,7 +429,7 @@ def _design_repo(path, prettier: bool):
 
 @pytest.mark.asyncio
 async def test_보호_파일은_푸시_전_검사보다_먼저_되돌린다(development_agent, tmp_path):
-    """검사가 실제로 푸시할 코드를 봐야 한다 (wavve-copy-4 #9: 되돌리기 전에 검사해 통과했지만 CI는 실패)"""
+    """검사가 실제로 푸시할 코드를 봐야 한다 (되돌리기 전에 검사해 통과했지만 CI는 실패)"""
     _design_repo(tmp_path, prettier=False)
     seen = {}
 
@@ -453,7 +453,7 @@ async def test_보호_파일은_푸시_전_검사보다_먼저_되돌린다(deve
 
 @pytest.mark.asyncio
 async def test_Prettier를_쓰면_보호_파일을_서식_검사에서_뺀다(development_agent, tmp_path):
-    """서버가 고정한 파일은 아무도 고칠 수 없으니 서식 검사가 보지 않게 한다 (wavve-copy-4 #9: prettier --check가 DESIGN.md에서 실패해 멈춤)"""
+    """서버가 고정한 파일은 아무도 고칠 수 없으니 서식 검사가 보지 않게 한다 (prettier --check가 DESIGN.md에서 실패해 멈춤)"""
     _design_repo(tmp_path, prettier=True)
 
     async def run_agent(repo_path, *a, **k):
@@ -497,7 +497,7 @@ def test_agent_tasks_forbid_workflow_changes():
 
 @pytest.mark.asyncio
 async def test_development_stops_instead_of_falling_back_when_runner_is_down(development_agent, mock_github_client, monkeypatch):
-    """실행기를 못 쓰면 옛 방식(파일 전체를 한 번에 씀)으로 조용히 넘어가지 않고 멈춘다 (test-web·test-2: Colima가 꺼진 채 옛 방식으로 돌았다)"""
+    """실행기를 못 쓰면 옛 방식(파일 전체를 한 번에 씀)으로 조용히 넘어가지 않고 멈춘다 (Docker가 꺼진 채 옛 방식으로 돌았다)"""
     monkeypatch.setenv("AGENT_RUNNER", "1")
     _screen_setup(mock_github_client, "README 제목 수정")
     publish = AsyncMock(return_value=["a.ts"])
@@ -525,7 +525,7 @@ async def test_pr_fix_stops_instead_of_falling_back_when_runner_is_down(developm
 
 @pytest.mark.asyncio
 async def test_docs_task_keeps_only_markdown_changes(development_agent, tmp_path):
-    """문서 작업(프로젝트 설정 문서)은 .md 변경만 남긴다 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)"""
+    """문서 작업(프로젝트 설정 문서)은 .md 변경만 남긴다 (ROADMAP 작업이 package.json·.node-version까지 바꿨다)"""
     _git_repo(tmp_path)
     (tmp_path / "package.json").write_text("{}\n")
     import subprocess
@@ -684,7 +684,7 @@ async def test_PR_수정은_20분_제한으로_돌린다(development_agent, tmp_
 
 @pytest.mark.asyncio
 async def test_개발을_시작하면_개발_시작_표식을_남긴다(development_agent, mock_github_client):
-    """기획서 뒤 앞 작업을 기다린 시간과 실제 개발 시간을 나눠 세려고 남긴다 (wavve-copy #11)"""
+    """기획서 뒤 앞 작업을 기다린 시간과 실제 개발 시간을 나눠 세려고 남긴다"""
     from task_types import DEV_STARTED
     mock_github_client.get_issue = Mock(return_value={"title": "목록 화면", "body": "내용", "labels": []})
     with patch("agent_runner.enabled", return_value=False), patch("agent_runner.problems", return_value=["Docker 꺼짐"]), \
@@ -696,7 +696,7 @@ async def test_개발을_시작하면_개발_시작_표식을_남긴다(developm
 
 @pytest.mark.asyncio
 async def test_디자인_기준_파일은_어떤_작업도_바꾸지_못한다(development_agent, tmp_path):
-    """wavve-copy #9가 docs/DESIGN.md의 레퍼런스 파랑을 보라로 고쳐 써 이후 화면이 모두 달라졌다 (2026-12-19 대표 결정: 기준 잠금)"""
+    """한 작업이 docs/DESIGN.md의 레퍼런스 파랑을 보라로 고쳐 써 이후 화면이 모두 달라졌다 (2026-12-19 대표 결정: 기준 잠금)"""
     import subprocess
     (tmp_path / "docs/design").mkdir(parents=True)
     (tmp_path / "docs/DESIGN.md").write_text("파랑 #0050FF\n")
@@ -720,7 +720,7 @@ async def test_디자인_기준_파일은_어떤_작업도_바꾸지_못한다(d
 
 
 def test_화면_작업_지시에_레퍼런스_값과_디자인_QA를_알린다():
-    task = DevelopmentAgent._agent_task(5, {"title": "메인: 헤더·배너", "body": ""}, "", "", ["https://www.wavve.com/"],
+    task = DevelopmentAgent._agent_task(5, {"title": "메인: 헤더·배너", "body": ""}, "", "", ["https://www.example.com/"],
                                         ref_values="- 배경색 rgb(27, 27, 27)")
     assert "rgb(27, 27, 27)" in task and "디자인 QA" in task and "docs/design/" in task
 

@@ -1,5 +1,5 @@
 """ROADMAP 검사: 모델이 틀(templates/ROADMAP.md)을 베끼거나 주요 기능을 1단계에 빠뜨리면 다시 쓰게 한다.
-wavve-copy-7: 틀의 예시 행(기반 설정·메인 상단·하단)과 'YYYY-MM-DD'를 그대로 두어 1단계가 5개뿐이었고 상세·재생·검색 화면이 없었다"""
+틀의 예시 행(기반 설정·메인 상단·하단)과 'YYYY-MM-DD'를 그대로 두어 1단계가 5개뿐이었고 상세·재생·검색 화면이 없었다"""
 from pathlib import Path
 
 import onboarding
@@ -13,7 +13,7 @@ AGENTS = """## 5. 프로젝트 도메인 및 기능 명세
   - 영상 플레이
   - 영화 검색
 - **디자인 레퍼런스**:
-  - https://www.wavve.com/
+  - https://www.example.com/
 """
 
 GOOD = """# ROADMAP.md

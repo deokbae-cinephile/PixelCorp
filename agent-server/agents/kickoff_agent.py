@@ -59,7 +59,7 @@ class KickoffAgent(BaseAgent):
             return await self._rules_qna(repo, number, now)
 
         # 질문은 이슈마다 한 차례. ROADMAP 작업(계획이 범위를 정했다)·점검 이슈(본문이 항목을 정해 두었다)·문서 작업·디자인 토큰 작업은 묻지 않는다
-        # (wavve-copy #9: 디자인 토큰 작업에서 색을 물어 레퍼런스 색이 바뀌었다)
+        # (디자인 토큰 작업에서 색을 물어 레퍼런스 색이 바뀌었다)
         if (not now["asked"] and not step and not project_flow.item_of(issue.get("body")) and not inspection_fix.marker_key(issue.get("body"))
                 and not project_flow.is_design_task(issue.get("title", ""))):
             rules = await self._rules_with_reference(repo, issue)

@@ -694,7 +694,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         if result.aborted:
             return
         if not result.merged:
-            # 대표가 이슈를 닫았거나(건너뛰기) 보류·이동했으면 멈춤으로 표시하지 않고 조용히 끝낸다 (wavve-copy-2 #11에 멈춤 라벨이 붙었다)
+            # 대표가 이슈를 닫았거나(건너뛰기) 보류·이동했으면 멈춤으로 표시하지 않고 조용히 끝낸다 (닫은 이슈에 멈춤 라벨이 붙었다)
             if not await self._card_in(repo, issue_number, "qa"):
                 return
             try:

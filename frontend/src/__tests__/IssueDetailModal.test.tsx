@@ -12,7 +12,7 @@ vi.mock('../services/api', async (importOriginal) => {
       getIssueActivity: vi.fn().mockResolvedValue({
         comments: [
           {
-            user: 'deokbae-cinephile',
+            user: 'acme',
             body: '<!-- x -->\n## 🎨 디자인 문서\n\n아주 긴 본문 내용',
             created_at: '2026-12-15T11:08:58+00:00',
             url: 'https://github.com/o/r/issues/7#issuecomment-1'
@@ -84,7 +84,7 @@ describe('IssueDetailModal 소요 시간과 멈춤', () => {
     render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} onResume={onResume} />);
     expect(await screen.findByText(/⚠️ QA를 멈췄어요 아래 진행 기록을 확인한 뒤 다시 진행을 누르면 이 단계부터 이어 갑니다/)).toBeInTheDocument();
     expect(screen.getByText('멈춤')).toBeInTheDocument();
-    // 같은 칸에는 끌어 놓을 수 없어 버튼으로 다시 진행한다 (test-4: 대기로 갔다가 QA로 두 번 옮겨야 했다)
+    // 같은 칸에는 끌어 놓을 수 없어 버튼으로 다시 진행한다 (대기로 갔다가 QA로 두 번 옮겨야 했다)
     await userEvent.setup().click(screen.getByRole('button', { name: '다시 진행' }));
     expect(onResume).toHaveBeenCalledWith(issue);
   });

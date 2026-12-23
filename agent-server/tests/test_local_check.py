@@ -187,7 +187,7 @@ def test_format_failure_is_fixed_by_formatter(tmp_path):
 
 @pytest.mark.asyncio
 async def test_화면_작업은_PR_전에_레퍼런스와_비교해_미달이면_그_자리에서_고친다(tmp_path):
-    """디자인 QA 전에 개발자가 레퍼런스대로 만든다 (2026-12-19 대표 결정, wavve-copy-3 #12)"""
+    """디자인 QA 전에 개발자가 레퍼런스대로 만든다 (2026-12-19 대표 결정)"""
     import json
     import design_ref
     from agents.development import DevelopmentAgent

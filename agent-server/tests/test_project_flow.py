@@ -351,7 +351,7 @@ def test_상한으로_자를_때_뒤에_있던_디자인_작업을_빼지_않는
     ("테스트: Playwright E2E 환경 구성", False),
     ("CI/CD: GitHub Actions CI 잡 정리", False),
     ("데이터 모델: 테이프 타입 정의 및 목 데이터", False),
-    # CineHouse #12는 분류가 "외부 연동"이라 화면 작업으로 분류됐다
+    # 한 작업은 분류가 "외부 연동"이라 화면 작업으로 분류됐다
     ("외부 연동: TMDB API 연동 및 데이터 수집·캐싱 파이프라인 구축", False),
     ("결제 통합: 토스페이먼츠 연동", False),
     # 디자인 토큰은 DESIGN.md 값을 코드로 옮기는 일이라 화면 비교를 하지 않는다 (2026-12-22: 44점으로 막힘)
@@ -436,16 +436,16 @@ async def test_setup_records_when_security_updates_were_enabled():
 
 def test_roadmap_asks_for_bundled_tasks():
     """ROADMAP 지시는 단계마다 15개(2026-12-22 대표 결정: 풀스택은 작업이 더 많다)까지, 설정을 묶고, 화면은 영역 단위(약 20~30분)로 나누며, 고도화는 Phase 2 이후로 쓰게 한다.
-    wavve-copy: 화면 하나 작업이 38분~1시간 45분 걸려 영역 단위로 나누기로 했다 (2026-12-19 대표 결정)"""
+    화면 하나 작업이 38분~1시간 45분 걸려 영역 단위로 나누기로 했다 (2026-12-19 대표 결정)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
     assert "프로젝트 기반 설정" in body and "2단계" in body
     assert "영역" in body and "20~30분" in body and "15개" in body
-    # 헤더 같은 공통 영역은 첫 화면 작업에 (wavve-copy: 헤더가 마지막 작업에 들어가 끝내 화면에 없었다)
+    # 헤더 같은 공통 영역은 첫 화면 작업에 (헤더가 마지막 작업에 들어가 끝내 화면에 없었다)
     assert "공통 영역" in body
     # 디자인 기준은 준비 단계에서 정했으니 ROADMAP에 다시 넣지 않는다
     assert "DESIGN.md" in body
-    # 기반 설정은 둘로 나눈다 (wavve-copy-5: 한 작업에 모든 도구를 넣어 40분 제한을 넘었다, 2026-12-22 대표 결정)
+    # 기반 설정은 둘로 나눈다 (한 작업에 모든 도구를 넣어 40분 제한을 넘었다, 2026-12-22 대표 결정)
     assert "프로젝트 기반 설정 1" in body and "프로젝트 기반 설정 2" in body
 
 
@@ -498,13 +498,13 @@ def test_base_development_doc_has_handoff_section():
 
 
 def test_roadmap_history_section_is_not_a_task():
-    """ROADMAP의 변경 이력 절 문장을 작업으로 읽지 않는다 (CineHouse #18이 이렇게 생김)"""
+    """ROADMAP의 변경 이력 절 문장을 작업으로 읽지 않는다 (실제로 그렇게 만들어졌다)"""
     md = "## Phase 1\n- [ ] 기반 설정\n\n## 4. 변경 이력 (Roadmap History)\n- [ ] 백엔드 작업을 화면 작업 앞에 배치\n"
     assert [t for _, t in pf.parse_roadmap(md)] == ["기반 설정"]
 
 
 def test_project_rules_template_requires_real_e2e_and_static_public_env():
-    """새 프로젝트 규칙: E2E는 h1만 보지 않고 흐름을 검사, 공개 환경변수는 정적으로 읽기 (CineHouse: 테스트는 통과했지만 브라우저에서 깨짐)"""
+    """새 프로젝트 규칙: E2E는 h1만 보지 않고 흐름을 검사, 공개 환경변수는 정적으로 읽기 (테스트는 통과했지만 브라우저에서 깨짐)"""
     text = (Path(__file__).resolve().parents[2] / "templates" / "AGENTS.md").read_text(encoding="utf-8")
     assert "주요 기능 흐름" in text and "h1" in text
     assert "정적으로" in text and "process.env[name]" in text
@@ -517,7 +517,7 @@ def test_final_design_review_is_gone():
 
 @pytest.mark.asyncio
 async def test_design_doc_stops_when_browser_runner_is_down(monkeypatch):
-    """디자인 기준은 실행기를 못 쓰면 건너뛰지 않고 멈춘다 (test-2: Colima가 꺼져 DESIGN.md 없이 진행됐다)"""
+    """디자인 기준은 실행기를 못 쓰면 건너뛰지 않고 멈춘다 (Colima가 꺼져 DESIGN.md 없이 진행됐다)"""
     monkeypatch.setenv("AGENT_RUNNER", "1")
     flow = pf.ProjectMixin.__new__(pf.ProjectMixin)
     flow.github = Mock(read_file=Mock(return_value=""))
@@ -529,7 +529,7 @@ async def test_design_doc_stops_when_browser_runner_is_down(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_base_docs_publish_first_release():
-    """기본 문서(CHANGELOG 0.1.0)를 병합하면 v0.1.0 릴리스도 만든다 (test-web: 생성 직후 "릴리스가 하나도 없습니다" 점검 경고)"""
+    """기본 문서(CHANGELOG 0.1.0)를 병합하면 v0.1.0 릴리스도 만든다 (생성 직후 "릴리스가 하나도 없습니다" 점검 경고)"""
     gh = _github([], package_json="{}")
     gh.read_file = Mock(return_value="")
     gh.default_branch = Mock(return_value="main")
@@ -569,7 +569,7 @@ async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처�
     gh = Mock(read_file=Mock(return_value=""), default_branch=Mock(return_value="main"),
               create_pr=Mock(return_value={"number": 6}), squash_merge_pr=Mock(return_value={"merged": True}))
     flow.github = gh
-    form = ProjectForm.parse({"design_refs": "https://www.wavve.com/"})
+    form = ProjectForm.parse({"design_refs": "https://www.example.com/"})
 
     def fake_capture(url, work_dir, target="responsive"):
         (work_dir / "design").mkdir(parents=True)
@@ -591,7 +591,7 @@ async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처�
 
 
 def test_ROADMAP은_프로토타입_MVP_고도화_단계로_쓰고_백엔드는_2단계에_둔다():
-    """MVP는 미완성 버전이다: 대표가 화면을 보고 방향을 정한 뒤 백엔드를 만든다 (2026-12-19 대표 결정, wavve-copy-2 #11)"""
+    """MVP는 미완성 버전이다: 대표가 화면을 보고 방향을 정한 뒤 백엔드를 만든다 (2026-12-19 대표 결정)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
     assert "1단계 프로토타입" in body and "2단계 MVP" in body and "3단계 고도화" in body

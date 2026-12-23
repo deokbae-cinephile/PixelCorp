@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 // 카드 옮기기(끌기)는 실제 브라우저에서만 확인할 수 있어 여기서 본다. API는 가짜로 돌려준다
-const REPO = 'deokbae-cinephile/movie';
+const REPO = 'acme/movie';
 const issue = (stage: string, stopped = false) => ({ id: 1, title: '검색', stage, repo: REPO, labels: [], priority: '보통', body: '', stopped });
 const EMPTY: Record<string, unknown> = {
   '/api/kickoff/questions': { questions: [] },

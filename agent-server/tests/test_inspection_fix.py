@@ -103,7 +103,7 @@ async def test_stale_human_pr_needs_the_boss():
 
 @pytest.mark.asyncio
 async def test_stale_bot_pr_with_green_ci_is_merged_and_agent_pr_left_to_recovery():
-    gh = _pr_gh(_stale_repo((4, "dependabot[bot]"), (5, "deokbae-cinephile")), {4: "dependabot/npm/x", 5: "agent/issue-9-a"})
+    gh = _pr_gh(_stale_repo((4, "dependabot[bot]"), (5, "acme")), {4: "dependabot/npm/x", 5: "agent/issue-9-a"})
     outcome, note = await fix.handle_start(gh, "o/r", "N일 넘게 열린 PR N건")
     gh.squash_merge_pr.assert_called_once_with("o/r", 4)
     assert outcome == fix.RESOLVED and "#4" in note and "#5" in note
@@ -308,7 +308,7 @@ async def test_auto_inspect_reads_issue_lists_once_per_repo(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_conflicting_bot_pr_is_sent_for_fixing():
-    """충돌한 봇 PR은 CI 결과가 없어도 고칠 대상에 넣는다 (CineHouse #18이 조용히 멈춰 있던 문제)"""
+    """충돌한 봇 PR은 CI 결과가 없어도 고칠 대상에 넣는다 (한 작업이 조용히 멈춰 있던 문제)"""
     gh = _pr_gh(_stale_repo((18, "dependabot[bot]")), {18: "dependabot/npm/vitest"})
     gh.get_pr_info = Mock(return_value={"branch": "dependabot/npm/vitest", "head_sha": "s", "mergeable": False})
     _, _, _, failing = await fix.tidy_pulls(gh, "o/r")

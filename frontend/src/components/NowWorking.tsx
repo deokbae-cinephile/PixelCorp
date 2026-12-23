@@ -10,7 +10,7 @@ interface NowWorkingProps {
   onOpenIssue: (repo: string, id: number) => void;
 }
 
-/** 현황판 바로 아래 "지금은 개발자가 CineHouse#11을 작업 중입니다." 한 줄 */
+/** 현황판 바로 아래 "지금은 개발자가 movie-app#11을 작업 중입니다." 한 줄 */
 export function NowWorking({ onOpenIssue }: NowWorkingProps) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [failed, setFailed] = useState(false);

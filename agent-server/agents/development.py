@@ -38,7 +38,7 @@ logger = get_logger("development")
 
 # 푸시 전 검사가 실패했을 때 모델에게 고치게 하는 최대 횟수 (그 뒤에는 그대로 푸시하고 CI·PR 감시가 이어받는다)
 LOCAL_FIX_ROUNDS = int(os.getenv("LOCAL_FIX_ROUNDS", "2"))
-# QA 수정(CI 실패·리뷰 지적) 한 번의 제한 시간. 40분을 다 쓰고 바뀐 파일 0개로 회차를 잃어 멈췄다 (wavve-copy #15, 2026-12-19 대표 결정)
+# QA 수정(CI 실패·리뷰 지적) 한 번의 제한 시간. 40분을 다 쓰고 바뀐 파일 0개로 회차를 잃어 멈췄다 (2026-12-19 대표 결정)
 FIX_TIME_LIMIT = int(os.getenv("AGENT_FIX_TIMEOUT_SECONDS", "1200"))
 
 # 빈 응답 뒤 다시 물을 때 붙이는 지시 (생각을 끝없이 이어 가다 한도에 걸린 경우)
@@ -55,7 +55,7 @@ HANDOFF_FILE = "DEVELOPMENT.md"
 HANDOFF_HEADER = "## 인수인계"
 
 # 모든 개발 지시에 넣는 규칙
-# wavve-copy-5 #9: E2E를 직접 돌리다 webServer 120초 시간 초과로 두 번 헛돌아 40분 한도를 넘겼다 (재테스트 #9는 고치기 회차에서 13번 돌림)
+# E2E를 직접 돌리다 webServer 120초 시간 초과로 두 번 헛돌아 40분 한도를 넘겼다 (재테스트 #9는 고치기 회차에서 13번 돌림)
 E2E_RULE = "- 화면 테스트(Playwright E2E)는 테스트 파일만 쓰고 직접 실행하지 마세요. 실행은 CI에 맡기세요(실패하면 서버가 알려 줍니다)."
 # 재테스트 #9: webfetch가 꺼져 셸 curl로 문서·GitHub 이슈 검색을 30번 조회하며 20분을 썼다
 WEB_RULE = "- 셸(curl·wget)로 웹 문서나 GitHub 이슈를 찾지 마세요. 공식 문서의 일반적인 사용법대로 쓰고, 막히면 더 단순한 방법을 고르세요."
@@ -110,7 +110,7 @@ class DevelopmentAgent(BaseAgent):
                 "data": {"branch": open_pr["branch"], "pr_url": open_pr["url"], "pr_number": open_pr["number"], "resumed": True},
             }
 
-        # 개발을 실제로 시작한 시각을 남긴다: 착수 뒤 앞 작업을 기다린 시간과 개발 시간을 나눠 센다 (wavve-copy #11, 문서 이슈는 빼고)
+        # 개발을 실제로 시작한 시각을 남긴다: 착수 뒤 앞 작업을 기다린 시간과 개발 시간을 나눠 센다 (문서 이슈는 빼고)
         if step == 0:
             await self.gh("add_comment", repo, issue_number, f"{DEV_STARTED}: 개발자가 구현을 시작했어요.")
 
@@ -157,7 +157,7 @@ class DevelopmentAgent(BaseAgent):
         role = "screen" if screen else "developer"
         if step == 0 and os.getenv("AGENT_RUNNER", "1") != "0" and not await asyncio.to_thread(agent_runner.enabled, role):
             # 실행기를 못 쓰면 옛 방식(파일 전체를 한 번에 씀)으로 조용히 넘어가지 않고 멈춘다.
-            # test-web·test-2: Colima가 꺼진 채 옛 방식으로 돌아 CI 설정을 깨뜨리고 검사 없이 푸시했다. 화면 작업은 레퍼런스도 볼 수 없다
+            # Docker가 꺼진 채 옛 방식으로 돌아 CI 설정을 깨뜨리고 검사 없이 푸시했다. 화면 작업은 레퍼런스도 볼 수 없다
             reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or f"실행 이미지({role})를 쓸 수 없어요"
             message = f"개발 실행기를 쓸 수 없어 멈췄어요: {reasons}. 고친 뒤 카드를 개발로 다시 옮겨 주세요."
             mac_notify.notify(f"작업 멈춤: {name}#{issue_number}", message, key=f"stop:{repo}#{issue_number}")
@@ -179,7 +179,7 @@ class DevelopmentAgent(BaseAgent):
                 return self._nothing_to_write("기록할 문답이 없어요.")
             changes = [{"path": "AGENTS.md", "content": onboarding.append_qna(agents_md, record, date.today().isoformat())}]
         elif step == 2:
-            # ROADMAP: 틀을 베꼈거나 주요 기능이 1단계에 없으면 다시 쓰게 한다 (wavve-copy-7)
+            # ROADMAP: 틀을 베꼈거나 주요 기능이 1단계에 없으면 다시 쓰게 한다
             changes = await self._write_roadmap(system, prompt, rules)
         else:
             # chat은 메시지 목록을 받는다 (문자열을 넘기면 서버가 거부한다)
@@ -353,7 +353,7 @@ class DevelopmentAgent(BaseAgent):
                 changed = sorted(set(changed) | set(self._mark_roadmap(repo_path, roadmap_title)))
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
-        # 범위 밖 변경은 검사 전에 되돌린다: 검사가 실제로 푸시할 코드를 봐야 한다 (wavve-copy-4 #9: 되돌리기 전에 검사해 통과했지만 CI는 실패)
+        # 범위 밖 변경은 검사 전에 되돌린다: 검사가 실제로 푸시할 코드를 봐야 한다 (되돌리기 전에 검사해 통과했지만 CI는 실패)
         changed = await asyncio.to_thread(self._keep_in_scope, repo_path, changed, docs_only, allow_workflows)
         if not changed and not await asyncio.to_thread(self._dirty_files, repo_path):
             # 되돌리고 나니 바뀐 것이 없다: 이유가 분명한 실패로 돌려준다
@@ -402,7 +402,7 @@ class DevelopmentAgent(BaseAgent):
                     refs: List[str] = (), ref_values: str = "", screen: bool = False, target: str = "responsive",
                     later: List[str] = ()) -> str:
         """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다.
-        시간 대부분이 모델의 생각과 탐색이라(CineHouse 측정: 작업당 요청 50번, 생성 시간이 전체의 80%) 그 둘을 줄이는 규칙을 둔다"""
+        시간 대부분이 모델의 생각과 탐색이라(작업당 요청 50번, 생성 시간이 전체의 80%) 그 둘을 줄이는 규칙을 둔다"""
         return "\n".join([
             "이 저장소의 AGENTS.md 규칙을 따르세요.",
             "",
@@ -437,7 +437,7 @@ class DevelopmentAgent(BaseAgent):
             "- 생각은 짧게 하세요. 단계마다 몇 문장만 생각하고 바로 도구를 쓰세요.",
             "- 아래 '저장소 구조와 설정 파일'은 이미 읽은 것으로 보고 다시 읽지 마세요.",
             "- node_modules 안의 라이브러리 소스를 뒤지지 마세요. 공식 문서의 일반적인 사용법대로 쓰고, 막히면 더 단순한 방법을 고르세요.",
-            # CineHouse #9: 문서 서식을 파일마다 비교하다 40분 한도를 넘겼다. 서식 검사 실패는 서버가 자동으로 고친다
+            # 문서 서식을 파일마다 비교하다 40분 한도를 넘겼다. 서식 검사 실패는 서버가 자동으로 고친다
             "- 서식 검사(prettier 등)는 자동 정리 명령을 한 번 돌리고 넘어가세요. 파일마다 서식을 비교하지 마세요. 남은 서식 문제는 서버가 고칩니다.",
             E2E_RULE,
             WEB_RULE,
@@ -502,7 +502,7 @@ class DevelopmentAgent(BaseAgent):
             "- 마지막에 고친 내용을 세 줄로 요약하세요.",
         ]
         if not DevelopmentAgent._is_ci_task(issue["title"], failures):
-            # test-web #5: CI 실패를 워크플로를 다시 쓰는 것으로 고치려다 CI 설정을 깨뜨리고 3번 헛돌았다
+            # CI 실패를 워크플로를 다시 쓰는 것으로 고치려다 CI 설정을 깨뜨리고 3번 헛돌았다
             lines.append("- .github/workflows 아래 CI 설정은 바꾸지 마세요(서버가 되돌립니다). CI 실패는 코드·설정 파일 쪽에서 고치고, "
                          "CI 설정 자체가 원인이면 고치지 말고 요약에 그렇게 적으세요.")
         return "\n".join(lines)
@@ -597,16 +597,16 @@ class DevelopmentAgent(BaseAgent):
     def _keep_in_scope(cls, repo_path, changed: List[str], docs_only: bool, allow_workflows: bool) -> List[str]:
         """작업 범위 밖 변경을 되돌리고 남은 변경 목록을 돌려준다"""
         if docs_only:
-            # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
+            # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (ROADMAP 작업이 package.json·.node-version까지 바꿨다)
             # (CI를 추가해 달라는 요청이면 워크플로는 남긴다: 지우면 CI 없는 저장소의 문서 PR이 영영 병합되지 않는다)
             changed = cls._revert_paths(repo_path, changed, lambda p: not p.endswith(".md") and not (allow_workflows and p.startswith(".github/workflows/")), "문서 작업이 문서가 아닌 파일을 바꿔")
         elif not allow_workflows:
-            # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
+            # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다
             changed = cls._revert_paths(repo_path, changed, lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
-        # 레퍼런스에서 뽑은 디자인 기준(DESIGN.md·docs/design/)은 어떤 작업도 바꾸지 못한다 (wavve-copy #9가 파랑을 보라로 고쳐 썼다)
+        # 레퍼런스에서 뽑은 디자인 기준(DESIGN.md·docs/design/)은 어떤 작업도 바꾸지 못한다 (한 작업이 파랑을 보라로 고쳐 썼다)
         changed = cls._revert_paths(repo_path, changed, design_ref.locked, "레퍼런스에서 뽑은 디자인 기준 파일을 바꿔")
         if not docs_only:
-            # 고칠 수 없는 기준 파일을 서식 검사가 보면 CI가 영영 실패하므로 서식 검사에서 뺀다 (wavve-copy-4 #9)
+            # 고칠 수 없는 기준 파일을 서식 검사가 보면 CI가 영영 실패하므로 서식 검사에서 뺀다
             changed = sorted(set(changed) | set(design_ref.ignore_in_formatter(repo_path)))
         return changed
 

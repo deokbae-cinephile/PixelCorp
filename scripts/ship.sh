@@ -42,7 +42,7 @@ if [ "$CHECKS_RC" -ne 0 ] && ! printf '%s\n' "$CHECKS" | awk -F'\t' 'tolower($1)
   exit 1
 fi
 
-# CodeRabbit 리뷰를 받지 않은 PR은 병합하지 않는다 (별 10개 미만 공개 저장소는 자동 리뷰가 없어 `@coderabbitai review` 코멘트로 직접 요청한다)
+# CodeRabbit 리뷰를 받지 않은 PR은 병합하지 않는다 (자동 리뷰가 오지 않는 저장소가 있어 `@coderabbitai review` 코멘트로 직접 요청한다)
 # 작성자는 CodeRabbit 봇 계정과 정확히 같아야 한다 (이름에 coderabbit이 든 다른 계정의 리뷰는 인정하지 않는다)
 REVIEWS=$(gh pr view "$BRANCH" --repo "$REPO" --json reviews -q '[.reviews[] | select(.author.login == "coderabbitai" or .author.login == "coderabbitai[bot]")] | length') || REVIEWS=""
 # 지적이 없으면 CodeRabbit은 정식 리뷰 없이 코멘트와 검사 통과(pass)만 남긴다: 이 검사 통과도 리뷰를 받은 것으로 본다

@@ -13,12 +13,11 @@ AI 개발 에이전트가 PixelCorp를 개발·테스트·배포할 때 지키�
 ---
 
 ## 2. Git 워크플로우와 배포
-- **Git 계정**: `user.name` `deokbae-cinephile`, `user.email` `353639103+deokbae-cinephile@users.noreply.github.com`
-- **원격**: https://github.com/deokbae-cinephile/PixelCorp
+- **Git 계정·원격**: 이 저장소의 git 설정(`git config user.name`·`user.email`, `git remote -v`)을 그대로 쓴다. 계정이나 주소를 문서와 코드에 박지 않는다.
 - **시작 전**: `git checkout main && git pull origin main` 뒤 새 작업 브랜치를 만든다.
 - **커밋**: 기능·화면 단위로 쪼갠다.
 - **버전**: `package.json`과 `CHANGELOG.md`의 버전을 PR에 함께 올린다. 기능 추가는 부 버전, 버그 수정·접근성 개선은 수 버전.
-- **리뷰(필수)**: PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시하고, 리뷰를 받은 뒤에만 병합한다.
+- **리뷰(필수)**: PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(자동 리뷰가 오지 않는 저장소가 있다). 맞는 지적은 반영해 다시 푸시하고, 리뷰를 받은 뒤에만 병합한다.
 - **릴리스(필수)**: `./scripts/ship.sh <브랜치> <버전>`이 CI 확인 → CodeRabbit 리뷰 확인(없으면 병합 거부) → PR 내용 검사(링크·venv·node_modules가 있으면 거부) → squash 병합 → main 최신화 → `v<버전>` 태그와 GitHub 릴리스(본문은 CHANGELOG의 그 버전 절) → 버전 백업(`.env`의 `RELEASE_BACKUP_SCRIPT`)까지 한다.
 
 ---
@@ -48,7 +47,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 - **동시 실행**: 같은 저장소의 개발·PR 수정·화면 캡처는 한 번에 하나만 돈다(작업 폴더가 하나). 작업 결과를 반영하기 전에 카드가 아직 그 칸인지 확인한다.
 - **자동 진행**: 대기 줄은 등록순, 중요도 높음만 맨 앞. 같은 저장소의 개발은 앞 PR이 끝난 뒤 시작한다. 새 프로젝트는 ROADMAP 1단계 작업을 이슈로 만들어 차례로 진행하고, 단계가 끝나면 다음 단계를 이어 간다.
 - **모델**: 대시보드 설정 창에서 고른 개발자 모델·preset을 쓴다(기본 Qwen4-35B-A3B, preset `Qwen4 35B A3B`, LM Studio 문맥 131072). 모든 요청 본문에 그 `preset`을 싣는다(LM Studio는 API 요청에 모델 기본 preset을 적용하지 않는다). 그 preset이 LM Studio에 없으면 싣지 않는다(없는 preset은 요청이 거절된다).
-- **운영**: 개발자 MacBook Pro에서 `pixelcorp on`(또는 `scripts/start-servers.sh start`)으로 실행한다.
+- **운영**: macOS에서 `pixelcorp on`(또는 `scripts/start-servers.sh start`)으로 실행한다.
 
 ---
 
@@ -62,7 +61,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 ---
 
 ## 7. 문서
-- 변경은 `CHANGELOG.md`에 기록한다. 옛 설계·실행 보고서는 Obsidian 볼트(`ihatediv 기록/`, `PixelCorp 기록/`)에 있다.
+- 변경은 `CHANGELOG.md`에 기록한다.
 - `AGENTS.md`, `CHANGELOG.md`, `README.md`, `docs/`의 SETUP·USER-GUIDE·WORKFLOW·ARCHITECTURE·API·DEVELOPMENT를 최신으로 유지한다. 같은 내용은 한 문서에만 쓰고 링크한다(설정 값은 SETUP, 화면 사용법은 USER-GUIDE, 흐름 규칙은 WORKFLOW).
 - 문서는 짧게 쓴다. 취소선과 지난 경위는 쓰지 않고, 필요 없어진 내용은 지운다.
 - 에이전트 지침은 `agent-server/skills/development/SKILL.md`에 둔다. `## 지침`·`## 착수 질문 지침`·`## 규칙 문답 지침` 절이 그대로 system 프롬프트가 되므로 동작을 바꿀 때는 이 파일을 고친다(`## 개요`는 사람용).
