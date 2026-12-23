@@ -27,14 +27,42 @@ export interface SecretaryAlert {
   finding?: AlertFinding;
 }
 
-// 에이전트 한 단계가 이 시간(분)을 넘겨 실행 중이면 지연으로 본다
+// 에이전트 한 단계가 이 시간(분)을 넘겨 실행 중이면 지연으로 본다. 개발은 실행 제한이 40분이라 그보다 길게 잡는다
 export const SLOW_RUN_MINUTES = 30;
+export const SLOW_DEVELOPMENT_MINUTES = 45;
 
 // PR 감시(CI·리뷰 반영·병합)가 이 시간(분)을 넘기면 지연으로 본다
 export const SLOW_DELIVERY_MINUTES = 30;
 // 남은 GitHub API 요청이 이보다 적으면 곧 모든 작업이 막힌다
 export const GITHUB_LOW_REMAINING = 200;
 
+// 대표가 보류한 이슈의 라벨 (서버 task_types와 같다). 옮기기 전까지 시작하지 않는 것이 정상이다
+const HOLD_LABEL = 'status/hold';
+const PLAN_ITEM = /<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->/;
+
+/** 같은 계획의 앞 차례가 아직 열려 있어 기다리는 ROADMAP 작업인지 */
+function waitsForTurn(issue: ApiIssue, issues: ApiIssue[]): boolean {
+  const own = PLAN_ITEM.exec(issue.body ?? '');
+  if (!own) return false;
+  return issues.some(other => {
+    if (other.repo !== issue.repo || other.stage === 'closed') return false;
+    const item = PLAN_ITEM.exec(other.body ?? '');
+    return item !== null && item[1] === own[1] && Number(item[2]) < Number(own[2]);
+  });
+}
+
+/** 단계까지 담은 이슈 키: 칸을 옮기면 다시 센다 */
+export const idleKey = (i: ApiIssue) => `${i.repo}#${i.id}:${i.stage}`;
+
+/** 서버가 처리하는 칸에 있는데 실행·대기·PR 감시 어디에도 없는 이슈 (서버 재시작 등으로 흐름이 끊김).
+ *  답을 기다리는 이슈, 멈춘 이슈, 보류한 이슈, 앞 차례를 기다리는 작업은 정상이라 뺀다 */
+export function idleIssues(issues: ApiIssue[], status: ServerStatus, waiting: Array<{ repo: string; id: number }>): ApiIssue[] {
+  const cur = status.current;
+  const active = new Set([...status.queued, ...status.deliveries, ...(cur ? [`${cur.repo}#${cur.issue}`] : []), ...waiting.map(w => `${w.repo}#${w.id}`)]);
+  return issues.filter(
+    i => AGENT_STAGES.has(i.stage) && !i.stopped && !i.labels.includes(HOLD_LABEL) && !active.has(`${i.repo}#${i.id}`) && !waitsForTurn(i, issues)
+  );
+}
 
 interface SecretaryInput {
   issues: ApiIssue[];
@@ -50,10 +78,12 @@ interface SecretaryInput {
   health?: RepoHealth | null;
   /** 개발자의 착수 질문에 대표의 답을 기다리는 이슈 */
   waiting?: Array<{ repo: string; id: number }>;
+  /** 이어진 두 번의 조회에서 모두 처리 중인 작업이 없던 이슈(idleKey). 없으면 이번 조회만으로 알린다 */
+  confirmedIdle?: Set<string>;
 }
 
 /** 비서가 알릴 내용을 이상 → 긴급 → 병목 순으로 모은다 */
-export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, health, waiting = [] }: SecretaryInput): SecretaryAlert[] {
+export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, health, waiting = [], confirmedIdle }: SecretaryInput): SecretaryAlert[] {
   const alerts: SecretaryAlert[] = [];
   const ref = (i: ApiIssue) => issueRef(i.repo, i.id);
   const toIssue = (repo: string, id: number): AlertTarget => ({ anchor: issueAnchor(repo, id) });
@@ -91,7 +121,7 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
     const cur = status.current;
     if (cur) {
       const minutes = Math.floor((now / 1000 - cur.started_at) / 60);
-      if (minutes >= SLOW_RUN_MINUTES) {
+      if (minutes >= (cur.stage === 'development' ? SLOW_DEVELOPMENT_MINUTES : SLOW_RUN_MINUTES)) {
         alerts.push({ kind: '병목', text: `${issueRef(cur.repo, cur.issue)}의 ${STAGE_NAMES[cur.stage] ?? cur.stage} 단계가 ${minutes}분째 실행 중입니다.`, target: toIssue(cur.repo, cur.issue) });
       }
     }
@@ -100,13 +130,15 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
       const minutes = Math.floor((now / 1000 - since) / 60);
       if (minutes >= SLOW_DELIVERY_MINUTES) {
         const [r, n] = key.split('#');
-        alerts.push({ kind: '병목', text: `${issueRef(r, Number(n))}의 PR 감시(CI·리뷰 반영)가 ${minutes}분째 진행 중입니다.`, target: toIssue(r, Number(n)) });
+        // 새 프로젝트 준비도 같은 목록에 담겨 온다: PR 감시와 구분해 말한다
+        const text = status.preparing?.includes(key)
+          ? `${displayRepo(r)}의 새 프로젝트 준비가 ${minutes}분째 진행 중입니다.`
+          : `${issueRef(r, Number(n))}의 PR 감시(CI·리뷰 반영)가 ${minutes}분째 진행 중입니다.`;
+        alerts.push({ kind: '병목', text, target: toIssue(r, Number(n)) });
       }
     }
-    // 병목: 에이전트 단계에 있는데 실행·대기·PR 감시 어디에도 없는 이슈 (서버 재시작 등으로 흐름이 끊김)
-    // 대표의 답을 기다리는 이슈와 멈춤으로 표시된 이슈는 위에서 따로 알렸으므로 뺀다
-    const active = new Set([...status.queued, ...status.deliveries, ...(cur ? [`${cur.repo}#${cur.issue}`] : []), ...waiting.map(w => `${w.repo}#${w.id}`)]);
-    const stalled = issues.filter(i => AGENT_STAGES.has(i.stage) && !i.stopped && !active.has(`${i.repo}#${i.id}`));
+    // 병목: 흐름이 끊긴 이슈. 카드를 막 옮긴 순간에는 아직 줄에 없을 수 있어, 두 번 이어서 확인된 것만 알린다
+    const stalled = idleIssues(issues, status, waiting).filter(i => !confirmedIdle || confirmedIdle.has(idleKey(i)));
     for (const i of stalled) {
       // 서버의 복구 순찰이 10분마다 끊긴 작업을 다시 시작하므로(같은 단계 3번까지) 칸을 옮기라고 하지 않는다
       alerts.push({ kind: '병목', text: `${ref(i)}이(가) ${STAGE_NAMES[i.stage]} 칸에 있지만 처리 중인 작업이 없습니다. 서버가 10분 안에 자동으로 다시 시작합니다. 계속 멈춰 있으면 이슈의 실패 코멘트를 확인하세요.`, target: toIssue(i.repo, i.id) });

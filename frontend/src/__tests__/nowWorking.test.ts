@@ -44,4 +44,10 @@ describe('describeWork', () => {
     expect(describeWork(status).text).toBe('지금은 개발자가 test-4의 디자인 기준을 정하는 중입니다.');
     expect(describeWork(status).target).toEqual({ repo: 'deokbae-cinephile/test-4', id: 1 });
   });
+
+  it('봇 PR은 보드에 카드가 없으므로 이동할 이슈를 담지 않는다', () => {
+    const status = { ...base, deliveries: ['bot:deokbae-cinephile/CineHouse#33'] };
+    expect(describeWork(status)).toEqual({ text: '지금은 개발자가 CineHouse#33의 CI와 리뷰 결과를 기다리는 중입니다.', target: null });
+    expect(describeWork({ ...status, fixing: ['deokbae-cinephile/CineHouse#33'] })).toEqual({ text: '지금은 개발자가 CineHouse#33을 작업 중입니다.', target: null });
+  });
 });

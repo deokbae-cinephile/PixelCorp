@@ -15,8 +15,8 @@ const parseKey = (key: string) => {
   return m ? { repo: m[1], id: Number(m[2]) } : null;
 };
 
-const line = (who: string, target: { repo: string; id: number }, doing: string): WorkLine => ({
-  text: `지금은 ${who}가 ${issueRef(target.repo, target.id)}${objectParticle(target.id)} ${doing} 중입니다.`,
+const line = (target: { repo: string; id: number }, doing: string): WorkLine => ({
+  text: `지금은 개발자가 ${issueRef(target.repo, target.id)}${objectParticle(target.id)} ${doing} 중입니다.`,
   target
 });
 
@@ -27,11 +27,13 @@ export function describeWork(status: ServerStatus): WorkLine {
   if (cur) {
     const target = { repo: cur.repo, id: cur.issue };
     // 착수: 개발자가 이슈를 보고 대표에게 물을 것을 정리한다
-    if (cur.stage === 'kickoff') return line('개발자', target, '착수 검토');
-    return line('개발자', target, '작업');
+    if (cur.stage === 'kickoff') return line(target, '착수 검토');
+    return line(target, '작업');
   }
+  // 봇 PR은 보드에 카드가 없어 누르면 이동할 곳이 없다. 고치는 목록에는 bot: 머리말 없이 오므로 감시 목록으로 알아본다
+  const isBot = (t: { repo: string; id: number }) => status.deliveries.includes(`bot:${t.repo}#${t.id}`);
   const fixing = (status.fixing ?? []).map(parseKey).find(Boolean);
-  if (fixing) return line('개발자', fixing, '작업');
+  if (fixing) return { ...line(fixing, '작업'), target: isBot(fixing) ? null : fixing };
   // 새 프로젝트의 디자인 기준(DESIGN.md)도 개발자가 쓴다
   const designing = (status.designing ?? []).map(parseKey).find(Boolean);
   if (designing) {
@@ -45,7 +47,7 @@ export function describeWork(status: ServerStatus): WorkLine {
   const skipKeys = new Set(status.preparing ?? []);
   const watching = status.deliveries.filter(k => !skipKeys.has(k)).map(parseKey).find(Boolean);
   if (watching) {
-    return { text: `지금은 개발자가 ${issueRef(watching.repo, watching.id)}의 CI와 리뷰 결과를 기다리는 중입니다.`, target: watching };
+    return { text: `지금은 개발자가 ${issueRef(watching.repo, watching.id)}의 CI와 리뷰 결과를 기다리는 중입니다.`, target: isBot(watching) ? null : watching };
   }
   return { text: '지금은 쉬고 있습니다.', target: null };
 }

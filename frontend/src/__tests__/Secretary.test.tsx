@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiIssue, ServerStatus } from '../services/api';
 import { secretaryAlerts } from '../services/secretary';
@@ -112,6 +112,31 @@ describe('secretaryAlerts', () => {
     expect(alerts.map(a => [a.kind, a.target?.anchor])).toEqual([['긴급', 'issue-deokbae-cinephile--CineHouse-5']]);
     expect(alerts[0].text).toContain('멈춘 이슈 1건: CineHouse#5');
   });
+
+  it('개발은 실행 제한(40분)보다 긴 45분부터, 착수는 30분부터 지연으로 알린다', () => {
+    const at = (stage: string, minutes: number) =>
+      secretaryAlerts({ ...base, now: minutes * 60_000, issues: [issue(1, stage)], status: { ...idle, current: { repo: 'deokbae-cinephile/CineHouse', issue: 1, stage, started_at: 0 } } });
+    expect(at('development', 44)).toEqual([]);
+    expect(at('development', 45)).toHaveLength(1);
+    expect(at('kickoff', 30)).toHaveLength(1);
+  });
+
+  it('오래 걸리는 새 프로젝트 준비는 PR 감시가 아니라 준비로 알린다', () => {
+    const key = 'deokbae-cinephile/CineHouse#1';
+    const status = { ...idle, deliveries: [key], preparing: [key], delivery_since: { [key]: 0 } };
+    const alerts = secretaryAlerts({ ...base, now: 40 * 60_000, issues: [issue(1, 'pending')], status });
+    expect(alerts.map(a => a.text)).toEqual(['CineHouse의 새 프로젝트 준비가 40분째 진행 중입니다.']);
+  });
+
+  it('앞 차례를 기다리는 ROADMAP 작업과 보류한 이슈는 병목으로 알리지 않는다', () => {
+    const item = (id: number, stage: string, order: number, parent = 9): ApiIssue => ({ ...issue(id, stage), body: `<!-- plan-item: parent=${parent} order=${order} -->` });
+    const held: ApiIssue = { ...issue(5, 'development'), labels: ['stage/development', 'status/hold'] };
+    const status = { ...idle, deliveries: ['deokbae-cinephile/CineHouse#1'] };
+    expect(secretaryAlerts({ ...base, issues: [item(1, 'qa', 1), item(2, 'development', 2), held], status })).toEqual([]);
+    // 앞 차례가 끝났거나 다른 계획의 작업이면 기다릴 것이 없으므로 알린다
+    const alerts = secretaryAlerts({ ...base, issues: [item(1, 'closed', 1), item(3, 'qa', 1, 8), item(2, 'development', 2)], status: { ...idle, deliveries: ['deokbae-cinephile/CineHouse#3'] } });
+    expect(alerts.map(a => a.target?.anchor)).toEqual(['issue-deokbae-cinephile--CineHouse-2']);
+  });
 });
 
 describe('Secretary', () => {
@@ -168,5 +193,25 @@ describe('Secretary', () => {
 
     await user.click(screen.getByRole('button', { name: '다른 영역' }));
     expect(screen.queryByRole('region', { name: '비서 알림' })).not.toBeInTheDocument();
+  });
+
+  it('처리 중인 작업이 없다는 알림은 이어진 두 번의 조회에서 모두 없을 때만 낸다 (카드를 옮긴 직후 거짓 알림)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(api.getStatus).mockResolvedValue(idle);
+      vi.mocked(api.getRepoHealth).mockResolvedValue({ checked_at: '', repos: [] });
+      const props = { wsDown: false, onNavigate: vi.fn(), onOpenSettings: vi.fn() };
+      const { rerender } = render(<Secretary issues={[issue(1, 'pending')]} {...props} />);
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      rerender(<Secretary issues={[issue(1, 'development')]} {...props} />);
+      expect(screen.getByRole('button', { name: '비서: 알릴 문제가 없습니다' })).toBeInTheDocument();
+      // 실시간 알림이 몰려 바로 이어서 읽은 것은 두 번으로 세지 않는다
+      for (let i = 0; i < 3; i++) await act(async () => { window.dispatchEvent(new CustomEvent('ws-message')); });
+      expect(screen.getByRole('button', { name: '비서: 알릴 문제가 없습니다' })).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(screen.getByRole('button', { name: '비서: 알림 1건' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
