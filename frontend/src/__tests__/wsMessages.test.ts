@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyWsMessage, needsIssueReload } from '../services/wsMessages';
+import { applyWsMessage, isAboutIssue, needsIssueReload } from '../services/wsMessages';
 import type { ApiIssue } from '../services/api';
 
 const issues: ApiIssue[] = [
@@ -34,7 +34,7 @@ describe('applyWsMessage', () => {
 
 describe('needsIssueReload', () => {
   it('이슈가 생기거나 단계가 바뀔 수 있는 알림에서만 목록을 다시 읽는다', () => {
-    for (const type of ['issue_created', 'issue_updated', 'stage_changed', 'agent_finished']) {
+    for (const type of ['issue_created', 'issue_updated', 'agent_finished']) {
       expect(needsIssueReload({ type })).toBe(true);
     }
     for (const type of ['delivery_update', 'agent_started', 'priority_updated', 'pong']) {
@@ -45,3 +45,12 @@ describe('needsIssueReload', () => {
   });
 });
 
+
+describe('isAboutIssue', () => {
+  it('저장소와 번호가 모두 같은 알림만 그 이슈의 것으로 본다 (번호는 issue 또는 issue_id로 온다)', () => {
+    expect(isAboutIssue({ type: 'delivery_update', issue: 1, repo: 'o/a' }, 'o/a', 1)).toBe(true);
+    expect(isAboutIssue({ type: 'issue_updated', issue_id: 1, repo: 'o/a' }, 'o/a', 1)).toBe(true);
+    expect(isAboutIssue({ type: 'delivery_update', issue: 1, repo: 'o/b' }, 'o/a', 1)).toBe(false);
+    expect(isAboutIssue(null, 'o/a', 1)).toBe(false);
+  });
+});

@@ -64,7 +64,7 @@ test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진�
   for (const name of ['대기', '착수', '개발', 'QA', '종료']) {
     await expect(board.getByText(name, { exact: true }).first()).toBeVisible();
   }
-  await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).click();
+  await page.getByRole('button', { name: '이슈 movie#1 상세보기' }).click();
   const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
   await expect(dialog.getByRole('link', { name: 'PR #9' })).toBeVisible();
   // 소요 시간: 진행 중이면 지금까지의 경과를 단계별로 보인다
@@ -119,7 +119,7 @@ test('비서를 누르면 알림이 열리고 Escape로 닫힌다', async ({ pag
 
 test('탭 없이 한 화면이고, 현황판의 단계를 누르면 보드의 그 칸으로 이동한다', async ({ page }) => {
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await page.getByRole('button', { name: /^종료 1건/ }).click();
+  await page.getByRole('button', { name: /^종료 1,/ }).click();
   await expect(page.locator('#stage-closed')).toBeFocused();
 });
 
@@ -168,7 +168,7 @@ test.describe('모바일', () => {
   });
 
   test('뒤로가기 버튼을 누르면 열린 상세 창만 닫히고 페이지는 그대로다', async ({ page }) => {
-    await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).tap();
+    await page.getByRole('button', { name: '이슈 movie#1 상세보기' }).tap();
     const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
     await expect(dialog).toBeVisible();
 

@@ -8,9 +8,10 @@ vi.mock('../../services/api', () => ({
   // 보관한 이슈 목록이 없는 첫 방문 상태로 둔다
   issueCache: { read: () => null, write: vi.fn() },
   api: {
-    getIssues: vi.fn().mockResolvedValue([]),
+    getIssues: vi.fn().mockResolvedValue({ issues: [], failedRepos: [] }),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
     getRepoHealth: vi.fn().mockResolvedValue({ checked_at: '', repos: [] }),
+    getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getRepos: vi.fn().mockResolvedValue([]),
     createIssue: vi.fn(),
     updateStage: vi.fn()

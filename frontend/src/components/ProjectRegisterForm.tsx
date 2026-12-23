@@ -1,24 +1,32 @@
 import { useRef, useState } from 'react';
 import { api, type ProjectForm } from '../services/api';
-import { EMPTY_PROJECT, missingChoices } from '../services/projectForm';
+import { missingChoices } from '../services/projectForm';
 import { NewProjectFields } from './NewProjectFields';
 
 const inputClass = 'w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg';
 // GitHub 저장소 이름 규칙 (서버와 같다: 영문·숫자·.-_ 100자 이하)
 const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
+/** 적던 값. 등록 창이 들고 있어 탭을 오가거나 창을 닫아도 남는다 */
+export interface ProjectDraft {
+  name: string;
+  isPrivate: boolean;
+  project: ProjectForm;
+  extraStack: string;
+}
+
 interface ProjectRegisterFormProps {
+  draft: ProjectDraft;
+  onDraftChange: (next: ProjectDraft) => void;
   onCancel: () => void;
   /** 등록에 성공하면 (만든 저장소 이름) */
   onCreated: (repo: string) => void;
 }
 
 /** 등록 창의 레파지토리 탭: 저장소를 새로 만들고, 양식으로 AGENTS.md를 만든 뒤 문서·디자인 기준·개발까지 서버가 자동으로 진행한다 */
-export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterFormProps) {
-  const [name, setName] = useState('');
-  const [isPrivate, setIsPrivate] = useState(false);
-  const [project, setProject] = useState<ProjectForm>(EMPTY_PROJECT);
-  const [extraStack, setExtraStack] = useState('');
+export function ProjectRegisterForm({ draft, onDraftChange, onCancel, onCreated }: ProjectRegisterFormProps) {
+  const { name, isPrivate, project, extraStack } = draft;
+  const set = (changed: Partial<ProjectDraft>) => onDraftChange({ ...draft, ...changed });
   const [nameError, setNameError] = useState<string | null>(null);
   const [showChoiceErrors, setShowChoiceErrors] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +74,7 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
           id="project-name"
           type="text"
           value={name}
-          onChange={e => setName(e.target.value)}
+          onChange={e => set({ name: e.target.value })}
           className={inputClass}
           placeholder="예: movie-house"
           autoComplete="off"
@@ -93,7 +101,7 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
                 type="radio"
                 name="project-visibility"
                 checked={isPrivate === opt.value}
-                onChange={() => setIsPrivate(opt.value)}
+                onChange={() => set({ isPrivate: opt.value })}
                 className="w-4 h-4 accent-[var(--crt-fg)]"
               />
               {opt.label}
@@ -104,7 +112,7 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
         <p className="mt-1 text-xs text-crt-dim">비공개는 GitHub Actions가 월 2,000분으로 제한되고, 나중에 무료 배포(GitHub Pages)를 할 수 없습니다.</p>
       </fieldset>
 
-      <NewProjectFields value={project} onChange={setProject} extraStack={extraStack} onExtraStackChange={setExtraStack} mode="create" showErrors={showChoiceErrors} />
+      <NewProjectFields value={project} onChange={next => set({ project: next })} extraStack={extraStack} onExtraStackChange={next => set({ extraStack: next })} mode="create" showErrors={showChoiceErrors} />
 
       {error && (
         <p role="alert" className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm">

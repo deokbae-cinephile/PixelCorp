@@ -38,7 +38,8 @@ export function NowWorking({ onOpenIssue }: NowWorkingProps) {
     };
   }, []);
 
-  const work = status ? describeWork(status) : null;
+  // 마지막 조회가 실패했으면 지난 상태를 지금 일처럼 보이지 않는다
+  const work = status && !failed ? describeWork(status) : null;
   const text = work?.text ?? (failed ? '서버 상태를 불러오지 못했습니다.' : '불러오는 중...');
   const target = work?.target;
 

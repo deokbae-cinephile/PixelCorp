@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { IssueDetailModal } from '../components/IssueDetailModal';
@@ -171,5 +171,70 @@ describe('IssueDetailModal 디자인 QA', () => {
     render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
     await screen.findByText('코멘트가 없습니다.');
     expect(screen.queryByRole('region', { name: '디자인 QA' })).not.toBeInTheDocument();
+  });
+});
+
+describe('IssueDetailModal 열어 둔 채 바뀌는 내용', () => {
+  const issue = { id: 20, title: '`Button` 고치기', stage: 'development', repo: 'o/r', priority: '보통' as const, labels: [], body: '' };
+  const props = { stageName: '개발', onClose: vi.fn(), onPriorityChange: vi.fn() };
+  const stopComment = { user: 'bot', body: '## ⚠️ PR 감시를 멈췄어요', created_at: '2026-12-18T01:00:00+00:00' };
+
+  it('제목의 백틱은 보이지 않는다', async () => {
+    render(<IssueDetailModal issue={issue} {...props} />);
+    expect(await screen.findByText('Button 고치기')).toBeInTheDocument();
+  });
+
+  it('이 이슈의 단계·멈춤이 바뀌거나 실시간 알림이 오면 진행 기록을 다시 읽는다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [] });
+    const { rerender } = render(<IssueDetailModal issue={issue} {...props} />);
+    await screen.findByText('코멘트가 없습니다.');
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [stopComment], pulls: [] });
+    rerender(<IssueDetailModal issue={{ ...issue, stage: 'qa', stopped: true }} {...props} />);
+    expect(await screen.findByText(/⚠️ PR 감시를 멈췄어요 아래 진행 기록을/)).toBeInTheDocument();
+
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [stopComment], pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'open' }] });
+    act(() => { window.dispatchEvent(new CustomEvent('ws-message', { detail: { type: 'delivery_update', issue: 20, repo: 'o/r' } })); });
+    expect(await screen.findByRole('link', { name: 'PR #9' })).toBeInTheDocument();
+  });
+
+  it('다른 이슈의 알림에는 다시 읽지 않는다', async () => {
+    render(<IssueDetailModal issue={issue} {...props} />);
+    await screen.findByText('🎨 디자인 문서');
+    vi.mocked(api.getIssueActivity).mockClear();
+    act(() => { window.dispatchEvent(new CustomEvent('ws-message', { detail: { type: 'delivery_update', issue: 21, repo: 'o/r' } })); });
+    expect(api.getIssueActivity).not.toHaveBeenCalled();
+  });
+
+  it('다시 진행을 눌러 버튼이 사라져도 초점은 창 안에 남는다', async () => {
+    const stopped = { ...issue, stopped: true };
+    const { rerender } = render(<IssueDetailModal issue={stopped} {...props} onResume={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: '다시 진행' }));
+    rerender(<IssueDetailModal issue={{ ...stopped, stopped: false }} {...props} onResume={vi.fn()} />);
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    await screen.findByText('🎨 디자인 문서');
+  });
+
+  it('다음 단계를 시작한 뒤 그 단계도 멈추면, 창을 다시 열었을 때 버튼이 또 보인다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValue({ comments: [], pulls: [], next_stage_ready: true });
+    const start = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(<IssueDetailModal issue={issue} {...props} onStartNextStage={start} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: '다음 단계 시작' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '다음 단계 시작' })).not.toBeInTheDocument());
+    rerender(<IssueDetailModal issue={null} {...props} onStartNextStage={start} />);
+    rerender(<IssueDetailModal issue={issue} {...props} onStartNextStage={start} />);
+    expect(await screen.findByRole('button', { name: '다음 단계 시작' })).toBeInTheDocument();
+  });
+
+  it('같은 초에 달린 코멘트나 같은 차이 문구가 있어도 모두 보인다 (키 중복 경고 없음)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.getIssueActivity).mockResolvedValue({
+      comments: [stopComment, { ...stopComment, body: '둘째 코멘트' }], pulls: [],
+      design_qa: { score: 80, pass_score: 90, diffs: ['간격 차이', '간격 차이'], images: {} }
+    });
+    render(<IssueDetailModal issue={issue} {...props} />);
+    expect(await screen.findAllByText('간격 차이')).toHaveLength(2);
+    expect(screen.getByText('둘째 코멘트')).toBeInTheDocument();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 });

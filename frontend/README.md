@@ -9,7 +9,6 @@ npm run lint           # oxlint
 npm test -- --run      # Vitest (+ axe 접근성)
 npm run build          # tsc -b && vite build
 npm run test:e2e       # Playwright
-npm run generate-types # 백엔드 OpenAPI → src/types/api.d.ts
 ```
 
 린트 설정은 `.oxlintrc.json`, 화면 사용법은 [docs/USER-GUIDE.md](../docs/USER-GUIDE.md)에 있습니다.

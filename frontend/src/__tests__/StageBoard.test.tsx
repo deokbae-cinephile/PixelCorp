@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { StageBoard } from '../components/StageBoard';
@@ -11,9 +11,6 @@ vi.mock('../services/api', async (importOriginal) => {
   return {
     ...actual,
     api: {
-      getIssues: vi.fn().mockResolvedValue([]),
-      getRepos: vi.fn().mockResolvedValue([]),
-      createIssue: vi.fn(),
       updateStage: vi.fn().mockResolvedValue(undefined),
       updatePriority: vi.fn().mockResolvedValue(undefined),
       startNextStage: vi.fn().mockResolvedValue(undefined),
@@ -71,7 +68,7 @@ describe('StageBoard', () => {
   it('상세 창에서 중요도를 바꾸면 저장소와 함께 API를 호출한다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     expect(screen.getByRole('dialog', { name: '이슈: a#2' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '낮음' }));
     expect(api.updatePriority).toHaveBeenCalledWith('deokbae-cinephile/a', 2, '낮음');
@@ -83,12 +80,12 @@ describe('StageBoard', () => {
     vi.mocked(api.updatePriority).mockRejectedValueOnce(new Error('fail'));
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     await user.click(screen.getByRole('button', { name: '낮음' }));
     // dnd-kit도 안내용 status 영역을 만들므로 메시지 글자로 찾는다
     expect(await screen.findByText('중요도 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
     // 되돌려졌는지 상세 창을 다시 열어 확인
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     expect(screen.getByRole('button', { name: '높음' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -100,7 +97,7 @@ describe('StageBoard', () => {
   it('상세 창은 Escape로 닫힌다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -114,7 +111,7 @@ describe('StageBoard', () => {
   it('상세 창에 단계 아래로 상세 내용을 보여 준다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#1 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#1 상세보기' }));
     const body = screen.getByRole('region', { name: '상세 내용' });
     expect(body).toHaveTextContent('첫 줄');
     expect(body).toHaveTextContent('둘째 줄');
@@ -123,7 +120,7 @@ describe('StageBoard', () => {
   it('상세 내용이 없으면 안내 문구를 보여 준다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     expect(screen.getByRole('region', { name: '상세 내용' })).toHaveTextContent('내용이 없습니다');
   });
 
@@ -132,7 +129,7 @@ describe('StageBoard', () => {
     vi.mocked(api.startNextStage).mockResolvedValueOnce(undefined);
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     await user.click(await screen.findByRole('button', { name: '다음 단계 시작' }));
     expect(api.startNextStage).toHaveBeenCalledWith('deokbae-cinephile/a', 2);
     expect(await screen.findByText('a#2의 다음 단계를 시작했습니다.')).toBeInTheDocument();
@@ -140,13 +137,13 @@ describe('StageBoard', () => {
 
   it('카드 버튼 이름은 상세보기이다', () => {
     render(<Harness initial={baseIssues} />);
-    expect(screen.getAllByRole('button', { name: /상세 열기/ })[0]).toHaveTextContent('상세보기');
+    expect(screen.getAllByRole('button', { name: /상세보기/ })[0]).toHaveTextContent('상세보기');
   });
 
   it('저장소가 달라 번호가 같은 이슈도 저장소#번호로 구분된다', () => {
     render(<Harness initial={baseIssues} />);
-    expect(screen.getByRole('button', { name: '이슈 a#1 상세 열기' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '이슈 b#1 상세 열기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '이슈 a#1 상세보기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '이슈 b#1 상세보기' })).toBeInTheDocument();
     expect(screen.getByText('a#1')).toBeInTheDocument();
     expect(screen.getByText('b#1')).toBeInTheDocument();
   });
@@ -154,7 +151,7 @@ describe('StageBoard', () => {
   it('토스트에도 저장소#번호가 쓰인다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     await user.click(screen.getByRole('button', { name: '낮음' }));
     expect(await screen.findByText('a#2의 중요도를 낮음(으)로 바꿨습니다.')).toBeInTheDocument();
   });
@@ -192,7 +189,7 @@ describe('StageBoard', () => {
   it('상세 창에 에이전트 PR 링크와 최근 진행 기록을 보여 준다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     const region = await screen.findByRole('region', { name: '진행 기록' });
     expect(await within(region).findByRole('link', { name: 'PR #9' })).toHaveAttribute('href', 'https://github.com/o/r/pull/9');
     expect(within(region).getByText(/병합됨/)).toBeInTheDocument();
@@ -207,12 +204,24 @@ describe('StageBoard', () => {
       { id: 2, title: '둘째로 등록한 보통', stage: 'pending', repo: 'o/r', priority: '보통', labels: [], created_at: '2026-12-18T02:00:00Z' }
     ];
     render(<Harness initial={waiting} />);
-    const titles = screen.getAllByRole('heading', { level: 4 }).map(h => h.textContent);
+    const titles = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent);
     expect(titles).toEqual(['넷째로 등록한 높음', '첫째로 등록한 낮음', '둘째로 등록한 보통', '셋째로 등록한 보통']);
   });
 
   it('서버가 넘기지 못해 멈춘 이슈는 카드에 멈춤으로 표시한다', () => {
     render(<Harness initial={[{ id: 5, title: '리뷰 대기', stage: 'qa', repo: 'o/r', priority: '보통', labels: [], stopped: true }, baseIssues[0]]} />);
     expect(screen.getAllByText('멈춤')).toHaveLength(1);
+  });
+
+  it('끌기 손잡이의 안내를 한국어로 읽어 준다', async () => {
+    render(<Harness initial={[baseIssues[0]]} />);
+    const handle = await screen.findByRole('button', { name: /낮은 일/ });
+    await waitFor(() => expect(handle).toHaveAccessibleDescription(/스페이스를 누르면 카드를 잡습니다/));
+    expect(handle).toHaveAttribute('aria-roledescription', '끌어 옮기는 카드');
+  });
+
+  it('칸 이름은 제목이라 화면 읽기 프로그램으로 칸 사이를 건너갈 수 있다', () => {
+    render(<Harness initial={[]} />);
+    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['대기', '착수', '개발', 'QA', '종료']);
   });
 });

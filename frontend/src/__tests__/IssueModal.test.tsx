@@ -543,3 +543,42 @@ describe('IssueModal 스크롤 잠금', () => {
     expect(document.documentElement.style.overflow).toBe('');
   });
 });
+
+describe('IssueModal 다시 열기와 탭 이동', () => {
+  beforeEach(() => {
+    mockGetRepos.mockReset().mockResolvedValue(MOCK_REPOS);
+  });
+
+  it('등록 실패 안내는 창을 다시 열면 사라지고, 적던 제목은 남는다', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockCreateIssue.mockReset().mockRejectedValue(new Error('이슈 생성 실패'));
+    const user = userEvent.setup();
+    const { rerender } = render(<IssueModal isOpen onClose={vi.fn()} />);
+    await screen.findByRole('option', { name: 'PixelCorp' });
+    await user.type(screen.getByLabelText('제목'), '검색');
+    await user.click(screen.getByRole('button', { name: '등록' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('이슈 생성 실패');
+    rerender(<IssueModal isOpen={false} onClose={vi.fn()} />);
+    rerender(<IssueModal isOpen onClose={vi.fn()} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('제목')).toHaveValue('검색');
+  });
+
+  it('탭을 오가도 레파지토리 양식에 적은 값이 남는다', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: '레파지토리' }));
+    await user.type(screen.getByLabelText('저장소 이름'), 'movie');
+    await user.type(screen.getByLabelText('서비스 개요'), '영화 앱');
+    await user.click(screen.getByRole('tab', { name: '이슈' }));
+    await user.click(screen.getByRole('tab', { name: '레파지토리' }));
+    expect(screen.getByLabelText('저장소 이름')).toHaveValue('movie');
+    expect(screen.getByLabelText('서비스 개요')).toHaveValue('영화 앱');
+  });
+
+  it('저장소가 하나도 없으면 불러오는 중으로 남지 않고 없다고 알린다', async () => {
+    mockGetRepos.mockReset().mockResolvedValue([]);
+    render(<IssueModal isOpen onClose={vi.fn()} />);
+    expect(await screen.findByRole('option', { name: '저장소가 없습니다' })).toBeInTheDocument();
+  });
+});
