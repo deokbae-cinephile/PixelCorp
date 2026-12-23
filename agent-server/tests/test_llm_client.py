@@ -267,3 +267,59 @@ async def test_환경변수_preset이_LM_Studio에_없으면_싣지_않는다(mo
     llm, create = _client_with_response(monkeypatch)
     await llm.chat([{"role": "user", "content": "hi"}], model="m")
     assert "extra_body" not in create.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_생각만_하다_끊으면_표시를_남긴다(monkeypatch):
+    """기획자가 끊긴 빈 응답과 그냥 빈 응답을 구분해 한 번 더 묻게 한다"""
+    monkeypatch.setenv("LLM_THINK_LIMIT_SECONDS", "100")
+    llm, create = _client_with_response(monkeypatch)
+    clock = iter([0, 50, 120, 200, 300])
+    monkeypatch.setattr("llm.client.time.monotonic", lambda: next(clock))
+    create.return_value = FakeStream([None, None, None, "늦은 본문"])
+    assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "" and llm.think_cut is True
+    monkeypatch.setattr("llm.client.time.monotonic", lambda: 0)
+    create.return_value = FakeStream(["ok"])
+    assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "ok" and llm.think_cut is False
+
+
+def _fake_lms(monkeypatch, fail=False):
+    import subprocess
+    from llm import client
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(cmd[1:])
+        if fail:
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(client.subprocess, "run", fake)
+    return client, calls
+
+
+def test_정한_시간이_지나면_모델을_같은_문맥_길이로_다시_올린다(monkeypatch):
+    """하루 종일 켜 두면 느려져(47토큰/초) 다시 올리면 빨라진다(61토큰/초, 2026-12-23 실측)"""
+    client, calls = _fake_lms(monkeypatch)
+    monkeypatch.setenv("MODEL_RELOAD_HOURS", "3")
+    monkeypatch.setenv("MODEL_CONTEXT_LENGTH", "131072")
+    now = [100000.0]
+    monkeypatch.setattr(client.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(client, "_last_reload", None)
+    # 서버가 켜진 뒤 처음이면 언제 올렸는지 몰라 다시 올린다
+    assert client.reload_if_stale("qwen") is True
+    assert calls == [["unload", "--all"], ["load", "qwen", "--context-length", "131072", "-y"]]
+    calls.clear()
+    now[0] += 2 * 3600
+    assert client.reload_if_stale("qwen") is False and calls == []
+    now[0] += 3600
+    assert client.reload_if_stale("qwen") is True and len(calls) == 2
+
+
+def test_다시_올리기는_0이면_끄고_실패해도_진행한다(monkeypatch):
+    client, calls = _fake_lms(monkeypatch, fail=True)
+    monkeypatch.setattr(client, "_last_reload", None)
+    monkeypatch.setenv("MODEL_RELOAD_HOURS", "0")
+    assert client.reload_if_stale("qwen") is False and calls == []
+    monkeypatch.setenv("MODEL_RELOAD_HOURS", "3")
+    # 실패해도 예외를 내지 않는다 (경고만 남기고 실행은 이어 간다)
+    assert client.reload_if_stale("qwen") is False and calls == [["unload", "--all"]]

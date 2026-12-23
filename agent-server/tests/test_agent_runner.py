@@ -152,7 +152,7 @@ def test_timeout_keeps_changes_made_so_far(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
     monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/a.ts"])
 
-    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, time_limit=None: "timeout")
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, time_limit=None, key="": "timeout")
     monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
     result = agent_runner._run_once(repo, "작업", "m", "developer")
     assert result.changed == ["src/a.ts"] and not result.ok and "끝내지 못했습니다" in result.summary
@@ -201,7 +201,7 @@ def test_컨테이너가_pnpm_저장소를_복사로_쓰고_corepack_내려받�
     monkeypatch.setattr(agent_runner.local_check, "package_manager", lambda p: "pnpm")
     monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
     monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: [])
-    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, time_limit=None: seen.setdefault("cmd", cmd) and "done")
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, time_limit=None, key="": seen.setdefault("cmd", cmd) and "done")
     agent_runner._run_once(repo, "작업", "m", "developer")
     for cmd in (seen["cmd"], local_check.docker_command(tmp_path, "c")):
         joined = " ".join(cmd)
@@ -274,13 +274,69 @@ def test_실행에_제한_시간을_따로_줄_수_있다():
     assert once.call_args.kwargs.get("time_limit") == 1200
 
 
-def test_문맥_한도의_75퍼센트에서_대화를_요약한다(monkeypatch):
-    """OpenCode는 buffer(비워 둘 몫)만큼 남았을 때 요약한다: 75%에서 요약하려면 25%를 비워 둔다 (2026-12-22 대표 결정)"""
-    import importlib
+def test_문맥_한도의_50퍼센트에서_대화를_요약한다(monkeypatch):
+    """OpenCode는 buffer(비워 둘 몫)만큼 남았을 때 요약한다: 50%에서 요약하려면 50%를 비워 둔다
+    (2026-12-23 실측: 문맥이 6만 토큰을 넘으면 요청당 48초, 4만 이하는 13~22초)"""
     monkeypatch.delenv("AGENT_COMPACT_AT_PERCENT", raising=False)
-    assert agent_runner.opencode_config("q")["compaction"] == {"auto": True, "buffer": "25%"}
+    assert agent_runner.opencode_config("q")["compaction"] == {"auto": True, "buffer": "50%"}
     monkeypatch.setenv("AGENT_COMPACT_AT_PERCENT", "80")
     assert agent_runner.opencode_config("q")["compaction"]["buffer"] == "20%"
-    # 잘못된 값은 기본 75%로
+    # 잘못된 값은 기본 50%로
     monkeypatch.setenv("AGENT_COMPACT_AT_PERCENT", "120")
-    assert agent_runner.opencode_config("q")["compaction"]["buffer"] == "25%"
+    assert agent_runner.opencode_config("q")["compaction"]["buffer"] == "50%"
+
+
+def test_실행_전에_오래된_모델을_다시_올린다(monkeypatch):
+    """LM Studio를 오래 켜 두면 느려져 개발 실행 전에 reload_if_stale을 부른다 (2026-12-23 실측 47 → 61토큰/초)"""
+    seen = []
+    monkeypatch.setattr(agent_runner, "reload_if_stale", lambda model: seen.append(model))
+    with patch.object(agent_runner, "_run_once", return_value=agent_runner.RunResult(True, "끝", ["a.ts"])):
+        agent_runner.run(Path("."), "작업", "qwen")
+    assert seen == ["qwen"]
+
+
+def _staged_run(tmp_path, monkeypatch, watch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (tmp_path / "staged").mkdir()
+    monkeypatch.setattr(agent_runner.local_check, "stage_source", lambda p: tmp_path / "staged")
+    monkeypatch.setattr(agent_runner.local_check, "package_manager", lambda p: "pnpm")
+    monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
+    applied = []
+    monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: applied.append(1) or ["src/a.ts"])
+    monkeypatch.setattr(agent_runner, "_watch", watch)
+    return repo, applied
+
+
+def test_취소한_실행은_결과를_반영하지_않는다(tmp_path, monkeypatch):
+    """대표가 카드를 종료로 옮기면 돌던 실행기를 멈추고 바꾼 파일을 작업 폴더로 가져오지 않는다"""
+    repo, applied = _staged_run(tmp_path, monkeypatch, lambda cmd, cfg, role, time_limit=None, key="": "cancelled")
+    result = agent_runner._run_once(repo, "작업", "m", "developer", key="o/r#1")
+    assert not result.ok and result.changed == [] and applied == []
+
+
+def test_감시_루프는_취소_표시를_보면_컨테이너를_멈춘다(tmp_path, monkeypatch):
+    calls = []
+    proc = Mock()
+    proc.wait.side_effect = subprocess.TimeoutExpired("docker", 0)
+    monkeypatch.setattr(agent_runner.subprocess, "Popen", lambda cmd, **kw: proc)
+    monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    monkeypatch.setattr(agent_runner, "WAIT_POLL_SECONDS", 0)
+    agent_runner._RUNNING.add("o/r#1")
+    try:
+        assert agent_runner.cancel("o/r#1") is True
+        cmd = ["docker", "run", "--rm", "--name", "pixelcorp-agent-x", "img"]
+        assert agent_runner._watch(cmd, tmp_path, "developer", key="o/r#1") == "cancelled"
+    finally:
+        agent_runner._RUNNING.discard("o/r#1")
+        agent_runner._CANCELLED.discard("o/r#1")
+    assert ["docker", "stop", "pixelcorp-agent-x"] in calls
+
+
+def test_돌지_않는_실행은_취소_표시를_남기지_않는다(monkeypatch):
+    """끝난 실행의 취소 표시가 남으면 같은 이슈를 다시 개발로 옮겼을 때 바로 멈춘다"""
+    assert agent_runner.cancel("o/r#9") is False
+    with patch.object(agent_runner, "_run_once", return_value=agent_runner.RunResult(True, "끝", ["a.ts"])) as once:
+        agent_runner.run(Path("."), "작업", "m", key="o/r#9")
+    assert once.call_args.kwargs.get("key") == "o/r#9"
+    assert "o/r#9" not in agent_runner._RUNNING and "o/r#9" not in agent_runner._CANCELLED
