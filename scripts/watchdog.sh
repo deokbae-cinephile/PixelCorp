@@ -96,6 +96,11 @@ if [ ! -x "$PROJECT_DIR/agent-server/venv/bin/python" ]; then
   failed "agent-server/venv가 없어 서버를 켜지 않았습니다 (./scripts/setup.sh 실행 필요)"
 fi
 
+# 위에서 Docker·모델을 켜는 몇 분 사이 사람이 껐을 수 있어 켜기 직전에 다시 본다
+if [ -f "$PROJECT_DIR/logs/.stopped" ]; then
+  exit 0
+fi
+
 log "백엔드 응답 없음(백엔드 $backend, 대시보드 $dashboard): 서버를 다시 켭니다"
 # 백엔드가 죽은 상태라 작업 중 보호는 의미가 없으므로 --force로 정리하고 켠다 (끊긴 작업은 복구 순찰이 이어 간다)
 if "$PROJECT_DIR/scripts/start-servers.sh" restart --force >> "$LOG" 2>&1; then
