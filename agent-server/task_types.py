@@ -5,6 +5,7 @@
 import asyncio
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 
 from logger import get_logger
@@ -36,6 +37,13 @@ def issue_is_closed(issue) -> bool:
     return isinstance(issue, dict) and (issue.get("state") == "closed" or (isinstance(labels, list) and "stage/closed" in labels))
 
 
+def stage_of(issue) -> str:
+    """이슈의 단계 라벨 이름 (없으면 빈 문자열). 없앤 옛 라벨은 지금 단계 이름으로 바꿔 돌려준다"""
+    labels = issue.get("labels") if isinstance(issue, dict) else None
+    stage = next((l.split("/", 1)[1] for l in labels if l.startswith("stage/")), "") if isinstance(labels, list) else ""
+    return LEGACY_STAGES.get(stage, stage)
+
+
 class Stage(str, Enum):
     """서버가 실행하는 단계 (종료는 서버가 할 일이 없어 제외)"""
     PENDING = "pending"          # 대기: 차례를 기다리는 줄 (등록순, 중요도 높음만 맨 앞). 대표가 직접 옮긴 것은 보류
@@ -46,6 +54,8 @@ class Stage(str, Enum):
 
 # 없앤 단계 라벨이 남은 이슈를 옮길 곳 (다시 열린 옛 이슈 등): 옛 기획 및 디자인 → 착수, 옛 디자인 명세 → 개발, 옛 배포 → QA
 LEGACY_STAGES = {"planning": "kickoff", "design": "development", "deploy": "qa"}
+# 코멘트에 쓰는 단계의 화면 이름
+STAGE_NAMES = {"pending": "대기", "kickoff": "착수", "development": "개발", "qa": "QA"}
 # 줄 서는 차례 (작을수록 먼저). 높음만 맨 앞이고 보통·낮음은 구분 없이 등록순이다 (v3.0.0 대표 결정)
 PRIORITY_ORDER = {"높음": 0, "보통": 1, "낮음": 1}
 HIGH_PRIORITY = "높음"
@@ -85,6 +95,10 @@ BOT_FIX_PREFIX = "bot:"
 BOT_FIX_STOPPED_HEADER = "## ⚠️ 봇 PR 자동 수정을 멈췄어요"
 # QA를 통과해 병합하고 종료했다는 코멘트 머리말 (다음 단계로 넘어갈지 판단하는 표식)
 MERGED_HEADER = "## ✅ 병합하고 종료했어요"
+# 규칙 문답에 기록할 것이 없어 PR 없이 문서 이슈를 닫았다는 코멘트 머리말
+QNA_SKIPPED_HEADER = "## ✅ 기록할 문답이 없어 종료했어요"
+# v2.0.0 전 병합 뒤 자동 QA가 실패했다는 코멘트에 든 문구 (그 뒤 새 PR이 없으면 아직 고치지 못한 이슈다)
+_AUTO_QA_FAILED = "자동 QA: 병합 뒤 기본 브랜치 CI가 실패"
 # 대표가 카드를 개발 칸으로 다시 옮겼다는 코멘트: PR 수정 횟수를 여기서부터 새로 센다 (한도를 다 쓴 PR도 다시 진행할 수 있게)
 MANUAL_RESTART_PREFIX = "🔁 **다시 진행**"
 MANUAL_RESTART_NOTE = f"{MANUAL_RESTART_PREFIX}: 대표가 다시 진행했어요. PR 수정 횟수를 새로 셀게요."
@@ -208,3 +222,43 @@ def has_header(body: str, header: str) -> bool:
 def normalize_header(line: str) -> str:
     """옛 제목이면 지금 제목으로 바꿔 돌려준다 (진행 단계 판단용)"""
     return next((new for new, old in LEGACY_HEADERS.items() if line == old), line)
+
+
+def held_by_comment(comments: list) -> bool:
+    """보류 라벨이 없던 때의 보류: 보류 코멘트 뒤에 서버가 다시 시작한 표식이 없으면 보류다 (대기 칸 이슈에만 쓴다)"""
+    started = (KICKOFF_STARTED, LEGACY_KICKOFF_STARTED, DESIGN_STARTED, DEV_STARTED, MANUAL_RESTART_PREFIX)
+    held = False
+    for c in comments:
+        body = c.get("body") or ""
+        if body.startswith(HOLD_PREFIX):
+            held = True
+        elif body.startswith(started):
+            held = False
+    return held
+
+
+def moment(iso) -> "datetime | None":
+    """ISO 시각을 읽는다 (비었거나 틀리면 None, 시간대가 없으면 UTC)"""
+    try:
+        at = datetime.fromisoformat(str(iso).replace("Z", "+00:00")) if iso else None
+    except ValueError:
+        return None
+    return at.replace(tzinfo=timezone.utc) if at and not at.tzinfo else at
+
+
+def merged_round(comments: list, pull, developing: bool = False) -> bool:
+    """가장 최근 회차가 병합으로 끝났는지. pull은 이 이슈의 최근 에이전트 PR(없으면 배포 코멘트로 판단한다).
+    그 PR 뒤에 새 개발을 시작했거나 옛 자동 QA가 실패했으면 아직 끝나지 않은 새 회차다.
+    developing=True(개발 칸)면 대표가 다시 옮긴 것도 새 회차로 본다"""
+    if pull:
+        if not pull.get("merged"):
+            return False
+        opened = moment(pull.get("created_at"))
+        later = [c for c in comments if opened and (at := moment(c.get("created_at"))) and at > opened]
+    else:
+        deployed = [i for i, c in enumerate(comments) if has_header(c.get("body") or "", DEPLOYED_HEADER)]
+        if not deployed:
+            return False
+        later = comments[deployed[-1] + 1:]
+    restarted = (DEV_STARTED, MANUAL_RESTART_PREFIX, KICKOFF_STARTED) if developing else (DEV_STARTED,)
+    return not any((c.get("body") or "").startswith(restarted) or _AUTO_QA_FAILED in (c.get("body") or "") for c in later)

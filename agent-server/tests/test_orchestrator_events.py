@@ -122,6 +122,7 @@ async def test_qa_stage_resumes_watch_or_finishes_merged_issue():
     with patch.object(orch, "get_agent") as get_agent, \
          patch.object(orch.github, "get_issue", return_value={"body": "이슈", "labels": ["stage/qa"]}), \
          patch.object(orch.github, "open_agent_pull", side_effect=[pr, None, None]), \
+         patch.object(orch.github, "last_agent_pull", return_value=None), \
          patch.object(orch.github, "get_comments", side_effect=[[{"body": "## ✅ 배포를 마쳤어요\n\n병합"}], []]), \
          patch.object(orch, "_start_delivery") as watch, \
          patch.object(orch, "_start_after_merge") as finish, \
@@ -132,7 +133,7 @@ async def test_qa_stage_resumes_watch_or_finishes_merged_issue():
 
     get_agent.assert_not_called()
     assert watch.call_args.args[2] == {"pr_number": 12, "branch": "agent/issue-6-x", "resumed": True}
-    finish.assert_called_once_with("o/r", 6, "이슈")
+    finish.assert_called_once_with("o/r", 6, "이슈", "", external=False, deployed=True)
     move.assert_awaited_once_with(task, "o/r", "development")
 
 
@@ -141,11 +142,13 @@ async def test_kickoff_to_development_chain_continues():
     """착수에서 단계를 개발로 옮기면 개발이 이어서 실행된다"""
     orch = Orchestrator()
     agent = AsyncMock()
-    agent.execute.return_value = {"status": "success", "data": {"plan": "목표"}}
     task = Task(stage=Stage.KICKOFF, issue_number=8, repo_owner="o", repo_name="r")
 
+    # 착수가 도는 동안 라벨이 개발로 바뀐다
+    issue = {"body": "", "labels": ["stage/kickoff"]}
+    agent.execute.side_effect = lambda _t: issue.update(labels=["stage/development"]) or {"status": "success", "data": None}
     with patch.object(orch, "get_agent", return_value=agent), \
-         patch.object(orch.github, "get_issue", return_value={"body": "", "labels": ["stage/development"]}), \
+         patch.object(orch.github, "get_issue", return_value=issue), \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
          patch("websocket.manager.broadcast", new=AsyncMock()), \
          patch.object(orch.cache, "save"):

@@ -26,13 +26,15 @@ def _run_recover(orch, issues, llm="healthy", open_pr=None, approval=None, comme
         patch.object(orch, "_finish_after_merge", new=AsyncMock()),
         patch.object(orch.github, "replace_label_group"),
         patch.object(orch, "_broadcast_stage", new=AsyncMock()),
+        patch.object(orch.github, "last_agent_pull", return_value=None),
+        patch.object(orch.github, "get_issue", side_effect=lambda _r, n: next(i for i in issues if i["number"] == n)),
     )
 
 
 async def _recover(orch, issues, **kw):
     patches = _run_recover(orch, issues, **kw)
     with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as process, patches[6] as resume, \
-            patches[7] as finish, patches[8] as relabel, patches[9]:
+            patches[7] as finish, patches[8] as relabel, patches[9], patches[10], patches[11]:
         restarted = await orch.recover(["o/r"])
         # 병합 뒤 처리는 백그라운드 작업이라 한 차례 양보해 실행되게 한다
         await asyncio.sleep(0)
@@ -234,7 +236,7 @@ async def test_after_merge_runs_in_background_marked_active_and_not_twice():
     comments = [{"user": "bot", "body": "## ✅ 배포 완료\n\nPR #13 병합"}]
     issues = [_issue(10, "development")]
     patches = _run_recover(orch, issues, comments=comments)
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], \
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[8], patches[9], patches[10], patches[11], \
          patch.object(orch, "_finish_after_merge", side_effect=slow_finish):
         first = await asyncio.wait_for(orch.recover(["o/r"]), 1)
         second = await orch.recover(["o/r"])

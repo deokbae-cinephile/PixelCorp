@@ -63,7 +63,7 @@ async def test_finish_onboarding_creates_next_then_starts_first_issue():
     from orchestrator import Orchestrator
 
     orch = Orchestrator()
-    orch.github = Mock()
+    orch.github = Mock(get_issue=Mock(return_value={"body": "", "labels": []}))
     orch.create_onboarding_issue = AsyncMock()
     orch.process_stage = AsyncMock()
 

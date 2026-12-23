@@ -7,7 +7,7 @@ import pytest
 from agents.development import DevelopmentAgent
 from agents.kickoff_agent import KickoffAgent
 from orchestrator import Orchestrator
-from task_types import ANSWER_HEADER, KICKOFF_STARTED, PLAN_HEADER, Stage
+from task_types import ANSWER_HEADER, KICKOFF_DONE, KICKOFF_STARTED, PLAN_HEADER, Stage
 
 PLAN_BODY = "<!-- plan-item: parent=1 order=5 -->\n홈 (하단)\n\n#1 계획의 5번째 작업"
 
@@ -43,7 +43,8 @@ async def test_착수에서_물을_것이_없으면_기획서_없이_개발로_�
     llm = Mock(chat=AsyncMock(return_value="NONE"))
     result = await KickoffAgent(llm, gh).execute({"repo": "o/r", "issue_number": 3})
     bodies = [c.args[2] for c in gh.add_comment.call_args_list]
-    assert bodies == [f"{KICKOFF_STARTED}: 개발자가 이슈를 확인하고 있어요."]
+    # 착수를 마친 표식: 그 뒤 앞 작업을 기다린 시간을 착수로 세지 않는다
+    assert bodies[0] == f"{KICKOFF_STARTED}: 개발자가 이슈를 확인하고 있어요." and bodies[1].startswith(KICKOFF_DONE) and len(bodies) == 2
     gh.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/development")
     assert result["status"] == "success"
 

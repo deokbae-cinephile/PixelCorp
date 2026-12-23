@@ -171,14 +171,16 @@ async def test_manual_inspection_issue_stops_for_the_boss_with_note():
 async def test_merged_inspection_fix_closes_when_resolved_else_stops_for_the_boss():
     orch = Orchestrator()
     body = f"<!-- inspection: {NO_CONFIG} -->"
-    with patch.object(orch.github, "repo_snapshot", return_value=HEALTHY), \
+    # 병합 커밋을 넘겨 그 커밋의 CI를 보게 한다
+    with patch("inspection_fix.still_present", new=AsyncMock(return_value=False)) as present, \
          patch.object(orch, "_close_resolved", new=AsyncMock()) as close, \
          patch.object(orch, "_stop_for_boss", new=AsyncMock()) as stop:
-        await orch._finish_after_merge("o/r", 10, body)
+        await orch._finish_after_merge("o/r", 10, body, "abc")
+    assert present.await_args.kwargs == {"sha": "abc"}
     close.assert_awaited_once()
     stop.assert_not_awaited()
 
-    with patch.object(orch.github, "repo_snapshot", return_value={**HEALTHY, "dependabot_config": False}), \
+    with patch("inspection_fix.still_present", new=AsyncMock(return_value=True)), \
          patch.object(orch, "_close_resolved", new=AsyncMock()) as close, \
          patch.object(orch, "_stop_for_boss", new=AsyncMock()) as stop:
         await orch._finish_after_merge("o/r", 10, body)

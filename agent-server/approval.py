@@ -145,6 +145,25 @@ class ApprovalQueue:
             "comment": comment
         }
 
+    def claim_answer(self, issue_number: int, stage: str, repo: str) -> bool:
+        """답변 처리를 맡는다: 기다리던 요청을 한 번에 '답변 중'으로 바꾼 쪽만 True (동시에 두 번 답해도 하나만 성공)"""
+        with self._lock:
+            with self._get_connection() as conn:
+                cursor = conn.execute("""
+                    UPDATE approval_queue SET status = 'answering'
+                    WHERE issue_number = ? AND stage = ? AND repo = ? AND status = 'pending'""", (issue_number, stage, repo))
+                conn.commit()
+                return cursor.rowcount == 1
+
+    def release_answer(self, issue_number: int, stage: str, repo: str, status: str = "pending") -> None:
+        """답변을 남기지 못했으면 되돌린다 (그 사이 다른 상태로 바뀌었으면 그대로 둔다)"""
+        with self._lock:
+            with self._get_connection() as conn:
+                conn.execute("""
+                    UPDATE approval_queue SET status = ?
+                    WHERE issue_number = ? AND stage = ? AND repo = ? AND status = 'answering'""", (status, issue_number, stage, repo))
+                conn.commit()
+
     def cancel_approval(self, issue_number: int, stage: str = "qa", repo: Optional[str] = None) -> None:
         """대기 중인 요청을 취소 (사용자가 이슈를 직접 다른 단계로 옮겼을 때)"""
         cond, extra = _repo_filter(repo)
@@ -152,7 +171,7 @@ class ApprovalQueue:
             with self._get_connection() as conn:
                 conn.execute("""
                     UPDATE approval_queue SET status = 'cancelled'
-                    WHERE issue_number = ? AND stage = ? AND status = 'pending'""" + cond, (issue_number, stage, *extra))
+                    WHERE issue_number = ? AND stage = ? AND status IN ('pending', 'answering')""" + cond, (issue_number, stage, *extra))
                 conn.commit()
 
     def get_approval_status(self, issue_number: int, stage: str = "qa", repo: Optional[str] = None) -> Optional[Dict[str, Any]]:

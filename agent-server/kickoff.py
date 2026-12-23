@@ -10,7 +10,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from task_types import ANSWER_HEADER, KICKOFF_STARTED, PLAN_HEADER, QUESTION_HEADER, has_header
+from task_types import ANSWER_HEADER, KICKOFF_DONE, KICKOFF_STARTED, PLAN_HEADER, QUESTION_HEADER, has_header
 
 MAX_QUESTIONS = 10
 MIN_OPTIONS = 2
@@ -19,7 +19,8 @@ MAX_OPTIONS = 4
 REWORK_HEADER = "## ↩️ 대기로 돌려보냈어요"
 
 _MARK = re.compile(r"<!--\s*kickoff-questions:\s*(.*?)\s*-->", re.S)
-_THINK = re.compile(r"<think>.*?</think>", re.S)
+# 끝맺지 못하고 끊긴 생각 블록도 걷어 낸다 (답이 빈 것으로 알아보게)
+_THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.S)
 
 
 def clean_response(text: str) -> str:
@@ -92,14 +93,14 @@ def render_answer_comment(questions: List[Dict[str, Any]], answers: List[str]) -
     """답변 코멘트: 질문과 대표가 고른(또는 직접 적은) 답을 짝지어 남긴다"""
     lines = [ANSWER_HEADER, ""]
     for n, (q, answer) in enumerate(zip(questions, answers), 1):
-        lines += [f"{n}. {q['question']}", f"   - 답: {answer.strip()}"]
+        lines += [f"{n}. {q['question']}", f"   - 답: {' '.join(answer.split())}"]
     return "\n".join(lines)
 
 
 def state(comments: List[Dict[str, Any]]) -> Dict[str, Any]:
     """착수가 어디까지 왔는지.
     asked: 질문한 적이 있는지(질문은 이슈마다 한 차례만), waiting: 답을 기다리는 중인지,
-    question: 답을 기다리는 질문 코멘트 본문, last: 마지막 착수 관련 코멘트 종류(start·question·answer·plan·rework 또는 빈 문자열)"""
+    question: 답을 기다리는 질문 코멘트 본문, last: 마지막 착수 관련 코멘트 종류(start·question·answer·done·plan·rework 또는 빈 문자열)"""
     asked, waiting, question, last = False, False, "", ""
     for c in comments:
         body = (c.get("body") or "").strip()
@@ -111,6 +112,8 @@ def state(comments: List[Dict[str, Any]]) -> Dict[str, Any]:
             last = "plan"
         elif body.startswith(KICKOFF_STARTED):
             last = "start"
+        elif body.startswith(KICKOFF_DONE):
+            last = "done"
         elif has_header(body, REWORK_HEADER):
             last = "rework"
     return {"asked": asked, "waiting": waiting, "question": question, "last": last}
@@ -150,10 +153,14 @@ def record_decisions(repo_path, issue_number: int, title: str, answers: str) -> 
     marker = f"<!-- decision: #{issue_number} -->"
     if marker in text:
         return []
-    entry = f"{marker}\n### #{issue_number} {title.strip()}\n{answers.strip()}\n"
-    if DECISIONS_HEADER in text:
-        text = text.rstrip("\n") + "\n\n" + entry
+    # 제목 앞뒤에 빈 줄을 둔다: 없으면 저장소의 서식 검사(prettier --check)가 실패한다
+    entry = f"{marker}\n\n### #{issue_number} {title.strip()}\n\n{answers.strip()}\n"
+    section = re.search(rf"^{re.escape(DECISIONS_HEADER)}\s*$.*?(?=^## |\Z)", text, re.M | re.S)
+    if section:
+        # 뒤에 다른 절(문답 기록 등)이 있어도 결정 절의 끝에 넣는다
+        rest = text[section.end():]
+        text = text[:section.end()].rstrip("\n") + "\n\n" + entry + (f"\n{rest}" if rest else "")
     else:
-        text = text.rstrip("\n") + f"\n\n{DECISIONS_HEADER}\n착수 질문에 대표가 답한 내용이에요. 개발자는 같은 종류를 다시 묻지 않고 이 결정을 따릅니다.\n\n" + entry
+        text = text.rstrip("\n") + f"\n\n{DECISIONS_HEADER}\n\n착수 질문에 대표가 답한 내용이에요. 개발자는 같은 종류를 다시 묻지 않고 이 결정을 따릅니다.\n\n" + entry
     path.write_text(text, encoding="utf-8")
     return ["AGENTS.md"]
