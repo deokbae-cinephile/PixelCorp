@@ -25,10 +25,10 @@ import local_check
 import tempfile
 import shutil
 import agent_runner
-import designer
+import design_doc
 import project_flow
 import kickoff
-from task_types import DESIGN_SPEC_HEADER, DEV_STARTED, PLAN_HEADER, has_header, issue_is_closed
+from task_types import DEV_STARTED, issue_is_closed
 import mac_notify
 from logger import get_logger
 
@@ -61,7 +61,7 @@ WEB_RULE = "- 셸(curl·wget)로 웹 문서나 GitHub 이슈를 찾지 마세요
 
 # 화면 작업 PR 전 사전 비교에서 미달일 때 그 자리에서 고치는 최대 횟수 (0이면 사전 비교 안 함)
 DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
-# PR 전 사전 비교의 목표 점수 (디자이너 명세의 목표와 같다, v4.0.0)
+# PR 전 사전 비교의 목표 점수 (디자인 QA 통과 기준과 같다)
 DESIGN_TARGET_SCORE = int(os.getenv("DESIGN_TARGET_SCORE", "90"))
 
 
@@ -133,7 +133,7 @@ class DevelopmentAgent(BaseAgent):
                 "data": {"branch": open_pr["branch"], "pr_url": open_pr["url"], "pr_number": open_pr["number"], "resumed": True},
             }
 
-        # 개발을 실제로 시작한 시각을 남긴다: 기획서 뒤 앞 작업을 기다린 시간과 개발 시간을 나눠 센다 (wavve-copy #11, 문서 이슈는 빼고)
+        # 개발을 실제로 시작한 시각을 남긴다: 착수 뒤 앞 작업을 기다린 시간과 개발 시간을 나눠 센다 (wavve-copy #11, 문서 이슈는 빼고)
         if step == 0:
             await self.gh("add_comment", repo, issue_number, f"{DEV_STARTED}: 개발자가 구현을 시작했어요.")
 
@@ -143,7 +143,7 @@ class DevelopmentAgent(BaseAgent):
         # 온보딩 2·3번: 틀 문서를 함께 보여 준다 (에이전트는 맥의 로컬 경로를 읽을 수 없다)
         templates = onboarding.templates_text(step) if step in (2, 3) else ""
         # 지금 저장소에 어떤 파일·설정이 있는지 먼저 보여 준다. 모르면 진입점 같은 필수 파일을 빠뜨리거나 있는 파일과 어긋나게 쓴다
-        # 기획·디자인 문서 전문과 QA 재작업 사유는 이슈 코멘트에서 읽는다 (서버를 다시 켜도 남아 있다)
+        # 대표 답변과 재작업 사유는 이슈 코멘트에서 읽는다 (서버를 다시 켜도 남아 있다)
         comments = await self.gh("get_comments", repo, issue_number) if step == 0 else []
         if step == 0:
             context = self._issue_context(comments)
@@ -152,7 +152,7 @@ class DevelopmentAgent(BaseAgent):
         # 화면 작업은 브라우저 이미지에서 디자인 레퍼런스를 직접 캡처·분석하며 개발한다 (v2.0.0)
         # 화면이 없는 저장소(백엔드)는 제목과 상관없이 화면 작업이 아니다
         screen = step == 0 and project_flow.screen_task(issue["title"], rules)
-        refs = designer.design_refs(rules) if screen else []
+        refs = design_doc.design_refs(rules) if screen else []
         ref_values = await self._reference_values(repo) if screen else ""
         overview = ""
         if step != 1:
@@ -400,7 +400,7 @@ class DevelopmentAgent(BaseAgent):
             "",
             context if context else "",
             # 화면 작업: 레퍼런스를 직접 캡처·분석한 뒤 구현한다 (디자인 지시·검수 단계를 대신한다)
-            "## 화면 작업: 디자인 레퍼런스를 먼저 분석하세요\n" + designer.reference_steps(list(refs))
+            "## 화면 작업: 디자인 레퍼런스를 먼저 분석하세요\n" + design_doc.reference_steps(list(refs))
             + "\n분석이 끝나면 그 구조(영역 배치·비율·색·글꼴·핵심 요소)와 docs/DESIGN.md를 함께 기준으로 삼아 이 작업의 화면을 구현하세요. "
             "구현한 화면이 레퍼런스의 어떤 구조를 옮긴 것인지 마지막 요약에 한 줄로 적으세요.\n" if refs else "",
             # 서버가 레퍼런스에서 뽑아 잠근 값: 이 값과 완성 화면을 PR마다 기계로 비교한다 (2026-12-19 대표 결정)
@@ -803,58 +803,18 @@ class DevelopmentAgent(BaseAgent):
             return False
         return True
 
-    async def fix_main_ci(self, repo: str, issue_number: int, failures: List[str]) -> Dict[str, Any]:
-        """자동 QA 실패(병합 뒤 기본 브랜치 CI)를 고친다: 기본 브랜치에서 새 브랜치를 만들어 PR 수정 지시로 고치고 PR을 올린다.
-        execute와 같은 모양의 결과를 돌려준다 (성공이면 data에 pr_number·branch)"""
-        owner, name = repo.split('/', 1)
-        token = os.getenv("GITHUB_TOKEN", "")
-        issue = await self.gh("get_issue", repo, issue_number)
-        if not await asyncio.to_thread(agent_runner.enabled):
-            reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "실행 이미지를 쓸 수 없어요"
-            return {"status": "error", "message": f"개발 실행기를 쓸 수 없어 고치지 못했어요: {reasons}", "data": None}
-        # 기획부터 다시 하지 않고 PR 수정과 같은 지시(실패 내용만)로 고친다 (2026-12-22 대표 결정)
-        task = self._agent_fix_task(issue_number, issue, failures, [])
-        system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
-        branch = f"agent/issue-{issue_number}-{self._slug(issue['title'])}-{time.strftime('%m%d%H%M%S')}"
-        try:
-            changed = await self._publish(owner, name, token, branch, [], f"fix: 이슈 #{issue_number} 병합 뒤 기본 브랜치 CI 실패 수정",
-                                          False, system, task, allow_workflows=self._is_ci_task(issue["title"], failures),
-                                          time_limit=FIX_TIME_LIMIT, discard_on_timeout=True, key=f"{repo}#{issue_number}")
-            base = await self.gh("default_branch", repo)
-            pr = await self.gh("create_pr", repo, title=f"fix: 이슈 #{issue_number} 병합 뒤 CI 실패 수정",
-                               body=self._pr_body(issue_number, changed), head=branch, base=base)
-        except Exception as e:
-            return {"status": "error", "message": f"자동 QA 실패를 고치지 못했어요: {redact(str(e))[:500]}", "data": None}
-        return {"status": "success", "message": f"PR #{pr.get('number')}로 고쳤어요",
-                "data": {"branch": branch, "pr_url": pr.get("url", ""), "pr_number": pr.get("number")}}
-
-    # 이슈 코멘트 머리말: 옛 기획·디자인 문서(v2.0.0 전 이슈에 남은 것), 대표의 재작업 사유
-    # 옛 기획·디자인 단계(v2.0.0 전)가 남긴 문서 머리말. 지금 기획서는 task_types.PLAN_HEADER
-    OLD_PLAN_HEADER = "## 📋 설계 문서"
-    DESIGN_HEADER = "## 🎨 디자인 문서"
-    REWORK_HEADER = "## ↩️ 대기로 돌려보냈어요"
-    # 문서 하나를 프롬프트에 넣는 최대 글자 수 (모델 문맥을 넘지 않게)
-    DOC_LIMIT = 8000
-
-    @classmethod
-    def _issue_context(cls, comments: List[Dict[str, str]]) -> str:
-        """이슈 코멘트에서 기획자가 쓴 최신 기획서(옛 이슈면 옛 기획·디자인 문서)와 지금까지의 재작업 사유를 모은다 (없으면 빈 문자열)"""
-        bodies = [(c.get("body") or "").strip() for c in comments]
-        latest = lambda header: next((b[len(header):].strip() for b in reversed(bodies) if b.startswith(header)), "")
+    @staticmethod
+    def _issue_context(comments: List[Dict[str, str]]) -> str:
+        """이슈 코멘트에서 착수 때 대표가 답한 것과 지금까지의 재작업 사유를 모은다 (없으면 빈 문자열).
+        v2.0.0: 기획서·디자인 명세는 없앴다. 개발자가 이슈와 대표 답변을 직접 읽는다 (옛 이슈에 남은 문서도 넣지 않는다)"""
         parts = []
-        plan, design = latest(PLAN_HEADER) or latest(cls.OLD_PLAN_HEADER), latest(cls.DESIGN_HEADER)
-        if plan:
-            # 착수 단계에서 기획자가 대표 답변까지 반영해 정리한 범위다: 개발자는 이대로 구현한다
-            parts.append(f"## 기획서 (기획자가 정리함. 이 범위와 완료 기준대로 구현)\n{plan[:cls.DOC_LIMIT]}")
-        if design:
-            parts.append(f"## 디자인 문서\n{design[:cls.DOC_LIMIT]}")
-        spec = latest(DESIGN_SPEC_HEADER)
-        if spec:
-            # 디자인 단계에서 디자이너가 쓴 명세: 이 값대로 만들면 레퍼런스와 비교해 90점 이상이 나오게 썼다
-            parts.append(f"## 디자인 명세 (디자이너가 씀. 위치·크기·색 값을 그대로 구현)\n{spec[:cls.DOC_LIMIT]}")
-        reasons = [b.split("**사유:**", 1)[1].strip() for b in bodies if has_header(b, cls.REWORK_HEADER) and "**사유:**" in b]
+        answers = kickoff.answers_text(comments)
+        if answers:
+            # 착수에서 대표가 정한 것: 그대로 따른다
+            parts.append(f"## 대표 답변 (착수에서 정함. 그대로 따를 것)\n{answers}")
+        reasons = kickoff.rework_reasons(comments)
         if reasons:
-            # 병합 뒤 자동 QA 실패 등으로 돌려보낸 이유: 이번 작업에서 반드시 고쳐야 한다
+            # 대표가 돌려보낸 이유: 이번 작업에서 반드시 고쳐야 한다
             parts.append("## 재작업 요청 (반드시 반영)\n" + "\n".join(f"- {r}" for r in reasons))
         return "\n\n".join(parts)
 

@@ -39,9 +39,9 @@ def load_skill(name: str, section: str = "지침") -> str:
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
 
-    # 모델 환경변수 이름. 기획자는 PLANNER_MODEL, 디자이너는 DESIGNER_MODEL, 개발자는 DEVELOPMENT_MODEL (설정 창 값이 먼저)
+    # 모델 환경변수 이름 (설정 창 값이 먼저)
     MODEL_ENV = "DEVELOPMENT_MODEL"
-    # 설정 창의 역할 이름 (planner·designer·developer): 모델·preset을 여기서 고른다 (v4.0.0)
+    # 설정 창의 역할 이름: v2.0.0부터 에이전트는 개발자 하나다
     ROLE = "developer"
 
     def __init__(self, llm_client, github_client):
@@ -54,8 +54,7 @@ class BaseAgent(ABC):
 
     @staticmethod
     def resolve_model(env_name: str = "") -> str:
-        """모델 우선순위: 그 에이전트의 설정(env_name) → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL → 기본값.
-        기획자 모델(PLANNER_MODEL)을 따로 정하지 않으면 개발자와 같은 모델을 쓴다"""
+        """모델 우선순위: 그 에이전트의 설정(env_name) → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL → 기본값"""
         import settings
         return (
             (os.getenv(env_name) if env_name else None)

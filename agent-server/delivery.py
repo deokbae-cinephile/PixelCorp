@@ -100,7 +100,7 @@ class DeliveryResult:
     message: str
     fix_rounds: int = 0
     aborted: bool = False  # 사용자가 카드를 다른 단계로 옮겨 감시를 멈춘 경우 (실패로 알리지 않는다)
-    merge_sha: str = ""    # 병합 커밋 (자동 QA가 이 커밋의 CI를 본다)
+    merge_sha: str = ""    # 병합 커밋
 
 
 # 이슈가 PR 감시를 벗어났을 때(대표가 다른 칸·종료로 옮김) 남기는 사유

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-import auto_qa
+from task_types import MERGED_HEADER
 import project_flow as pf
 from delivery import DeliveryPipeline
 from orchestrator import Orchestrator, Stage, Task
@@ -67,7 +67,7 @@ async def test_마지막_작업이_병합으로_끝났는데_다음_단계가_�
     orch = Orchestrator()
     gh = Mock()
     gh.get_issues.return_value = [_plan(), _item(2, 1, closed_at="2026-12-22T01:00:00"), _item(3, 2, closed_at="2026-12-22T02:00:00")]
-    gh.get_comments.side_effect = lambda _r, n: [{"body": auto_qa.PASSED_HEADER}] if n == 3 else [{"body": pf.PLAN_DONE}]
+    gh.get_comments.side_effect = lambda _r, n: [{"body": MERGED_HEADER}] if n == 3 else [{"body": pf.PLAN_DONE}]
     with patch.object(orch, "github", gh), patch.object(orch, "_finish_stage", new=AsyncMock()) as finish:
         await orch.recover_stages("o/r")
     finish.assert_awaited_once_with("o/r", 1, merged=True)
@@ -81,7 +81,7 @@ async def test_마지막_작업을_손으로_닫았거나_열린_작업이_있�
     gh.get_issues.return_value = [_plan(), _item(2, 1), _item(3, 2)]
     with patch.object(orch, "github", gh), patch.object(orch, "_finish_stage", new=AsyncMock()) as finish:
         await orch.recover_stages("o/r")
-        gh.get_comments.return_value = [{"body": auto_qa.PASSED_HEADER}]
+        gh.get_comments.return_value = [{"body": MERGED_HEADER}]
         gh.get_issues.return_value = [_plan(), _item(2, 1), _item(3, 2, state="open")]
         await orch.recover_stages("o/r")
     finish.assert_not_awaited()

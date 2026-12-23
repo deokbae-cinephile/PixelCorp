@@ -13,7 +13,7 @@ interface ProjectRegisterFormProps {
   onCreated: (repo: string) => void;
 }
 
-/** 등록 창의 레파지토리 탭: 저장소를 새로 만들고, 양식으로 AGENTS.md를 만든 뒤 문서·디자인 기준·기획·디자인·개발까지 서버가 자동으로 진행한다 */
+/** 등록 창의 레파지토리 탭: 저장소를 새로 만들고, 양식으로 AGENTS.md를 만든 뒤 문서·디자인 기준·개발까지 서버가 자동으로 진행한다 */
 export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterFormProps) {
   const [name, setName] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);

@@ -51,14 +51,14 @@ describe('IssueDetailModal 소요 시간과 멈춤', () => {
     vi.mocked(api.getIssueActivity).mockResolvedValueOnce({
       comments: [],
       pulls: [],
-      timeline: { total_seconds: 3900, closed: true, stages: { pending: 120, kickoff: 180, waiting: 0, design: 600, development: 3000 } }
+      timeline: { total_seconds: 3900, closed: true, stages: { pending: 120, kickoff: 180, waiting: 0, development: 600, qa: 3000 } }
     });
     render(<IssueDetailModal issue={closed} stageName="종료" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
     const duration = await screen.findByRole('group', { name: '소요 시간' });
     expect(duration).toHaveTextContent('종료까지 1시간 5분');
-    expect(within(duration).getByText('기획').nextElementSibling).toHaveTextContent('3분');
-    expect(within(duration).getByText('디자인').nextElementSibling).toHaveTextContent('10분');
-    expect(within(duration).getByText('개발').nextElementSibling).toHaveTextContent('50분');
+    expect(within(duration).getByText('착수').nextElementSibling).toHaveTextContent('3분');
+    expect(within(duration).getByText('개발').nextElementSibling).toHaveTextContent('10분');
+    expect(within(duration).getByText('QA').nextElementSibling).toHaveTextContent('50분');
     expect(within(duration).queryByText('답 대기')).not.toBeInTheDocument();
   });
 
@@ -134,15 +134,13 @@ describe('IssueDetailModal 다음 단계 시작', () => {
   });
 });
 
-describe('IssueDetailModal 기획서와 디자인 QA', () => {
+describe('IssueDetailModal 디자인 QA', () => {
   const issue = { id: 12, title: '메인: 헤더·배너', stage: 'qa', repo: 'o/r', priority: '보통' as const, labels: [], body: '' };
 
-  it('기획서 전문과 디자인 QA 점수·차이·레퍼런스와 완성 캡처를 나란히 보여 준다', async () => {
+  it('디자인 QA 점수·차이·레퍼런스와 완성 캡처를 나란히 보여 주고, 없앤 기획서·디자인 명세 칸은 없다', async () => {
     vi.mocked(api.getIssueActivity).mockResolvedValueOnce({
       comments: [],
       pulls: [],
-      plan: '### 목표\n`Header` 헤더와 배너를 만든다',
-      design_spec: '### 레이아웃\n헤더 74px',
       design_qa: {
         score: 63,
         pass_score: 70,
@@ -156,12 +154,9 @@ describe('IssueDetailModal 기획서와 디자인 QA', () => {
       }
     });
     render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
-    const plan = await screen.findByRole('region', { name: '기획서' });
-    // 백틱은 지우고 글자는 그대로 보인다
-    expect(plan).toHaveTextContent('Header 헤더와 배너를 만든다');
-    expect(plan).not.toHaveTextContent('`');
-    expect(screen.getByRole('region', { name: '디자인 명세' })).toHaveTextContent('헤더 74px');
-    const qa = screen.getByRole('region', { name: '디자인 QA' });
+    const qa = await screen.findByRole('region', { name: '디자인 QA' });
+    expect(screen.queryByRole('region', { name: '기획서' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '디자인 명세' })).not.toBeInTheDocument();
     expect(qa).toHaveTextContent('63점');
     expect(qa).toHaveTextContent('기준 70점');
     expect(within(qa).getByText(/헤더: 레퍼런스는 높이 74px/)).toBeInTheDocument();
@@ -171,11 +166,10 @@ describe('IssueDetailModal 기획서와 디자인 QA', () => {
     expect(within(qa).queryByRole('img', { name: '완성 화면 (모바일)' })).not.toBeInTheDocument();
   });
 
-  it('기획서와 디자인 QA가 없으면 그 칸을 보이지 않는다', async () => {
+  it('디자인 QA가 없으면 그 칸을 보이지 않는다', async () => {
     vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [] });
     render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
     await screen.findByText('코멘트가 없습니다.');
-    expect(screen.queryByRole('region', { name: '기획서' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '디자인 QA' })).not.toBeInTheDocument();
   });
 });

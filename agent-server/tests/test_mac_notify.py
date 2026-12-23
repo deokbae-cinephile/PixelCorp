@@ -36,12 +36,12 @@ def test_disabled_sends_nothing(monkeypatch):
 
 
 import pytest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 
 @pytest.mark.asyncio
 async def test_kickoff_question_notifies_boss_once():
-    """기획자가 질문하면 대표에게 맥 알림을 보낸다 (이미 올라 있는 질문은 다시 알리지 않는다)"""
+    """착수에서 개발자가 질문하면 대표에게 맥 알림을 보낸다 (이미 올라 있는 질문은 다시 알리지 않는다)"""
     from orchestrator import Orchestrator, Stage, Task
     orch = Orchestrator()
     task = Task(stage=Stage.KICKOFF, issue_number=32, repo_owner="o", repo_name="CineHouse")

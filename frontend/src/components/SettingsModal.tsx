@@ -7,11 +7,8 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const ROLES: Array<{ id: AgentRole; label: string }> = [
-  { id: 'planner', label: '기획자' },
-  { id: 'designer', label: '디자이너' },
-  { id: 'developer', label: '개발자' }
-];
+// 에이전트는 개발자 하나다 (2026-12-23 대표 결정)
+const ROLES: Array<{ id: AgentRole; label: string }> = [{ id: 'developer', label: '개발자' }];
 
 const inputClass = 'w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg';
 type Picks = Record<AgentRole, { model: string; preset: string }>;
@@ -43,7 +40,7 @@ function PickSelect({ id, value, options, onChange }: PickSelectProps) {
   );
 }
 
-/** 설정 창: 기획자·디자이너·개발자의 로컬 모델과 preset을 LM Studio 목록에서 고른다 (v4.0.0) */
+/** 설정 창: 개발자의 로컬 모델과 preset을 LM Studio 목록에서 고른다 (v4.0.0) */
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(isOpen, dialogRef, onClose);

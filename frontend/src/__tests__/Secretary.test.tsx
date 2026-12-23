@@ -103,7 +103,7 @@ describe('secretaryAlerts', () => {
     const waiting = [{ repo: 'deokbae-cinephile/CineHouse', id: 3 }];
     const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'kickoff'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' }, waiting });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '긴급', '긴급']);
-    expect(alerts[1].text).toBe('기획자가 답을 기다리는 이슈 1건: CineHouse#3');
+    expect(alerts[1].text).toBe('개발자가 답을 기다리는 이슈 1건: CineHouse#3');
   });
 
   it('멈춘 이슈는 긴급으로 한 번만 알린다 (곧 자동으로 다시 시작한다는 병목 알림은 내지 않는다)', () => {

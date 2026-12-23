@@ -34,7 +34,7 @@ describe('KickoffPanel (착수 질문)', () => {
     expect(screen.queryByRole('region', { name: '착수 질문' })).not.toBeInTheDocument();
   });
 
-  it('질문마다 보기를 라디오로 보여 주고 기획자 추천을 미리 골라 둔다', async () => {
+  it('질문마다 보기를 라디오로 보여 주고 개발자 추천을 미리 골라 둔다', async () => {
     render(<KickoffPanel onOpenIssue={vi.fn()} />);
     const first = await screen.findByRole('group', { name: '1. 목록을 어떻게 나눌까요?' });
     expect(within(first).getByRole('radio', { name: /더 보기 버튼/ })).toBeChecked();

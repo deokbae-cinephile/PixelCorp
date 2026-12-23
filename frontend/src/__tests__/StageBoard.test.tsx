@@ -40,14 +40,13 @@ function Harness({ initial }: { initial: ApiIssue[] }) {
 describe('StageBoard', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('5개의 단계별 컬럼이 표시된다 (대기·기획·디자인·개발·종료)', () => {
+  it('5개의 단계별 컬럼이 표시된다 (대기·착수·개발·QA·종료)', () => {
     render(<Harness initial={[]} />);
-    for (const name of ['대기', '기획', '디자인', '개발', '종료']) {
+    for (const name of ['대기', '착수', '개발', 'QA', '종료']) {
       expect(screen.getByText(name, { exact: true })).toBeInTheDocument();
     }
-    expect(screen.queryByText('QA', { exact: true })).not.toBeInTheDocument();
-    // 옛 단계 이름(10단계, 기획 및 디자인, 개발 및 배포, 배포)은 더 이상 없다
-    for (const name of ['재고', '확인', '기획 및 디자인', '개발 및 배포', '배포']) {
+    // 옛 단계 이름(기획, 디자인, 기획 및 디자인, 개발 및 배포, 배포)은 더 이상 없다
+    for (const name of ['기획', '디자인', '기획 및 디자인', '개발 및 배포', '배포']) {
       expect(screen.queryByText(name)).not.toBeInTheDocument();
     }
   });
@@ -176,7 +175,7 @@ describe('StageBoard', () => {
     expect(groupB.open).toBe(false);
   });
 
-  it('알 수 없는 단계의 이슈는 대기에, PR 감시 중(qa)인 이슈는 개발 칸에 PR 감시 표시와 함께 보인다', () => {
+  it('알 수 없는 단계의 이슈는 대기에, PR을 올린 qa 이슈는 QA 칸에 보인다', () => {
     render(
       <Harness
         initial={[
@@ -186,9 +185,8 @@ describe('StageBoard', () => {
       />
     );
     expect(document.querySelector('[data-stage="pending"]') as HTMLElement).toHaveTextContent('모르는 이슈');
-    const dev = document.querySelector('[data-stage="development"]') as HTMLElement;
-    expect(dev).toHaveTextContent('PR 올린 이슈');
-    expect(within(dev).getByText('PR 감시')).toBeInTheDocument();
+    expect(document.querySelector('[data-stage="qa"]') as HTMLElement).toHaveTextContent('PR 올린 이슈');
+    expect(document.querySelector('[data-stage="development"]') as HTMLElement).not.toHaveTextContent('PR 올린 이슈');
   });
 
   it('상세 창에 에이전트 PR 링크와 최근 진행 기록을 보여 준다', async () => {

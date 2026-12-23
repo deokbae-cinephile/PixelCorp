@@ -50,8 +50,8 @@
 점검 이슈(본문 첫 줄 `<!-- inspection: 항목 -->`)는 같은 표식의 열린 이슈(또는 10분 안에 만든 이슈)가 있으면 새로 만들지 않고 그 번호를 `existing: true`로 돌려준다.
 
 ### `POST /api/update-stage`
-본문 `{issue_id, stage, repo?}`. `stage`는 `pending·kickoff·design·development·qa·closed`.
-- 그 단계를 실행한다: `kickoff` 기획자, `design` 디자이너, `development` 개발자(열린 에이전트 PR이 있으면 그 감시를 이어 감), `qa` PR 감시. `pending`은 보류, `closed`는 이슈를 닫는다(다른 단계면 다시 연다).
+본문 `{issue_id, stage, repo?}`. `stage`는 `pending·kickoff·development·qa·closed`.
+- 그 단계를 실행한다: `kickoff` 착수(개발자의 확인과 질문), `development` 개발(열린 에이전트 PR이 있으면 QA를 이어 감), `qa` PR 감시. `pending`은 보류, `closed`는 이슈를 닫는다(다른 단계면 다시 연다).
 - 기다리던 착수 질문은 거두고 멈춤 라벨을 지운다. 개발·`qa`로 옮기면 PR 수정 횟수를 새로 센다.
 - **같은 단계로 보내면** 멈춘 이슈를 그 단계부터 다시 진행한다(상세 창의 **다시 진행**).
 
@@ -84,14 +84,14 @@
 
 ## 설정 (`GET·PUT /api/settings`)
 
-역할은 `planner`·`designer`·`developer`.
-- `GET`: `{roles: {planner: {model, preset}, ...}, models: [...], presets: [...], defaults: {model, preset}}`. `models`는 LM Studio에 설치된 대화 모델(임베딩 모델은 뺌, 꺼져 있으면 빈 목록), `presets`는 `~/.lmstudio/config-presets/`의 preset 이름.
-- `PUT`: 본문 `{roles: {planner?: {model?, preset?}, ...}}`. 모르는 역할·빈 값은 무시한다. `agent-server/settings.json`에 저장하고 다음 실행부터 쓴다.
+역할은 `developer` 하나.
+- `GET`: `{roles: {developer: {model, preset}}, models: [...], presets: [...], defaults: {model, preset}}`. `models`는 LM Studio에 설치된 대화 모델(임베딩 모델은 뺌, 꺼져 있으면 빈 목록), `presets`는 `~/.lmstudio/config-presets/`의 preset 이름.
+- `PUT`: 본문 `{roles: {developer: {model?, preset?}}}`. 모르는 역할·빈 값은 무시한다. `agent-server/settings.json`에 저장하고 다음 실행부터 쓴다.
 
 ## 착수 질문
 
 - `GET /api/kickoff/questions`: `{questions: [{repo, issue_number, requested_at, questions: [{question, options, recommended}]}]}`. 보기는 2~4개(추천이 맨 앞), `recommended`는 추천 보기의 순번.
-- `POST /api/kickoff/answer`: 본문 `{repo, issue_number, answers: [...]}`(질문 수만큼, 순서대로). 서버가 `## 💬 대표 답변` 코멘트를 남기고 기획을 이어 간다. 400(빈 값·개수 불일치), 409(기다리는 질문 없음), 502(코멘트 실패).
+- `POST /api/kickoff/answer`: 본문 `{repo, issue_number, answers: [...]}`(질문 수만큼, 순서대로). 서버가 `## 💬 대표 답변` 코멘트를 남기고 착수를 이어 간다. 400(빈 값·개수 불일치), 409(기다리는 질문 없음), 502(코멘트 실패).
 
 ## 현황·진행 기록·점검
 
@@ -101,15 +101,14 @@
  "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": [], "verifying": [],
  "preparing": [], "designing": [], "delivery_since": {}, "github_remaining": 4800}
 ```
-- `current`: 지금 모델이 하는 작업(`kickoff`·`design`·`development`), 없으면 `null`.
-- `queued` 줄 선 이슈, `deliveries` PR 감시 중, `fixing` PR 수정 중, `verifying` 자동 QA 중, `preparing` 새 프로젝트 준비 중, `designing` 그중 디자인 기준 작성 중(모두 `owner/repo#번호`).
+- `current`: 지금 모델이 하는 작업(`kickoff`·`development`), 없으면 `null`.
+- `queued` 줄 선 이슈, `deliveries` PR 감시 중, `fixing` PR 수정 중, `verifying` 항상 빈 목록(호환용), `preparing` 새 프로젝트 준비 중, `designing` 그중 디자인 기준 작성 중(모두 `owner/repo#번호`).
 - `delivery_since` PR 감시 시작 시각, `github_remaining` 남은 GitHub 요청 수.
 
 ### `GET /api/issue-activity?repo=owner/repo&number=N`
-`{comments, pulls, created_at, closed_at, timeline, plan, design_spec, design_qa, next_stage_ready}`.
+`{comments, pulls, created_at, closed_at, timeline, design_qa, next_stage_ready}`.
 - `comments` 최근 5개, `pulls` 브랜치가 `agent/issue-<번호>-`인 PR.
-- `timeline`: `{total_seconds, stages: {pending, kickoff, waiting, design, development}, closed}`(초, `waiting`은 답을 기다린 시간, PR 감시는 `development`에 합침).
-- `plan` 최신 기획서, `design_spec` 최신 디자인 명세(없으면 빈 문자열).
+- `timeline`: `{total_seconds, stages: {pending, kickoff, waiting, development, qa}, closed}`(초, `waiting`은 답을 기다린 시간, `qa`는 PR을 올린 뒤부터 종료까지).
 - `design_qa`: `{score, pass_score, target, diffs, images}`. 화면 대상이 pc면 데스크톱 그림만, mobile이면 모바일 그림만. 비교한 적이 없으면 `null`.
 - `next_stage_ready`: 손으로 종료해 멈춘 계획 이슈라 다음 단계를 시작할 수 있으면 `true`.
 

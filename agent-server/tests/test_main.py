@@ -487,13 +487,3 @@ def test_계획_작업을_종료로_옮기면_다음_차례를_바로_시작한�
     nxt.assert_awaited_once_with("o/r", body, merged=False)
 
 
-def test_카드를_디자인_칸으로_옮기면_디자이너를_실행한다(client, auth_headers):
-    """v4.0.0에 디자인 칸을 만들었는데 update-stage가 design을 받지 않아 400이 났다 (2026-12-22 점검)"""
-    with patch("main.orchestrator.github.replace_label_group", return_value=["stage/design"]), \
-         patch("main.orchestrator.github.set_issue_state"), \
-         patch("main.orchestrator.github.add_comment"), \
-         patch("main.orchestrator.github.remove_label"), \
-         patch("common.start_agent") as start:
-        response = client.post("/api/update-stage", json={"issue_id": 1, "stage": "design", "repo": "o/r"}, headers=auth_headers)
-    assert response.status_code == 200 and response.json()["new_stage"] == "design"
-    start.assert_called_once_with("design", 1, "o/r")

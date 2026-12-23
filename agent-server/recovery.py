@@ -11,7 +11,7 @@ import mac_notify
 from logger import get_logger
 from task_types import (
     has_header,
-    AUTO_QA_STARTED, DEPLOYED_HEADER, HOLD_NOTE, LEGACY_STAGES, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
+    DEPLOYED_HEADER, HOLD_NOTE, LEGACY_STAGES, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
     RECOVERY_INTERVAL_SECONDS, RECOVERY_START_DELAY_SECONDS, STOPPED_LABEL, Stage, Task,
 )
 
@@ -47,8 +47,8 @@ class RecoveryMixin:
 
         - QA: 열린 에이전트 PR이 있으면 PR 감시를 다시 붙이고, 병합까지 끝났으면 병합 뒤 처리로, 둘 다 아니면 개발로 되돌린다
         - 개발: 열린 에이전트 PR이 이미 있으면 stage/qa로 옮겨 감시를 붙이고, 없으면 개발을 다시 시작
-        - 기획: 대표의 답을 기다리는 이슈는 건드리지 않고, 그 밖에는 기획을 다시 시작
-        - 대기: 기획으로 보낸다. 대표가 직접 옮겨 보류한 이슈, 온보딩이 끝나길 기다리는 첫 이슈, 차례가 안 온 작업은 건드리지 않는다
+        - 착수: 대표의 답을 기다리는 이슈는 건드리지 않고, 그 밖에는 착수를 다시 시작
+        - 대기: 착수(ROADMAP 작업은 개발)로 보낸다. 대표가 직접 옮겨 보류한 이슈, 온보딩이 끝나길 기다리는 첫 이슈, 차례가 안 온 작업은 건드리지 않는다
         - 옛 라벨(기획 및 디자인·배포): 지금 단계로 옮긴다
         - 멈춤 라벨이 붙은 이슈는 대표가 카드를 옮길 때까지 다시 시작하지 않는다
         LLM이 필요한 단계는 LM Studio가 응답할 때만 다시 시작하고, 같은 단계는 MAX_RECOVERY_ATTEMPTS번까지만 자동으로 다시 한다.
@@ -86,7 +86,7 @@ class RecoveryMixin:
                     if asked and asked.get("status") == "pending":
                         continue
                 # 차례가 안 온 작업은 건너뛴다 (앞 작업이 끝나야 시작)
-                if now in ("pending", "kickoff", "design", "development") and number in waiting:
+                if now in ("pending", "kickoff", "development") and number in waiting:
                     continue
                 if now in ("development", "qa"):
                     pr = await asyncio.to_thread(self.github.open_agent_pull, repo, number)
@@ -101,9 +101,8 @@ class RecoveryMixin:
                         continue
                     comments = await asyncio.to_thread(self.github.get_comments, repo, issue["number"])
                     last = comments[-1].get("body", "") if comments else ""
-                    if has_header(last, DEPLOYED_HEADER) or last.startswith(AUTO_QA_STARTED):
-                        # 병합·배포는 끝났는데 종료하기 전에(또는 자동 QA를 기다리다) 끊겼다: 개발을 다시 하지 않고 병합 뒤 처리로.
-                        # 자동 QA는 최대 20분 걸리므로 순찰을 붙잡지 않게 따로 돌리고, 도는 동안은 작업 중으로 표시한다
+                    if has_header(last, DEPLOYED_HEADER):
+                        # 병합·배포는 끝났는데 종료하기 전에 끊겼다: 개발을 다시 하지 않고 병합 뒤 처리(종료)로
                         self._start_after_merge(repo, number, issue.get("body"))
                         restarted.append(f"{repo}#{number}:after-merge")
                         continue
@@ -112,7 +111,7 @@ class RecoveryMixin:
                     comments = await asyncio.to_thread(self.github.get_comments, repo, number)
                     if comments and (comments[-1].get("body") or "").startswith(HOLD_NOTE):
                         continue
-                if now not in ("pending", "kickoff", "design", "development", "qa") or not llm_ok:
+                if now not in ("pending", "kickoff", "development", "qa") or not llm_ok:
                     continue
                 if self._take_attempt(repo, number, now):
                     await self.process_stage(stage, number, repo)
@@ -176,7 +175,7 @@ class RecoveryMixin:
                 return
         except Exception:
             return
-        import designer
+        import design_doc
         import inspection_fix
         import repos
         from workspace import WorkspaceManager
@@ -184,7 +183,7 @@ class RecoveryMixin:
         owner, name = repo.split("/", 1)
         repos.forget_repo(repo)
         inspection_fix.forget_repo(repo)
-        for manager in (WorkspaceManager(), designer._workspace):
+        for manager in (WorkspaceManager(), design_doc._workspace):
             try:
                 manager.cleanup(owner, name)
             except Exception as e:

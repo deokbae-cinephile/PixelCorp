@@ -22,7 +22,7 @@ const repoInfoSchema = z.object({
 const issueSchema = z.object({
   id: z.number(),
   title: z.string(),
-  // 옛 단계 라벨(기획 및 디자인·배포)은 지금 단계로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
+  // 옛 단계 라벨(기획 및 디자인·디자인·배포)은 지금 단계로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
   stage: z.string().transform(normalizeStage),
   repo: z.string(),
   labels: z.array(z.string()),
@@ -46,7 +46,7 @@ const createdIssueSchema = z.object({
   existing: z.boolean().optional()
 });
 
-// 착수 질문: 기획자가 대표에게 한 객관식 질문 (보기 2~4개와 기획자 추천 하나)
+// 착수 질문: 개발자가 대표에게 한 객관식 질문 (보기 2~4개와 개발자 추천 하나)
 const kickoffQuestionSchema = z.object({
   question: z.string(),
   options: z.array(z.string()).min(2),
@@ -63,18 +63,18 @@ const pendingQuestionSchema = z.object({
 const serverStatusSchema = z.object({
   llm: z.string(),
   current: z
-    // step: 옛 기획·디자인 단계의 문서 구분. v2.0.0부터 서버는 늘 null을 보낸다 (응답 형식 호환)
+    // step: 옛 단계의 문서 구분. 서버는 늘 null을 보낸다 (응답 형식 호환)
     .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number(), step: z.string().nullish() })
     .nullable(),
   queued: z.array(z.string()),
   deliveries: z.array(z.string()),
   // 모델이 PR을 고치는 중인 이슈(저장소#번호, 봇 PR은 bot: 머리말). 예전 서버 응답에는 없을 수 있다
   fixing: z.array(z.string()).optional(),
-  // 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈
+  // 옛 서버의 병합 뒤 확인 목록. 지금은 쓰지 않고 응답 형식 호환으로만 받는다
   verifying: z.array(z.string()).optional(),
   // 새 프로젝트를 준비 중인 계획 이슈 (v3.2.0)
   preparing: z.array(z.string()).optional(),
-  // 그중 디자이너가 디자인 기준(DESIGN.md)을 쓰는 중인 계획 이슈 (예전 서버 응답에는 없을 수 있다)
+  // 그중 개발자가 디자인 기준(DESIGN.md)을 쓰는 중인 계획 이슈 (예전 서버 응답에는 없을 수 있다)
   designing: z.array(z.string()).optional(),
   // PR 감시 시작 시각(유닉스 초)과 남은 GitHub 요청 수 (예전 서버 응답에는 없을 수 있다)
   delivery_since: z.record(z.string(), z.number()).optional(),
@@ -88,10 +88,6 @@ const issueActivitySchema = z.object({
   timeline: z
     .object({ total_seconds: z.number(), stages: z.record(z.string(), z.number()), closed: z.boolean() })
     .optional(),
-  // 최신 기획서 본문 (없으면 빈 문자열)
-  plan: z.string().optional(),
-  // 디자이너가 쓴 최신 디자인 명세 (없으면 빈 문자열, v4.0.0)
-  design_spec: z.string().optional(),
   // 디자인 QA: 레퍼런스와 같은 크기로 찍어 비교한 점수·차이와 캡처 주소 (화면 작업 PR만, 없으면 null)
   design_qa: z
     .object({
@@ -162,10 +158,10 @@ export interface ProjectForm {
   component_docs?: string;
 }
 
-// 설정: 기획자·디자이너·개발자의 모델과 preset (LM Studio 목록에서 고른다)
+// 설정: 개발자의 모델과 preset (LM Studio 목록에서 고른다. 에이전트는 개발자 하나)
 const rolePickSchema = z.object({ model: z.string(), preset: z.string() });
 const settingsSchema = z.object({
-  roles: z.object({ planner: rolePickSchema, designer: rolePickSchema, developer: rolePickSchema }),
+  roles: z.object({ developer: rolePickSchema }),
   models: z.array(z.string()),
   presets: z.array(z.string()),
   defaults: z.object({ model: z.string(), preset: z.string() })

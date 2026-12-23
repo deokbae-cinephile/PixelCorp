@@ -48,7 +48,7 @@ interface SecretaryInput {
   now: number;
   /** 저장소 점검 결과 (아직 못 받았으면 null) */
   health?: RepoHealth | null;
-  /** 기획자의 착수 질문에 대표의 답을 기다리는 이슈 */
+  /** 개발자의 착수 질문에 대표의 답을 기다리는 이슈 */
   waiting?: Array<{ repo: string; id: number }>;
 }
 
@@ -71,7 +71,7 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
   if (waiting.length > 0) {
     alerts.push({
       kind: '긴급',
-      text: `기획자가 답을 기다리는 이슈 ${waiting.length}건: ${waiting.map(w => issueRef(w.repo, w.id)).join(', ')}`,
+      text: `개발자가 답을 기다리는 이슈 ${waiting.length}건: ${waiting.map(w => issueRef(w.repo, w.id)).join(', ')}`,
       target: { anchor: KICKOFF_ANCHOR }
     });
   }

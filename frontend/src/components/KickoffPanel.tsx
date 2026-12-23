@@ -14,13 +14,13 @@ interface KickoffPanelProps {
   onOpenIssue: (repo: string, id: number) => void;
 }
 
-/** 착수 질문: 기획자가 개발 전에 물은 객관식 질문에 대표가 보기를 골라 답하는 패널 (기다리는 질문이 없으면 표시하지 않음) */
+/** 착수 질문: 개발자가 개발 전에 물은 객관식 질문에 대표가 보기를 골라 답하는 패널 (기다리는 질문이 없으면 표시하지 않음) */
 export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
   const [pending, setPending] = useState<PendingQuestion[]>([]);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   // 답을 보내는 중인 이슈 (중복 클릭 방지)
   const [busy, setBusy] = useState<string | null>(null);
-  // 이슈별·질문별로 고른 보기 번호 (CUSTOM이면 직접 입력). 고르지 않았으면 기획자 추천을 쓴다
+  // 이슈별·질문별로 고른 보기 번호 (CUSTOM이면 직접 입력). 고르지 않았으면 개발자 추천을 쓴다
   const [choices, setChoices] = useState<Record<string, number[]>>({});
   // 이슈별·질문별 직접 입력 글
   const [customs, setCustoms] = useState<Record<string, string[]>>({});
@@ -45,7 +45,7 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
       if (!cancelled && list) setPending(list);
     };
     void refresh();
-    // 기획자가 질문했거나 다른 화면에서 답했을 때(질문·단계 알림)만 다시 읽는다
+    // 개발자가 질문했거나 다른 화면에서 답했을 때(질문·단계 알림)만 다시 읽는다
     const onMessage = (event: Event) => {
       const type = event instanceof CustomEvent && typeof event.detail?.type === 'string' ? event.detail.type : '';
       if (type === 'question_updated' || type === 'issue_updated') void refresh();
@@ -84,7 +84,7 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
     setBusy(key);
     try {
       await api.answerKickoff(item.repo, item.issue_number, answers);
-      setMessage({ type: 'success', text: `${issueRef(item.repo, item.issue_number)}에 답했습니다. 기획자가 기획서를 쓰고 개발로 넘깁니다.` });
+      setMessage({ type: 'success', text: `${issueRef(item.repo, item.issue_number)}에 답했습니다. 개발자가 답을 반영해 개발을 시작합니다.` });
       const list = await load();
       if (list) setPending(list);
     } catch (error) {
@@ -104,7 +104,7 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
         {/* 0은 현황판처럼 - 로 보인다 (대표 요청) */}
         <h2 className="text-base font-semibold">착수 질문 ({pending.length || '-'})</h2>
         {pending.length > 0 && (
-          <p className="mt-1 mb-4 text-sm text-crt-dim">기획자가 개발 전에 확인할 것을 물었습니다. 보기를 고르면 그대로 기획서에 반영됩니다.</p>
+          <p className="mt-1 mb-4 text-sm text-crt-dim">개발자가 개발 전에 확인할 것을 물었습니다. 고른 답은 그대로 개발에 반영됩니다.</p>
         )}
         <ul className="space-y-6">
           {pending.map(item => {

@@ -34,19 +34,18 @@
 main.py              앱 생성·시작/종료, 라우터 연결
 common.py            공용 설정(저장소 목록·버전·상수)
 app_name.py          앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)
-settings.py          역할별 모델·preset(settings.json, LM Studio 목록 읽기)
+settings.py          개발자 모델·preset(settings.json, LM Studio 목록 읽기)
 routers/             issues(이슈·목록 캐시·진행 기록·새 프로젝트), kickoff(착수 질문·답변),
                      inspection(저장소 점검·자동 점검), settings(모델·preset), system(헬스·/api/status·/ws)
 orchestrator.py      작업 큐, 단계→에이전트, 연쇄 실행, PR 감시 시작, 멈춤 표시, 현황
-  recovery.py        복구 순찰          after_merge.py  병합 뒤 처리·자동 QA·점검 이슈 처리
+  recovery.py        복구 순찰          after_merge.py  병합 뒤 종료·점검 이슈 처리
   project_flow.py    새 프로젝트 자동 진행·단계 이어 가기
 task_types.py        Stage·Task·작업 큐(높음만 맨 앞, 나머지 등록순)·코멘트 머리말
-kickoff.py           착수 질문·답변·기획서 형식(순수 함수)
+kickoff.py           착수 질문·답변 형식(순수 함수)
 durations.py         소요 시간 계산
 delivery.py          PR 감시: 리뷰 요청, CI·리뷰 대기, 수정 요청, 병합·릴리스
-auto_qa.py           병합 뒤 기본 브랜치 CI 확인
 design_ref.py        디자인 고정·사전 비교·디자인 QA(브라우저 이미지 안 Playwright, 모델 없음)
-designer.py          새 프로젝트의 디자인 기준(DESIGN.md) 작성(디자이너 모델, 전용 클론 workspaces-designer/)
+design_doc.py        새 프로젝트의 디자인 기준(DESIGN.md) 작성(개발자 모델, 전용 클론 workspaces-designer/)
 scaffold.py          개발 뼈대(공식 생성 도구·Spring Initializr + CI + dependabot.yml + .coderabbit.yaml)
 project_setup.py     레파지토리 양식 검사 → AGENTS.md
 project_docs.py      새 프로젝트 기본 문서 5종(모델 없음)
@@ -60,8 +59,8 @@ repos.py             처음 이슈를 등록한 저장소 기억(known_repos.jso
 approval.py          답을 기다리는 착수 질문(SQLite)
 mac_notify.py        맥 알림
 websocket.py, auth.py, health.py, logger.py, policy.py
-agents/              planner(기획자), design_spec(디자이너), development(개발자) — BaseAgent 상속
-skills/<역할>/SKILL.md  역할 지침(`## 지침` 절이 system 프롬프트)
+agents/              개발자 에이전트: kickoff_agent(착수), development(개발·수정) — BaseAgent 상속
+skills/development/SKILL.md  개발자 지침(개발·착수 질문·규칙 문답 절이 system 프롬프트)
 llm/client.py        AsyncOpenAI 클라이언트(요청마다 preset을 실음)
 git_client/client.py GitHub 클라이언트(PyGithub, async 코드에서는 스레드로 호출. 한도에 걸려도 잠들지 않음)
 agent_runner/        실행 이미지 Dockerfile(개발용, designer/ 브라우저용)
@@ -73,16 +72,16 @@ tests/               pytest
 ```
 App.tsx                   고정 헤더·현황판, 당겨서 새로고침, WebSocket 연결(탭당 1개), 맨 위로 버튼
 components/
-  AgentSummary            현황판(대기·기획·디자인·개발·종료 5칸)
+  AgentSummary            현황판(대기·착수·개발·QA·종료 5칸)
   NowWorking              지금 하는 일 한 줄
   KickoffPanel            착수 질문 패널
   StageBoard              5칸 보드, 끌어 옮기기(@dnd-kit/react), 종료 칸 저장소별 접기
-  IssueDetailModal        상세 창(내용·소요 시간·기획서·디자인 명세·디자인 QA·진행 기록·중요도)
+  IssueDetailModal        상세 창(내용·소요 시간·디자인 QA·진행 기록·중요도)
   IssueModal              등록 창(이슈 / 레파지토리 탭)
   ProjectRegisterForm     레파지토리 탭 → POST /api/projects
   NewProjectFields        레파지토리 양식(앞 선택에 따라 칸이 차례로 보임)
   Secretary               비서(이상·긴급·병목·점검 알림)
-  SettingsModal           역할별 모델·preset
+  SettingsModal           개발자 모델·preset
   ConnectionStatus, error/ErrorBoundary
 hooks/                    useWebSocket, useModalFocus, useBackToClose, usePullToRefresh
 services/                 api(Zod 검증·목록 보관), secretary·nowWorking(알림·문구 규칙), inspection(점검 알림),
@@ -96,8 +95,8 @@ __tests__/                Vitest + Testing Library + axe
 
 ## 데이터 흐름
 
-- **이슈 흐름**: 대기 → 기획 → (디자인) → 개발(PR 감시 포함) → 종료. 에이전트가 단계 라벨을 바꾸면 서버가 그 라벨을 읽어 다음 단계를 실행한다. 자세한 규칙은 [WORKFLOW.md](WORKFLOW.md).
-- **에이전트 사이**: 개발자와 디자이너는 결과 객체가 아니라 **이슈 코멘트**(기획서·디자인 명세·대표 답변·재작업 사유)를 읽는다. 서버를 다시 켜도 남는다.
+- **이슈 흐름**: 대기 → 착수 → 개발 → QA → 종료(ROADMAP 작업은 착수를 건너뜀). 에이전트가 단계 라벨을 바꾸면 서버가 그 라벨을 읽어 다음 단계를 실행한다. 자세한 규칙은 [WORKFLOW.md](WORKFLOW.md).
+- **단계 사이**: 개발자는 결과 객체가 아니라 **이슈 코멘트**(대표 답변·재작업 사유)를 읽는다. 서버를 다시 켜도 남는다.
 - **실시간 갱신**: 서버가 `issue_created`·`issue_updated`·`priority_updated`·`question_updated`·`agent_*` 등을 방송한다. 화면은 받은 변경을 먼저 적용하고 뒤에서 목록을 다시 읽는다. 끊기면 지수 백오프로 재연결하고 25초마다 ping을 보낸다.
 
 ## 보안

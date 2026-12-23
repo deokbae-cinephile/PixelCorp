@@ -28,7 +28,7 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
   const [status, setStatus] = useState<ServerStatus | null>(null);
   // 저장소 점검 결과 (서버가 5분 동안 함께 쓰므로 30초마다 읽어도 GitHub 호출은 늘지 않는다)
   const [health, setHealth] = useState<RepoHealth | null>(null);
-  // 기획자의 착수 질문에 답을 기다리는 이슈 (긴급 알림으로 보인다)
+  // 개발자의 착수 질문에 답을 기다리는 이슈 (긴급 알림으로 보인다)
   const [waiting, setWaiting] = useState<Array<{ repo: string; id: number }>>([]);
   const [statusFailed, setStatusFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -221,7 +221,7 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
         )}
       </button>
 
-      {/* 비서 바로 아래 설정 버튼 (기획자·디자이너·개발자의 모델·preset) */}
+      {/* 비서 바로 아래 설정 버튼 (개발자의 모델·preset) */}
       <button
         type="button"
         onClick={onOpenSettings}

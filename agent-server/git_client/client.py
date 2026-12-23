@@ -15,7 +15,6 @@ from typing import List, Dict, Any, Optional, Union
 from urllib3.util.retry import Retry
 
 from logger import get_logger
-from task_types import DESIGN_SPEC_HEADER, PLAN_HEADER
 
 logger = get_logger("github")
 
@@ -268,12 +267,6 @@ class GitHubClient:
                     for c in comments
                 ],
                 "pulls": pulls,
-                # 상세 창에서 바로 보는 최신 기획서 (머리말 뺀 본문, 없으면 빈 문자열)
-                "plan": next(((c.body or "")[len(PLAN_HEADER):].strip() for c in reversed(everything)
-                              if (c.body or "").startswith(PLAN_HEADER)), ""),
-                # 디자이너가 쓴 최신 디자인 명세 (v4.0.0)
-                "design_spec": next(((c.body or "")[len(DESIGN_SPEC_HEADER):].strip() for c in reversed(everything)
-                                     if (c.body or "").startswith(DESIGN_SPEC_HEADER)), ""),
                 # 소요 시간 계산용: 이슈의 생성·종료 시각과 모든 코멘트의 시각·첫 줄
                 "created_at": issue.created_at.isoformat() if issue.created_at else None,
                 "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
@@ -503,7 +496,7 @@ class GitHubClient:
                 "state": pr.state,
                 "merged": pr.merged,
                 "mergeable": pr.mergeable,
-                # 병합된 PR의 병합 커밋 (자동 QA가 이 커밋의 CI를 본다)
+                # 병합된 PR의 병합 커밋
                 "merge_sha": pr.merge_commit_sha if pr.merged else "",
             }
         except GithubException as e:
@@ -565,7 +558,7 @@ class GitHubClient:
 
             for run in commit.get_check_runs():
                 name = run.name or ""
-                # Dependabot 업데이트 작업은 같은 커밋에 붙지만 프로젝트 CI가 아니다 (자동 QA가 이 실패로 이슈를 되돌렸다)
+                # Dependabot 업데이트 작업은 같은 커밋에 붙지만 프로젝트 CI가 아니다 (이 실패를 CI 실패로 보면 안 된다)
                 if name.lower() == "dependabot":
                     continue
                 is_review = "coderabbit" in name.lower()
@@ -748,7 +741,7 @@ class GitHubClient:
             if title:
                 kwargs["commit_title"] = title
             result = pr.merge(**kwargs)
-            # 병합 커밋을 돌려준다 (자동 QA가 확인 시점의 최신 커밋이 아니라 이 커밋을 본다)
+            # 병합 커밋을 돌려준다
             return {"merged": bool(result.merged), "message": result.message, "sha": result.sha or ""}
         except GithubException as e:
             self._handle_github_error(e, "PR 병합")

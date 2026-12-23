@@ -1,6 +1,6 @@
-"""v4.0.0: 디자인 단계(디자이너), 역할별 모델·preset 설정, 레파지토리 양식(유형·화면 대상·호환 도구), 유형별 뼈대 명령, 화면 대상별 캡처"""
+"""개발자 모델·preset 설정, 레파지토리 양식(유형·화면 대상·호환 도구), 유형별 뼈대 명령, 화면 대상별 캡처"""
 import json
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
@@ -8,54 +8,17 @@ import design_ref
 import scaffold
 import settings
 from project_setup import ProjectForm, auto_tools, render_agents_md
-from task_types import DESIGN_SPEC_HEADER, DESIGN_STARTED
 
 
-# --- 디자이너 ---
-@pytest.mark.asyncio
-async def test_디자이너는_명세를_남기고_개발로_넘긴다(monkeypatch):
-    from agents.design_spec import DesignerAgent
-    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
-    gh = Mock()
-    gh.get_issue = Mock(return_value={"number": 7, "title": "메인: 헤더·배너", "body": "헤더", "labels": []})
-    gh.get_comments = Mock(return_value=[{"body": "## 📋 기획서\n\n헤더를 만든다"}])
-    gh.get_agents_md = Mock(return_value="# 규칙")
-    ref = {"target": "pc", "desktop": {"background": "rgb(27, 27, 27)", "header_height": 74, "content_left": 100}}
-    gh.read_file = Mock(side_effect=lambda repo, path: json.dumps(ref) if path == design_ref.REFERENCE_JSON else "# DESIGN")
-    llm = Mock(chat=AsyncMock(return_value="### 대상 영역\n헤더 74px"))
-    result = await DesignerAgent(llm, gh).execute({"repo": "o/r", "issue_number": 7})
-    bodies = [c.args[2] for c in gh.add_comment.call_args_list]
-    assert bodies[0].startswith(DESIGN_STARTED) and bodies[1] == f"{DESIGN_SPEC_HEADER}\n\n### 대상 영역\n헤더 74px"
-    gh.replace_label_group.assert_called_once_with("o/r", 7, "stage/", "stage/development")
-    # PC Only면 데스크톱 측정값만 넘기고, 기획서·DESIGN.md를 함께 준다
-    sent = llm.chat.await_args.args[0][1]["content"]
-    assert "[desktop]" in sent and "[mobile]" not in sent and "헤더를 만든다" in sent and "PC Only" in sent
-    assert result["status"] == "success"
-
-
-@pytest.mark.asyncio
-async def test_디자이너가_명세를_못_써도_개발로_넘긴다(monkeypatch):
-    from agents.design_spec import DesignerAgent
-    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
-    gh = Mock(get_issue=Mock(return_value={"number": 7, "title": "메인", "body": ""}), get_comments=Mock(return_value=[]),
-              get_agents_md=Mock(return_value=""), read_file=Mock(return_value=""))
-    llm = Mock(chat=AsyncMock(side_effect=RuntimeError("모델 꺼짐")))
-    await DesignerAgent(llm, gh).execute({"repo": "o/r", "issue_number": 7})
-    gh.replace_label_group.assert_called_once_with("o/r", 7, "stage/", "stage/development")
-    assert not any(c.args[2].startswith(DESIGN_SPEC_HEADER) for c in gh.add_comment.call_args_list)
-
-
-# --- 설정 ---
-def test_역할별_설정을_저장하고_모르는_값은_버린다(monkeypatch, tmp_path):
+def test_개발자_설정만_저장하고_모르는_값은_버린다(monkeypatch, tmp_path):
+    """v2.0.0: 에이전트는 개발자 하나라 옛 기획자·디자이너 설정은 저장하지 않는다"""
     monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
-    monkeypatch.delenv("PLANNER_MODEL", raising=False)
     monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen4-35b-a3b-mlx")
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
-    settings.save({"planner": {"model": "gemma-4", "preset": "Gemma"}, "hacker": {"model": "x"}, "designer": {"model": "a" * 300}})
-    roles = settings.roles()
-    assert roles["planner"] == {"model": "gemma-4", "preset": "Gemma"}
-    assert roles["designer"] == {"model": "qwen4-35b-a3b-mlx", "preset": settings.DEFAULT_PRESET}
-    assert "hacker" not in json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    settings.save({"developer": {"model": "gemma-4", "preset": "Gemma"}, "planner": {"model": "x"}, "designer": {"model": "a" * 300}})
+    assert settings.roles() == {"developer": {"model": "gemma-4", "preset": "Gemma"}}
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert "planner" not in saved and "designer" not in saved
 
 
 def test_preset_목록은_LM_Studio_폴더에서_바로_읽는다(monkeypatch, tmp_path):
@@ -99,10 +62,10 @@ def test_LM_Studio에_없는_preset은_요청에_싣지_않는다(monkeypatch, t
 
 def test_에이전트와_OpenCode는_있는_preset만_싣는다(monkeypatch, tmp_path):
     import agent_runner
-    from agents.planner import PlannerAgent
+    from agents.kickoff_agent import KickoffAgent
     monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path / "없음"))
-    assert PlannerAgent(Mock(), Mock()).preset == ""
+    assert KickoffAgent(Mock(), Mock()).preset == ""
     cfg = agent_runner.opencode_config("qwen", "developer")
     assert "extraBody" not in cfg["providers"]["lmstudio"].get("settings", {})
 
@@ -117,10 +80,10 @@ def test_설정_API는_역할과_목록을_돌려준다(monkeypatch, tmp_path):
     app.dependency_overrides[auth.verify_api_key] = lambda: "test"
     try:
         client = TestClient(app)
-        got = client.put("/api/settings", json={"roles": {"designer": {"model": "gemma-4"}}}).json()
+        got = client.put("/api/settings", json={"roles": {"developer": {"model": "gemma-4"}}}).json()
     finally:
         app.dependency_overrides.clear()
-    assert got["roles"]["designer"]["model"] == "gemma-4" and got["models"] == ["qwen4-35b-a3b-mlx", "gemma-4"]
+    assert list(got["roles"]) == ["developer"] and got["roles"]["developer"]["model"] == "gemma-4" and got["models"] == ["qwen4-35b-a3b-mlx", "gemma-4"]
     assert got["defaults"] == {"model": settings.DEFAULT_MODEL, "preset": settings.DEFAULT_PRESET}
 
 

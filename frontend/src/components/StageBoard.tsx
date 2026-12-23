@@ -5,7 +5,7 @@ import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
 import { stageAnchor } from '../services/format';
 import { displayRepo, issueAnchor, issueRef, stripBackticks } from '../services/format';
-import { BOARD_STAGES, boardStage, byQueueOrder, STAGE_NAMES } from '../services/stages';
+import { BOARD_STAGES, byQueueOrder, STAGE_NAMES } from '../services/stages';
 
 // 이슈 번호는 저장소마다 겹치므로 저장소+번호를 고유 키로 쓴다
 const issueKey = (issue: ApiIssue) => `${issue.repo}#${issue.id}`;
@@ -26,8 +26,6 @@ function CardSummary({ issue, saving = false }: { issue: Issue; saving?: boolean
           {issue.stopped && issue.stage !== 'closed' && (
             <span className="text-xs px-2 py-1 border border-red-400 text-red-400">멈춤</span>
           )}
-          {/* 개발 칸 안에서 PR을 올려 서버가 CI·리뷰를 지켜보는 중 (옛 QA 단계) */}
-          {issue.stage === 'qa' && <span className="text-xs px-2 py-1 border border-crt-line text-crt-dim">PR 감시</span>}
           {issue.priority && <span className={`text-xs px-2 py-1 ${PRIORITY_BADGE}`}>{issue.priority}</span>}
         </span>
       </div>
@@ -144,11 +142,11 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     return () => clearTimeout(timer);
   }, [feedback]);
 
-  // 단계별 이슈 그룹화 (대기 → 기획 → 디자인 → 개발 → 종료, PR 감시 중인 qa는 개발 칸)
+  // 단계별 이슈 그룹화 (대기 → 착수 → 개발 → QA → 종료)
   const issuesByStage: Record<string, Issue[]> = Object.fromEntries(BOARD_STAGES.map(stage => [stage, [] as Issue[]]));
 
   issues.forEach(issue => {
-    const stage = boardStage(issue.stage?.toLowerCase() || 'pending');
+    const stage = issue.stage?.toLowerCase() || 'pending';
     if (issuesByStage[stage]) {
       issuesByStage[stage].push(issue);
     } else {
@@ -187,8 +185,8 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
   // 단계 이동 (드래그 앤 드롭·선택 상자 공용)
   const moveIssue = async (issue: Issue, newStage: string) => {
-    // 같은 칸으로 놓으면 아무것도 하지 않는다 (PR 감시 중인 이슈를 개발 칸에 다시 놓는 경우 포함)
-    if (boardStage(issue.stage) === newStage) return;
+    // 같은 칸으로 놓으면 아무것도 하지 않는다
+    if (issue.stage === newStage) return;
     const oldStage = issue.stage;
 
     // 낙관적 업데이트 (optimistic update)

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ApiIssue } from '../services/api';
 import { stageAnchor } from '../services/format';
-import { BOARD_STAGES, STAGE_NAMES, boardStage } from '../services/stages';
+import { BOARD_STAGES, STAGE_NAMES } from '../services/stages';
 
 interface AgentSummaryProps {
   issues: ApiIssue[];
@@ -9,14 +9,12 @@ interface AgentSummaryProps {
   onSelect: (anchor: string) => void;
 }
 
-/** 단계별 이슈 수를 보여 주는 현황판: 대기 · 기획 · 디자인 · 개발 · 종료 다섯 칸 (모바일에서도 한 줄) */
+/** 단계별 이슈 수를 보여 주는 현황판: 대기 · 착수 · 개발 · QA · 종료 다섯 칸 (모바일에서도 한 줄) */
 export function AgentSummary({ issues, onSelect }: AgentSummaryProps) {
   const counts = useMemo(() => {
     const result: Record<string, number> = Object.fromEntries(BOARD_STAGES.map(s => [s, 0]));
-    // PR 감시 중(qa)인 이슈는 개발 칸에 센다
     for (const issue of issues) {
-      const stage = boardStage(issue.stage);
-      if (stage in result) result[stage] += 1;
+      if (issue.stage in result) result[issue.stage] += 1;
     }
     return result;
   }, [issues]);

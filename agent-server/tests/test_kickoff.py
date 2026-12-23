@@ -53,7 +53,7 @@ def test_state_follows_question_answer_plan_and_rework():
     s = kickoff.state(comments)
     # 재작업으로 다시 착수해도 질문은 다시 하지 않는다
     assert s["asked"] and not s["waiting"] and s["last"] == "rework"
-    assert kickoff.rework_reasons(comments) == ["CI 실패"] and kickoff.latest_plan(comments) == "목표"
+    assert kickoff.rework_reasons(comments) == ["CI 실패"]
 
 
 def test_answer_comment_pairs_question_with_answer():

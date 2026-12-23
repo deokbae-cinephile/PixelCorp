@@ -106,8 +106,8 @@ tail -f logs/watchdog.log
 `logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없다.
 
 ### 모델과 preset
-- 역할별 모델·preset은 대시보드 설정 창에서 고르고(`agent-server/settings.json`), 고르지 않은 역할은 `.env`를 따른다.
-- LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다. 그래서 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 그 역할의 preset을 싣고, preset을 쓰면 temperature는 보내지 않는다.
+- 개발자의 모델·preset은 대시보드 설정 창에서 고르고(`agent-server/settings.json`), 고르지 않으면 `.env`를 따른다.
+- LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다. 그래서 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 그 preset을 싣고, preset을 쓰면 temperature는 보내지 않는다.
 - LM Studio는 없는 preset을 받으면 요청을 거절하므로(`Cannot find preset`), 그 preset이 `~/.lmstudio/config-presets/`에 있을 때만 싣는다(`settings.request_preset`). 없으면 preset 없이 temperature를 보낸다.
 - 운영 기기의 preset `Qwen4 35B A3B`: temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰. 모델은 문맥 131072로 적재한다.
 

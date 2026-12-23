@@ -67,7 +67,7 @@ def test_disabled_without_docker(monkeypatch):
 def test_designer_gets_browser_tool_without_code_mode():
     """브라우저 역할(디자인 기준 작성)에만 브라우저 도구를 주고, 코드 모드는 끈다 (도구를 직접 부르게)"""
     assert "mcp" not in agent_runner.opencode_config("qwen", "developer")
-    server = agent_runner.opencode_config("google/gemma-4-26b-a4b", "designer")["mcp"]["servers"]["playwright"]
+    server = agent_runner.opencode_config("google/gemma-4-26b-a4b", "design-doc")["mcp"]["servers"]["playwright"]
     assert server["codemode"] is False and server["command"][0] == "playwright-mcp" and "--headless" in server["command"]
 
 
@@ -98,14 +98,14 @@ def test_run_retries_once_when_model_failed_to_load(monkeypatch):
 
 
 def test_designer_script_nudges_once_when_no_result():
-    script = agent_runner.run_script("pnpm", "designer")
+    script = agent_runner.run_script("pnpm", "design-doc")
     assert "opencode run --continue" in script and "/task/result.md" in script
     # 개발자는 결과 재촉이 없고, 서버의 바로잡는 지시가 있을 때만 이어 간다
     assert "/task/result.md" not in agent_runner.run_script("pnpm")
 
 
 def test_script_links_task_dir_for_relative_paths_and_hides_it_from_git():
-    script = agent_runner.run_script("pnpm", "designer")
+    script = agent_runner.run_script("pnpm", "design-doc")
     assert "ln -sfn /task /app/task" in script and ".git/info/exclude" in script
 
 
@@ -120,20 +120,20 @@ def test_cleanup_removes_only_old_leftovers(tmp_path):
 
 
 def test_screen_and_designer_roles_get_browser_without_starting_app():
-    """화면 작업(screen)·디자인 기준(designer)은 브라우저 도구를 받고, 개발 서버는 띄우지 않는다 (검수 단계 없음, v2.0.0)"""
-    for role in ("screen", "designer"):
+    """화면 작업(screen)·디자인 기준(design-doc)은 브라우저 도구를 받고, 개발 서버는 띄우지 않는다 (검수 단계 없음, v2.0.0)"""
+    for role in ("screen", "design-doc"):
         assert "playwright" in agent_runner.opencode_config("q", role)["mcp"]["servers"]
         assert "nohup" not in agent_runner.run_script("pnpm", role)
     assert "mcp" not in agent_runner.opencode_config("q", "developer")
     # 결과를 다시 요구하는 재촉은 디자인 기준 작성에만 쓴다
-    assert "--continue \"아직 결과가 없습니다" in agent_runner.run_script("pnpm", "designer")
+    assert "--continue \"아직 결과가 없습니다" in agent_runner.run_script("pnpm", "design-doc")
     assert "아직 결과가 없습니다" not in agent_runner.run_script("pnpm", "screen")
 
 
 def test_every_role_uses_the_same_context_limit():
     """모델은 qwen 하나(LM Studio 문맥 131072)라 역할마다 문맥 한도가 같다"""
     limits = {role: agent_runner.opencode_config("q", role)["providers"]["lmstudio"]["models"]["q"]["limit"]["context"]
-              for role in ("developer", "screen", "designer")}
+              for role in ("developer", "screen", "design-doc")}
     assert len(set(limits.values())) == 1 and limits["developer"] == agent_runner.CONTEXT_TOKENS
 
 
@@ -227,6 +227,7 @@ def test_config_sends_required_preset_in_every_request(monkeypatch, tmp_path):
 def test_역할_설정의_preset을_요청에_싣는다(monkeypatch, tmp_path):
     import json
     path = tmp_path / "settings.json"
+    # 에이전트는 개발자 하나라 디자인 기준 작성도 개발자 preset을 싣는다 (옛 designer 설정은 쓰지 않는다)
     path.write_text(json.dumps({"developer": {"preset": "빠른 개발"}, "designer": {"preset": "디자인"}}), encoding="utf-8")
     monkeypatch.setenv("SETTINGS_FILE", str(path))
     # 두 preset이 LM Studio에 있어야 싣는다 (없는 preset은 요청이 거절돼 싣지 않는다)
@@ -236,7 +237,7 @@ def test_역할_설정의_preset을_요청에_싣는다(monkeypatch, tmp_path):
         (presets / f"{name}.preset.json").write_text(json.dumps({"name": name}), encoding="utf-8")
     monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(presets))
     assert agent_runner.opencode_config("q", "screen")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "빠른 개발"}
-    assert agent_runner.opencode_config("q", "designer")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "디자인"}
+    assert agent_runner.opencode_config("q", "design-doc")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "빠른 개발"}
 
 
 def test_problems_reports_docker_down_and_missing_images(monkeypatch):
@@ -256,7 +257,7 @@ def test_problems_reports_docker_down_and_missing_images(monkeypatch):
 def test_디자인_기준_작성은_의존성을_설치하지_않는다():
     """디자인 기준은 코드를 고치지 않아 설치가 필요 없다 (test-4: 설치에 패키지 344개를 받으며 시간을 썼다)"""
     import local_check
-    assert local_check.INSTALL["pnpm"] not in agent_runner.run_script("pnpm", "designer")
+    assert local_check.INSTALL["pnpm"] not in agent_runner.run_script("pnpm", "design-doc")
     assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "developer")
     assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "screen")
 

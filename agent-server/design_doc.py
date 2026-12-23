@@ -2,7 +2,7 @@
 디자인 기준 작성: qwen이 브라우저로 디자인 레퍼런스를 직접 열어 전체 레이아웃을 캡처하고 구조를 분석해
 docs/DESIGN.md를 쓴다 (v2.0.0, docs/WORKFLOW.md "새 프로젝트 자동 진행").
 
-예전에는 qwen이 이미지를 못 봐 gemma가 디자인 지시·검수까지 맡았지만, 지금은 디자이너 모델(대시보드 설정 창의 디자이너, 없으면 `DESIGNER_MODEL` → 개발자와 같은 모델)이 직접 본다.
+개발자(대시보드 설정 창의 개발자 모델)가 새 프로젝트 준비 단계에서 직접 본다 (v2.0.0: 에이전트는 개발자 하나).
 화면 작업에서 레퍼런스를 다시 보는 일은 개발 에이전트가 같은 캡처 순서(reference_steps)로 직접 한다.
 모델이 파일을 안 쓰고 답변으로만 결과를 내도 agent_runner가 마지막 답변을 결과로 받는다.
 """
@@ -19,7 +19,7 @@ from agents.base import BaseAgent
 from logger import get_logger
 from workspace import WorkspaceManager
 
-logger = get_logger("designer")
+logger = get_logger("design_doc")
 
 DESIGN_PATH = "docs/DESIGN.md"
 
@@ -49,9 +49,9 @@ def reference_steps(refs: List[str]) -> str:
 
 
 def model() -> str:
-    # 디자인 기준(DESIGN.md)은 v4.0.0부터 디자이너의 일이다 (설정 창의 디자이너 모델)
+    # 디자인 기준(DESIGN.md)도 개발자가 쓴다 (설정 창의 개발자 모델)
     import settings
-    return settings.model_for("designer")
+    return settings.model_for("developer")
 
 
 def design_doc_task(refs: List[str], reference_values: str = "") -> str:
@@ -64,7 +64,7 @@ def design_doc_task(refs: List[str], reference_values: str = "") -> str:
     ) if reference_values else ""
     return "\n\n".join(part for part in [
         _KOREAN,
-        "당신은 이 프로젝트의 디자이너이고, 지금은 개발 전에 디자인 기준을 정합니다. 먼저 AGENTS.md를 읽어 서비스와 기능을 파악하세요.",
+        "당신은 이 프로젝트의 개발자이고, 지금은 개발 전에 디자인 기준을 정합니다. 먼저 AGENTS.md를 읽어 서비스와 기능을 파악하세요.",
         reference_steps(refs) or "디자인 레퍼런스가 없습니다. AGENTS.md의 서비스 성격에 맞게 정하세요.",
         fixed,
         # wavve-copy-4: 레퍼런스는 화면 끝까지 쓰는데 고정 폭으로 옮겨 달라 보였다 → 레이아웃 방식을 값으로 판단해 적게 한다 (2026-12-22 대표 결정)
@@ -113,7 +113,7 @@ def _run(repo: str, task: str) -> agent_runner.RunResult:
         path = _workspace.ensure_repo(owner, name, os.getenv("GITHUB_TOKEN", ""))
         _reset(path)
         try:
-            result = agent_runner.run(path, task, model(), role="designer")
+            result = agent_runner.run(path, task, model(), role="design-doc")
             doc = path / DESIGN_PATH
             # DESIGN.md를 파일로 썼으면 그 내용을 결과로 쓴다 (지우기 전에 읽는다)
             if DESIGN_PATH in result.changed and doc.is_file():

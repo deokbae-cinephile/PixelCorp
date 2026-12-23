@@ -159,12 +159,12 @@ function App() {
           </main>
         ) : (
         <main className="flex-1 pb-36">
-          {/* 현황판: 대기 · 기획 · 디자인 · 개발 · 종료 이슈 수, 누르면 그 칸으로 이동 */}
+          {/* 현황판: 대기 · 착수 · 개발 · QA · 종료 이슈 수, 누르면 그 칸으로 이동 */}
           <AgentSummary issues={issues} onSelect={anchor => navigate({ anchor })} />
           {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
           <NowWorking onOpenIssue={(repo, id) => navigate({ anchor: issueAnchor(repo, id) })} />
 
-          {/* 착수 질문: 기획자가 대표의 답을 기다리는 질문 (있을 때만 표시) */}
+          {/* 착수 질문: 개발자가 대표의 답을 기다리는 질문 (있을 때만 표시) */}
           <KickoffPanel onOpenIssue={(repo, id) => navigate({ anchor: issueAnchor(repo, id) })} />
 
           {/* 칸반 보드 */}

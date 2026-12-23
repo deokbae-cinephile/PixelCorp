@@ -268,7 +268,7 @@ except Exception:
       echo "  ❌ 모델 $_model: LM Studio에 없음. 쓸 수 있는 이름: $(printf '%s' "$_models" | tr '\n' ' ')"
     fi
 
-    # preset: 역할마다 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
+    # preset: 개발자가 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
     # 확인하지 못해도(가상환경 없음 등) 나머지 상태 확인은 이어 간다 (set -e로 멈추지 않게)
     if ! _missing=$(cd "$PROJECT_DIR/agent-server" && venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv()
 import settings

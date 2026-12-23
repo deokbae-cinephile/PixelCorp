@@ -13,10 +13,10 @@ describe('applyWsMessage', () => {
     expect(next.map(i => i.stage)).toEqual(['kickoff', 'qa']);
   });
 
-  it('옛 단계는 지금 칸으로(옛 기획 및 디자인 → 기획, 배포 → 개발 안의 PR 감시), 디자인은 그대로, 모르는 단계는 대기로 보인다', () => {
+  it('옛 단계는 지금 칸으로(옛 기획 및 디자인 → 착수, 디자인 → 개발, 배포 → QA), 모르는 단계는 대기로 보인다', () => {
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'planning' })[0].stage).toBe('kickoff');
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'deploy' })[0].stage).toBe('qa');
-    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' })[0].stage).toBe('design');
+    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' })[0].stage).toBe('development');
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'mystery' })[0].stage).toBe('pending');
   });
 

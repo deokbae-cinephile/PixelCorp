@@ -1,7 +1,7 @@
 """
-역할별 모델·preset 설정 (v4.0.0). 대시보드 설정 창(GET/PUT /api/settings)에서 고른 값을 settings.json에 저장하고,
+개발자 모델·preset 설정 (v2.0.0부터 에이전트는 개발자 하나). 대시보드 설정 창(GET/PUT /api/settings)에서 고른 값을 settings.json에 저장하고,
 에이전트를 만들 때마다 읽는다(서버를 다시 켜지 않아도 다음 작업부터 바뀐다).
-고른 값이 없으면 환경변수(역할 모델 → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL, LLM_REQUIRED_PRESET)를 쓴다.
+고른 값이 없으면 환경변수(DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL, LLM_REQUIRED_PRESET)를 쓴다.
 """
 
 import json
@@ -10,8 +10,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List
 
-ROLES = ("planner", "designer", "developer")
-ROLE_ENV = {"planner": "PLANNER_MODEL", "designer": "DESIGNER_MODEL", "developer": "DEVELOPMENT_MODEL"}
+ROLES = ("developer",)
 DEFAULT_MODEL = "qwen4-35b-a3b-mlx"
 DEFAULT_PRESET = "Qwen4 35B A3B"
 # 이름 하나의 최대 길이 (외부 입력)
@@ -31,8 +30,8 @@ def _load() -> Dict[str, Dict[str, str]]:
 
 
 def env_model(role: str) -> str:
-    """환경변수로 정한 모델 (역할 모델을 따로 정하지 않으면 개발자와 같은 모델)"""
-    return (os.getenv(ROLE_ENV.get(role, "")) or os.getenv("DEVELOPMENT_MODEL") or os.getenv("AGENT_MODEL")
+    """환경변수로 정한 모델"""
+    return (os.getenv("DEVELOPMENT_MODEL") or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL") or DEFAULT_MODEL)
 
 

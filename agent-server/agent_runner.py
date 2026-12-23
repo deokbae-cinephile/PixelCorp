@@ -26,8 +26,8 @@ from logger import get_logger
 logger = get_logger("agent_runner")
 
 IMAGE = os.getenv("AGENT_IMAGE", "pixelcorp-agent:2.5.1-jdk21")
-# 브라우저가 든 이미지를 쓰는 역할 (designer: 준비 단계의 디자인 기준 작성, screen: 레퍼런스를 보며 하는 화면 작업 개발)
-BROWSER_ROLES = ("designer", "screen")
+# 브라우저가 든 이미지를 쓰는 실행 방식 (design-doc: 준비 단계의 디자인 기준 작성, screen: 레퍼런스를 보며 하는 화면 작업 개발)
+BROWSER_ROLES = ("design-doc", "screen")
 # 개발하는 역할 (헤맴 바로잡기와 끼어들기 대상)
 DEVELOPER_ROLES = ("developer", "screen")
 # 브라우저 이미지: Playwright MCP가 들어 있어 화면 작업·디자인 기준 작성에서 레퍼런스를 직접 열고 캡처해서 본다 (환경변수 이름은 호환을 위해 그대로)
@@ -149,10 +149,10 @@ def opencode_config(model: str, role: str = "developer") -> dict:
     # 역할과 관계없이 같은 모델이라 같은 문맥 한도를 알린다 (AGENT_CONTEXT_TOKENS는 LM Studio 문맥 길이보다 작게)
     cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": CONTEXT_TOKENS, "input": CONTEXT_TOKENS, "output": OUTPUT_TOKENS}}}
     # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) OpenCode가 보내는 요청마다 preset을 싣는다
-    # 역할 설정의 preset (화면 구현은 개발자, DESIGN.md 작성은 디자이너 설정을 쓴다)
+    # 개발자 설정의 preset (화면 구현·DESIGN.md 작성도 개발자 설정을 쓴다)
     import settings
     # LM Studio에 없는 preset은 싣지 않는다 (싣으면 모든 요청이 거절된다)
-    if preset := settings.request_preset({"designer": "designer"}.get(role, "developer")):
+    if preset := settings.request_preset("developer"):
         cfg["providers"]["lmstudio"]["settings"]["extraBody"] = {"preset": preset}
     if role in BROWSER_ROLES:
         cfg["mcp"] = {"servers": {"playwright": {
@@ -162,18 +162,18 @@ def opencode_config(model: str, role: str = "developer") -> dict:
     return cfg
 
 
-# 디자이너가 결과 없이 끝났을 때 같은 대화를 이어 보내는 재촉 (리허설에서 캡처만 하고 빈 답변으로 끝난 적이 있다)
+# 디자인 기준 작성이 결과 없이 끝났을 때 같은 대화를 이어 보내는 재촉 (리허설에서 캡처만 하고 빈 답변으로 끝난 적이 있다)
 NUDGE = ("아직 결과가 없습니다. 캡처를 찍었다면 /task/shots/ 아래 이미지를 Read로 열어 보고, "
          "지시한 결과를 한국어로 /task/result.md에 저장한 뒤 마지막 답변으로도 그대로 출력하세요.")
 
 
 def run_script(pm: str, role: str = "developer") -> str:
     """컨테이너 안에서 돌릴 순서: 기준 커밋(에이전트가 git diff로 자기 변경을 보게) → 의존성 설치 → OpenCode.
-    디자인 기준 작성(designer)은 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
+    디자인 기준 작성(design-doc)은 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
     nudge = [
         '[ -f /task/result.md ] || [ -n "$(git status --porcelain docs/DESIGN.md)" ] || '
         f'opencode run --continue "{NUDGE}" >>/task/out.log 2>&1',
-    ] if role == "designer" else []
+    ] if role == "design-doc" else []
     return "\n".join([
         "cd /app",
         "git init -q && git add -A && git commit -qm base",
@@ -181,7 +181,7 @@ def run_script(pm: str, role: str = "developer") -> str:
         "ln -sfn /task /app/task && echo task >> .git/info/exclude",
         "corepack enable >/dev/null 2>&1 || true",
         # 디자인 기준 작성은 코드를 고치지 않아 설치하지 않는다 (test-4: 패키지 344개를 받느라 시간을 썼다)
-        *([] if role == "designer" else [f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log"]),
+        *([] if role == "design-doc" else [f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log"]),
         # OpenCode를 띄워 두고, 서버가 /task/steer에 바로잡는 지시를 남기면 지금 실행을 멈추고 같은 대화를 그 지시로 이어 간다
         # (사람이 OpenCode를 보다가 헤매면 끊고 방향을 잡아 주는 것과 같다)
         'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1 &',
@@ -268,7 +268,7 @@ def apply_back(staged: Path, repo_path: Path) -> List[str]:
 def run(repo_path: Path, task: str, model: str, role: str = "developer", time_limit: Optional[int] = None,
         key: str = "") -> RunResult:
     """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다
-    (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, designer=디자인 기준 작성. 모델은 모두 qwen).
+    (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, design-doc=디자인 기준 작성. 모델은 모두 qwen).
     모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다.
     time_limit: 이 실행의 제한 시간(초). 없으면 AGENT_TIMEOUT_SECONDS (QA 수정은 짧게 준다).
     key: 저장소#번호. 주면 cancel(key)로 중간에 멈출 수 있다"""

@@ -155,44 +155,6 @@ async def test_병합_결과에_병합_커밋을_담는다():
 
 
 @pytest.mark.asyncio
-async def test_자동_QA는_병합_커밋의_CI만_본다():
-    import auto_qa
-    gh = Mock(branch_head_sha=Mock(return_value="later999"), get_ci_status=Mock(return_value={"ci": "success"}))
-    passed, _ = await auto_qa.verify(gh, "o/r", sleep=AsyncMock(), sha="merge123")
-    assert passed is True
-    gh.get_ci_status.assert_called_once_with("o/r", "merge123")
-    gh.branch_head_sha.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_병합_뒤_자동_QA에_병합_커밋을_넘긴다():
-    orch = Orchestrator()
-    with patch.object(orch, "_release_after_merge", new=AsyncMock(return_value="")), \
-         patch.object(orch.github, "add_comment"), \
-         patch.object(orch.github, "get_issue", return_value={"body": "일반 이슈", "labels": [], "state": "open"}), \
-         patch.object(orch, "_run_auto_qa", new=AsyncMock()) as run:
-        await orch._after_merge("o/r", 3, "병합했어요", "merge123")
-    run.assert_awaited_once_with("o/r", 3, "merge123")
-
-
-@pytest.mark.asyncio
-async def test_자동_QA가_실패해도_종료된_이슈는_되살리지_않는다():
-    orch = Orchestrator()
-    with patch.object(orch.github, "add_comment"), \
-         patch.object(orch.github, "get_ci_status", return_value={"ci": "failure", "failures": ["x"]}), \
-         patch.object(orch.github, "get_comments", return_value=[]), \
-         patch.object(orch.github, "get_issue", return_value=CLOSED), \
-         patch.object(orch.github, "replace_label_group") as replace, \
-         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
-         patch.object(orch, "_stop_for_boss", new=AsyncMock()) as stop, \
-         patch("websocket.manager.broadcast", new=AsyncMock()):
-        await orch._run_auto_qa("o/r", 3, "merge123")
-    replace.assert_not_called()
-    process.assert_not_awaited()
-    stop.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_백그라운드_작업의_예외를_로그로_남긴다():
     import task_types
 

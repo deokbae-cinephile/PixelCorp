@@ -14,8 +14,8 @@ const DESIGN_SHOTS = [
 ] as const;
 // 화면 대상별로 보여 줄 캡처: PC Only면 PC만, Mobile Only면 모바일만 (v4.0.0)
 const TARGET_VIEWS: Record<string, string[]> = { pc: ['desktop'], mobile: ['mobile'], responsive: ['desktop', 'mobile'] };
-// 소요 시간에 보여 줄 구간 이름 (보여 주는 순서대로). 답 대기는 기획자의 질문에 대표가 답할 때까지 기다린 시간이다
-const DURATION_LABELS: Array<[string, string]> = [['pending', '대기'], ['kickoff', '기획'], ['waiting', '답 대기'], ['design', '디자인'], ['development', '개발']];
+// 소요 시간에 보여 줄 구간 이름 (보여 주는 순서대로). 답 대기는 개발자의 착수 질문에 대표가 답할 때까지 기다린 시간이다
+const DURATION_LABELS: Array<[string, string]> = [['pending', '대기'], ['kickoff', '착수'], ['waiting', '답 대기'], ['development', '개발'], ['qa', 'QA']];
 
 interface IssueDetailModalProps {
   issue: ApiIssue | null;
@@ -192,36 +192,6 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
               {body ? body : <span className="text-crt-dim">내용이 없습니다</span>}
             </div>
           </div>
-
-          {/* 기획서: 기획자가 쓴 최신 기획서를 GitHub에 가지 않고 바로 본다 (외부 입력이라 글자 그대로, 길면 안에서 스크롤) */}
-          {activity?.plan && (
-            <div>
-              <span id="issue-detail-plan" className="block text-sm text-crt-dim mb-1">기획서</span>
-              <div
-                role="region"
-                aria-labelledby="issue-detail-plan"
-                tabIndex={0}
-                className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-64 overflow-y-auto"
-              >
-                {stripBackticks(activity.plan)}
-              </div>
-            </div>
-          )}
-
-          {/* 디자인 명세: 디자이너가 쓴 화면 명세 (화면 작업만, 글자 그대로, 길면 안에서 스크롤) */}
-          {activity?.design_spec && (
-            <div>
-              <span id="issue-detail-spec" className="block text-sm text-crt-dim mb-1">디자인 명세</span>
-              <div
-                role="region"
-                aria-labelledby="issue-detail-spec"
-                tabIndex={0}
-                className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-64 overflow-y-auto"
-              >
-                {stripBackticks(activity.design_spec)}
-              </div>
-            </div>
-          )}
 
           {/* 디자인 QA: 레퍼런스 첫 화면과 완성 화면을 같은 크기로 찍어 나란히 보이고 점수·차이를 적는다 (화면 작업 PR만) */}
           {activity?.design_qa && (

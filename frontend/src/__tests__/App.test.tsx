@@ -25,7 +25,7 @@ vi.mock('../services/api', () => ({
     getRepos: vi.fn().mockResolvedValue([]),
     getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getSettings: vi.fn().mockResolvedValue({
-      roles: { planner: { model: 'q', preset: 'p' }, designer: { model: 'q', preset: 'p' }, developer: { model: 'q', preset: 'p' } },
+      roles: { developer: { model: 'q', preset: 'p' } },
       models: ['q'], presets: ['p'], defaults: { model: 'q', preset: 'p' }
     }),
     createIssue: vi.fn(),

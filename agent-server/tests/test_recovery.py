@@ -223,7 +223,7 @@ async def test_queued_issue_is_not_restarted_twice():
 
 @pytest.mark.asyncio
 async def test_after_merge_runs_in_background_marked_active_and_not_twice():
-    """병합 뒤 처리(자동 QA 최대 20분)가 순찰을 붙잡지 않고, 도는 동안 다음 순찰이 다시 시작하지 않는다"""
+    """병합 뒤 처리가 순찰을 붙잡지 않고, 도는 동안 다음 순찰이 다시 시작하지 않는다"""
     import asyncio
     orch = Orchestrator()
     gate = asyncio.Event()
@@ -240,16 +240,6 @@ async def test_after_merge_runs_in_background_marked_active_and_not_twice():
         second = await orch.recover(["o/r"])
         gate.set()
     assert first == ["o/r#10:after-merge"] and second == []
-
-
-@pytest.mark.asyncio
-async def test_restart_during_auto_qa_resumes_after_merge_not_development():
-    """자동 QA를 기다리다 서버가 다시 켜져도 개발을 처음부터 다시 하지 않고 병합 뒤 처리를 이어 간다"""
-    orch = Orchestrator()
-    comments = [{"user": "bot", "body": "## ✅ 배포 완료"}, {"user": "bot", "body": "🔎 **자동 QA**: 병합된 기본 브랜치의 CI를 확인합니다."}]
-    restarted, process, _ = await _recover(orch, [_issue(10, "development")], comments=comments)
-    assert restarted == ["o/r#10:after-merge"]
-    process.assert_not_awaited()
 
 
 @pytest.mark.asyncio

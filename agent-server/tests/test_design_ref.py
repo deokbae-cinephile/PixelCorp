@@ -49,7 +49,7 @@ def test_색_문자열을_읽는다():
 
 
 def test_디자인_기준_파일은_고정한다():
-    """기획자·개발자가 레퍼런스에서 뽑은 기준을 바꾸지 못하게 한다 (wavve-copy #9가 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
+    """개발자가 레퍼런스에서 뽑은 기준을 바꾸지 못하게 한다 (wavve-copy #9가 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
     assert design_ref.locked("docs/DESIGN.md")
     assert design_ref.locked("docs/design/reference.json")
     assert not design_ref.locked("src/app/page.tsx")

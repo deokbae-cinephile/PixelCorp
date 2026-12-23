@@ -1,6 +1,5 @@
 """Development Agent 테스트"""
 
-from pathlib import Path
 
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
@@ -226,22 +225,6 @@ async def test_first_development_prompt_includes_repo_structure(development_agen
         await development_agent.execute({"repo": "o/r", "issue_number": 1})
     user = development_agent.llm.chat.call_args[0][0][1]["content"]
     assert "현재 저장소 구조와 설정 파일" in user and "src/api/http.ts" in user
-
-
-def test_issue_context_gives_full_plan_design_and_rework_reasons():
-    """개발 프롬프트용 문맥: 최신 기획·디자인 문서 전문과 모든 재작업 사유 (결과 객체의 "완료" 한 줄이 아니라)"""
-    comments = [
-        {"body": "## 📋 설계 문서\n\n옛 설계"},
-        {"body": "## 📋 설계 문서\n\n" + "새 설계 " * 200},
-        {"body": "## 🎨 디자인 문서\n\n버튼은 초록"},
-        {"body": "## ↩️ 대기로 이동\n\n...\n\n**사유:** 검색이 안 됩니다"},
-        {"body": "🚚 진행 안내"},
-    ]
-    text = DevelopmentAgent._issue_context(comments)
-    assert "새 설계" in text and "옛 설계" not in text
-    assert "버튼은 초록" in text
-    assert "- 검색이 안 됩니다" in text and "반드시 반영" in text
-    assert DevelopmentAgent._issue_context([]) == ""
 
 
 @pytest.mark.asyncio
@@ -664,22 +647,6 @@ async def test_PR_수정만_시간_초과면_검사_실패를_엄격히_본다(d
         assert check.await_args.args[4] is True
         await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "만들어")
         assert check.await_args.args[4] is False
-
-
-@pytest.mark.asyncio
-async def test_자동_QA_실패는_기본_브랜치에서_새_브랜치로_고쳐_PR을_올린다(development_agent):
-    development_agent.github.get_issue = Mock(return_value={"title": "로그인", "body": "본문", "state": "open", "labels": []})
-    development_agent.github.default_branch = Mock(return_value="main")
-    development_agent.github.create_pr = Mock(return_value={"number": 12, "url": "u"})
-    development_agent.project_rules = AsyncMock(return_value="")
-    with patch("agent_runner.enabled", return_value=True), \
-         patch.object(development_agent, "_publish", AsyncMock(return_value=["a.ts"])) as publish:
-        result = await development_agent.fix_main_ci("o/r", 3, ["test: 2 failed"])
-    args, kwargs = publish.await_args.args, publish.await_args.kwargs
-    # 기본 브랜치에서 새 브랜치를 만들고(existing=False) PR 수정 지시로 고친다
-    assert args[6] is False and "test: 2 failed" in args[8] and kwargs["discard_on_timeout"] is True
-    assert result["status"] == "success" and result["data"]["pr_number"] == 12
-    assert development_agent.github.create_pr.call_args.kwargs["head"] == args[3]
 
 
 def test_PR_수정_지시도_E2E는_CI에_맡기고_E2E_실패를_고칠_때만_한_번_돌린다():

@@ -29,7 +29,7 @@ GITHUB = "https://api.github.com"
 KST = timezone(timedelta(hours=9))
 ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
 # 보고서 표의 단계 이름 (라벨 → 화면 이름)
-STAGE_NAMES = {"stage/pending": "대기", "stage/kickoff": "기획", "stage/design": "디자인", "stage/development": "개발", "stage/qa": "PR 감시"}
+STAGE_NAMES = {"stage/pending": "대기", "stage/kickoff": "착수", "stage/development": "개발", "stage/qa": "QA"}
 # 이 말로 시작하는 마지막 코멘트가 보이면 흐름이 멈춘 것으로 본다
 STOP_MARKERS = ("멈췄어요", "실행하지 못했어요", "준비하지 못했어요")
 # 리허설용 작은 프로젝트: 화면 작업 둘과 설정 작업이 나오도록 기능을 작게 준다
@@ -122,7 +122,7 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
                     stop = next((c["body"].splitlines()[0] for c in reversed(cs) if any(m in c["body"].splitlines()[0] for m in STOP_MARKERS)), "")
                     took, state = f"{kst(start)[:5]} → 멈춤", f"멈춤: {stop.lstrip('#⚠️ ').strip()[:40]}" if stop else "멈춤"
                 else:
-                    stage = next((STAGE_NAMES[n] for n in ("stage/qa", "stage/development", "stage/design", "stage/kickoff", "stage/pending") if n in labels), "")
+                    stage = next((STAGE_NAMES[n] for n in ("stage/qa", "stage/development", "stage/kickoff", "stage/pending") if n in labels), "")
                     took, state = f"{kst(start)[:5]} → 진행 중", f"진행 중({stage})" if stage else "진행 중"
             lines.append(f"| {ITEM_RE.search(i['body']).group(2)} | #{i['number']} | {i['title'][:40]} | {took} | {rounds} | {state} |")
     return "\n".join(lines) + "\n"
@@ -148,7 +148,7 @@ def stalled(issues: list, since: dict, now: float, grace_sec: float):
 
 
 def answer_questions(repo: str, api_key: str):
-    """이 저장소의 착수 질문에 기획자 추천 보기로 답한다 (답을 기다리느라 리허설이 서지 않게)"""
+    """이 저장소의 착수 질문에 개발자 추천 보기로 답한다 (답을 기다리느라 리허설이 서지 않게)"""
     try:
         pending = call(f"{API}/api/kickoff/questions", api_key=api_key).get("questions", [])
     except (urllib.error.URLError, ValueError) as e:
@@ -187,7 +187,7 @@ def main():
     parser.add_argument("--items", type=int, default=3)
     parser.add_argument("--timeout-min", type=int, default=180)
     parser.add_argument("--delete", action="store_true")
-    # 착수 질문에 사람이 답하게 두려면 이 옵션을 준다 (기본은 기획자 추천 보기로 자동 답변: 사람 없이 끝까지 돌리기 위함)
+    # 착수 질문에 사람이 답하게 두려면 이 옵션을 준다 (기본은 개발자 추천 보기로 자동 답변: 사람 없이 끝까지 돌리기 위함)
     parser.add_argument("--no-auto-answer", action="store_true")
     parser.add_argument("--form", default="")
     parser.add_argument("--until-stage", type=int, default=0)

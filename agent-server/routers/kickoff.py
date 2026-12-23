@@ -1,5 +1,5 @@
 """
-착수 질문 API: 기획자가 대표에게 한 객관식 질문 목록과 답변
+착수 질문 API: 개발자가 대표에게 한 객관식 질문 목록과 답변
 """
 
 import asyncio
@@ -94,7 +94,7 @@ async def answer_questions(request: Request, api_key: str = Depends(verify_api_k
 
     queue.respond_to_approval(issue_number, STAGE, approved=True, comment="\n".join(answers), repo=repo)
     await manager.broadcast({"type": "question_updated", "issue": issue_number, "repo": repo, "status": "answered"})
-    # 답을 받았으니 기획자가 기획서를 쓰도록 착수를 이어 간다
+    # 답을 받았으니 착수를 이어 가 개발로 넘긴다
     common.start_agent(STAGE, issue_number, repo)
     logger.info("착수 답변 처리", repo=repo, issue_number=issue_number, count=len(answers))
     return JSONResponse({"status": "success"})

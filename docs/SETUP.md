@@ -127,8 +127,8 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 
 ### 모델 바꾸기
 
-- **모두 바꾸기**: LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
-- **역할마다 다르게**: 대시보드 왼쪽 아래 비서 밑의 **설정**(톱니바퀴)에서 기획자·디자이너·개발자의 모델과 preset을 목록에서 골라요. 다음 작업부터 적용되고, 여기서 저장한 값이 `.env`보다 먼저예요.
+- **`.env`로 바꾸기**: LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
+- **화면에서 바꾸기**: 대시보드 왼쪽 아래 비서 밑의 **설정**(톱니바퀴)에서 개발자의 모델과 preset을 목록에서 골라요. 다음 작업부터 적용되고, 여기서 저장한 값이 `.env`보다 먼저예요.
 - **문맥 길이**: LM Studio에서 그 모델의 문맥 길이를 넉넉하게(권장 131072) 잡아요. 부족하면 `.env`의 `AGENT_CONTEXT_TOKENS`를 모델 문맥보다 작게 적어요.
 
 ### 이름 바꾸기 (회사명·서비스명)
@@ -176,13 +176,12 @@ pixelcorp on && pixelcorp open
 |---|---|---|
 | `GITHUB_TOKEN` | GitHub 토큰(`repo`, `workflow`) | 필수 |
 | `PIXELCORP_API_KEY` | `/api/*` 인증 키(Caddy가 붙임) | `setup.sh`가 만듦 |
-| `DEVELOPMENT_MODEL` | 기본 모델 이름(세 역할 공통) | `qwen4-35b-a3b-mlx` |
+| `DEVELOPMENT_MODEL` | 개발자 모델 이름 | `qwen4-35b-a3b-mlx` |
 
 **모델**
 
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
-| `PLANNER_MODEL`, `DESIGNER_MODEL` | 기획자·디자이너만 다른 모델(설정 창에서 고르면 그 값이 먼저) | `DEVELOPMENT_MODEL` |
 | `LLM_REQUIRED_PRESET` | 설정 창에서 preset을 고르지 않은 역할이 요청에 실을 preset(LM Studio에 없는 이름이면 싣지 않음) | 빈 값(그러면 `Qwen4 35B A3B`) |
 | `LLM_BASE_URL`, `LLM_API_KEY` | LM Studio 주소와 키 | `http://localhost:1234/v1`, `lm-studio` |
 | `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델 미리 올려 두기와 그때의 문맥 길이 | `0`, `131072` |

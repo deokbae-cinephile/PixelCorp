@@ -24,7 +24,7 @@ import onboarding
 import inspection_fix
 import mac_notify
 from logger import get_logger
-from task_types import Stage, normalize_header
+from task_types import MERGED_HEADER, Stage, has_header, normalize_header
 from project_setup import ProjectForm, render_agents_md
 
 logger = get_logger("orchestrator")
@@ -456,7 +456,7 @@ class ProjectMixin:
 
         if DESIGN_DOC_DONE not in done:
             # qwen이 레퍼런스를 브라우저로 직접 열어 전체 레이아웃을 캡처·분석하고 docs/DESIGN.md를 쓴다 (이후 모든 화면의 기준)
-            # 디자인 기준은 디자이너의 일이다: 쓰는 동안 현황에 따로 알린다 (지금 하는 일이 '디자이너가 …'로 보이게)
+            # 디자인 기준을 쓰는 동안 현황에 따로 알린다 (지금 하는 일에 '디자인 기준 작성'으로 보이게)
             key = self.issue_key(repo, issue_number)
             self._designing.add(key)
             try:
@@ -532,22 +532,22 @@ class ProjectMixin:
 
     async def _commit_design_doc(self, repo: str, form: ProjectForm) -> str:
         """qwen이 레퍼런스를 분석해 쓴 DESIGN.md를 PR로 올려 바로 병합한다 (문서라 리뷰를 기다리지 않는다). 이미 있으면 그대로 쓴다"""
-        import designer
+        import design_doc
 
         github = self.github
         # 화면이 없는 백엔드 프로젝트는 디자인 기준이 필요 없다 (모델·캡처 시간을 쓰지 않는다, 2026-12-22 점검)
         if form.project_type == "backend":
             return "화면이 없는 백엔드 프로젝트라 디자인 기준을 만들지 않아요."
-        if (await asyncio.to_thread(github.read_file, repo, designer.DESIGN_PATH)).strip():
-            return f"저장소에 `{designer.DESIGN_PATH}`가 이미 있어 그대로 써요."
+        if (await asyncio.to_thread(github.read_file, repo, design_doc.DESIGN_PATH)).strip():
+            return f"저장소에 `{design_doc.DESIGN_PATH}`가 이미 있어 그대로 써요."
         content = None
         # 서버가 레퍼런스 첫 화면을 찍고 계산된 값을 뽑아 둔다 (모델 없이, 이후 작업이 바꾸지 못하는 기준. 2026-12-19 대표 결정)
         captured: Dict[str, bytes] = {}
         values = ""
-        if await asyncio.to_thread(agent_runner.enabled, "designer"):
+        if await asyncio.to_thread(agent_runner.enabled, "design-doc"):
             if form.design_refs:
                 captured, values = await asyncio.to_thread(self._capture_reference, form.design_refs[0], form.target)
-            content = await asyncio.to_thread(designer.write_design_doc, repo, form.design_refs, reference_values=values)
+            content = await asyncio.to_thread(design_doc.write_design_doc, repo, form.design_refs, reference_values=values)
         elif os.getenv("AGENT_RUNNER", "1") != "0":
             # 실행기가 꺼진 것(Colima 종료 등)은 건너뛰지 않고 멈춘다: 디자인 기준 없이 이후 작업이 모두 진행된다 (test-2)
             reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "브라우저 실행 이미지를 쓸 수 없어요"
@@ -558,7 +558,7 @@ class ProjectMixin:
         base = await asyncio.to_thread(github.default_branch, repo)
         branch = f"docs/design-{int(time.time())}"
         await asyncio.to_thread(github.create_branch, repo, base, branch)
-        await asyncio.to_thread(github.put_file, repo, designer.DESIGN_PATH, content, "docs: 디자인 기준(DESIGN.md) 추가", branch)
+        await asyncio.to_thread(github.put_file, repo, design_doc.DESIGN_PATH, content, "docs: 디자인 기준(DESIGN.md) 추가", branch)
         for path, data in captured.items():
             await asyncio.to_thread(github.put_file, repo, path, data, f"docs: 디자인 레퍼런스 캡처 ({path.rsplit('/', 1)[-1]})", branch)
         pr = await asyncio.to_thread(
@@ -568,14 +568,14 @@ class ProjectMixin:
         merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
         if not merged.get("merged"):
             raise RuntimeError(f"디자인 기준 PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
-        return f"디자인 레퍼런스를 직접 보고 `{designer.DESIGN_PATH}`를 써서 PR #{pr['number']}로 병합했어요."
+        return f"디자인 레퍼런스를 직접 보고 `{design_doc.DESIGN_PATH}`를 써서 PR #{pr['number']}로 병합했어요."
 
     @staticmethod
     def _capture_reference(url: str, target: str = "responsive") -> Tuple[Dict[str, bytes], str]:
         """레퍼런스를 찍어 저장소에 올릴 파일(경로 → 내용)과 지시에 넣을 값 요약을 돌려준다. 실패하면 빈 값 (디자인 기준 작성은 막지 않는다)"""
         import design_ref
-        import designer
-        work = designer.capture_root() / f".ref-{uuid.uuid4().hex[:8]}"
+        import design_doc
+        work = design_doc.capture_root() / f".ref-{uuid.uuid4().hex[:8]}"
         work.mkdir(parents=True, exist_ok=True)
         try:
             values = design_ref.capture_reference(url, work, target)
@@ -618,29 +618,6 @@ class ProjectMixin:
         )
         if created:
             await self.process_stage("pending", created[0], repo)
-
-    async def kickoff_next_plan_item(self, repo: str, issue_number: int):
-        """작업 이슈가 QA에 들어가면 다음 차례의 착수(질문·기획서)를 미리 시작한다.
-        리뷰를 기다리는 동안 모델이 놀지 않게 한다 (test-4: QA 동안 다음 착수가 멈춰 있었다).
-        개발은 지금처럼 앞 작업이 끝난 뒤 start_next_plan_item이 시작한다(차례가 오기 전에는 개발로 넘어가지 않는다)"""
-        issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-        item = item_of(issue.get("body"))
-        if not item:
-            return
-        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
-        later = sorted(
-            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] > item[1]),
-            key=lambda pair: pair[0],
-        )
-        if not later:
-            return
-        nxt = later[0][1]
-        # 아직 대기에 있는 다음 차례만 미리 착수한다 (이미 착수·개발로 옮겨졌거나 진행 중이면 그대로 둔다)
-        if (_stage_label(nxt) or "pending") == "pending" and not self._is_active(repo, nxt["number"]):
-            # 라벨도 착수로 옮긴다: 그대로 두면 착수 질문을 하는 중에도 화면 대기 칸에 보였다 (wavve-copy #10)
-            await asyncio.to_thread(self.github.replace_label_group, repo, nxt["number"], "stage/", "stage/kickoff")
-            await self._broadcast_stage(nxt["number"], repo, "kickoff")
-            await self.process_stage("kickoff", nxt["number"], repo)
 
     async def start_next_plan_item(self, repo: str, closed_body: Optional[str], merged: bool = True):
         """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (이미 단계가 옮겨져 있으면 그 단계부터 이어 간다).
@@ -743,10 +720,8 @@ class ProjectMixin:
             await self.process_stage("pending", created[0], repo)
 
     async def recover_stages(self, repo: str) -> List[str]:
-        """복구 순찰: 닫힌 계획 이슈에서 작업이 모두 닫혔고 마지막 작업이 병합(자동 QA 통과)으로 끝났으면 다음 단계를 이어 간다.
+        """복구 순찰: 닫힌 계획 이슈에서 작업이 모두 닫혔고 마지막 작업이 병합으로 끝났으면 다음 단계를 이어 간다.
         병합 뒤 처리 중에 서버가 꺼지면 다음 단계 전환이 끊겼다 (계획 이슈는 닫혀 있어 열린 이슈 순찰이 보지 못했다)"""
-        import auto_qa
-
         everything = await asyncio.to_thread(self.github.get_issues, repo, "all")
         resumed: List[str] = []
         for plan in everything:
@@ -759,7 +734,7 @@ class ProjectMixin:
                 continue
             last = max(items, key=lambda i: i.get("closed_at") or "")
             comments = await asyncio.to_thread(self.github.get_comments, repo, last["number"])
-            if not any((c.get("body") or "").startswith(auto_qa.PASSED_HEADER) for c in comments):
+            if not any(has_header(c.get("body") or "", MERGED_HEADER) for c in comments):
                 continue
             # 실패가 되풀이돼도 순찰마다 실패 코멘트를 쌓지 않게 3번까지만 (이미 완성한 계획도 3번 뒤에는 읽지 않는다)
             if not self._take_attempt(repo, plan["number"], "next-stage"):

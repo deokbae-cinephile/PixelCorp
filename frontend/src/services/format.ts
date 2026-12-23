@@ -30,7 +30,7 @@ export const summaryLine = (text: string) => {
   return first.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
 };
 
-// 보드 칸(대기·기획·디자인·개발·종료)의 앵커 id. 현황판 칸을 누르면 여기로 이동한다
+// 보드 칸(대기·착수·개발·QA·종료)의 앵커 id. 현황판 칸을 누르면 여기로 이동한다
 export const stageAnchor = (stage: string) => `stage-${stage}`;
 
 // 걸린 시간(초)을 "1시간 5분", "12분 30초", "40초"처럼 적는다 (서버의 종료 코멘트와 같은 형식)
