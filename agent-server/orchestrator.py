@@ -182,6 +182,14 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         job = self._deliveries.get(key)
         if job is not None and not job.done():
             job.cancel()
+        # 돌고 있는 실행기(OpenCode 컨테이너)도 중간에 멈춘다 (실행기에 취소가 있을 때만)
+        import agent_runner
+        cancel = getattr(agent_runner, "cancel", None)
+        if cancel is not None:
+            try:
+                cancel(key)
+            except Exception as e:
+                logger.warning(f"실행기 취소 실패 (무시): {e}")
         try:
             self.cache.delete(issue_number, repo=repo)
         except Exception as e:

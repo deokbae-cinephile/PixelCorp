@@ -16,6 +16,7 @@ vi.mock('../services/api', async (importOriginal) => {
       createIssue: vi.fn(),
       updateStage: vi.fn().mockResolvedValue(undefined),
       updatePriority: vi.fn().mockResolvedValue(undefined),
+      startNextStage: vi.fn().mockResolvedValue(undefined),
       getIssueActivity: vi.fn().mockResolvedValue({
         comments: [{ user: 'bot', body: '🚚 PR #9을 올렸습니다.', created_at: '2026-12-14T06:00:00' }],
         pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'merged' }]
@@ -125,6 +126,17 @@ describe('StageBoard', () => {
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
     expect(screen.getByRole('region', { name: '상세 내용' })).toHaveTextContent('내용이 없습니다');
+  });
+
+  it('계획 이슈 상세 창에서 다음 단계를 시작하면 토스트로 알린다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [], next_stage_ready: true });
+    vi.mocked(api.startNextStage).mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    render(<Harness initial={baseIssues} />);
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    await user.click(await screen.findByRole('button', { name: '다음 단계 시작' }));
+    expect(api.startNextStage).toHaveBeenCalledWith('deokbae-cinephile/a', 2);
+    expect(await screen.findByText('a#2의 다음 단계를 시작했습니다.')).toBeInTheDocument();
   });
 
   it('카드 버튼 이름은 상세보기이다', () => {

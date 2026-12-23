@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { IssueDetailModal } from '../components/IssueDetailModal';
@@ -97,6 +97,40 @@ describe('IssueDetailModal 소요 시간과 멈춤', () => {
     expect(buttons).toHaveLength(2);
     await userEvent.setup().click(buttons[1]);
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('IssueDetailModal 다음 단계 시작', () => {
+  const plan = { id: 5, title: '[프로젝트 설정] 준비와 계획', stage: 'closed', repo: 'o/r', priority: '보통' as const, labels: [], body: '' };
+
+  it('손으로 종료해 멈춘 계획 이슈는 다음 단계 시작 버튼을 보이고, 누르는 동안 비활성이며 시작하면 감춘다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [], next_stage_ready: true });
+    let finish: (ok: boolean) => void = () => {};
+    const onStartNextStage = vi.fn(() => new Promise<boolean>(resolve => (finish = resolve)));
+    render(<IssueDetailModal issue={plan} stageName="종료" onClose={vi.fn()} onPriorityChange={vi.fn()} onStartNextStage={onStartNextStage} />);
+    const button = await screen.findByRole('button', { name: '다음 단계 시작' });
+    await userEvent.setup().click(button);
+    expect(onStartNextStage).toHaveBeenCalledWith(plan);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    finish(true);
+    await waitFor(() => expect(screen.queryByRole('button', { name: '다음 단계 시작' })).not.toBeInTheDocument());
+  });
+
+  it('시작하지 못하면 버튼을 다시 누를 수 있다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [], next_stage_ready: true });
+    render(<IssueDetailModal issue={plan} stageName="종료" onClose={vi.fn()} onPriorityChange={vi.fn()} onStartNextStage={vi.fn().mockResolvedValue(false)} />);
+    const button = await screen.findByRole('button', { name: '다음 단계 시작' });
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(button).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('멈춘 단계가 없으면 버튼을 보이지 않는다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [], next_stage_ready: false });
+    render(<IssueDetailModal issue={plan} stageName="종료" onClose={vi.fn()} onPriorityChange={vi.fn()} onStartNextStage={vi.fn()} />);
+    await screen.findByText('코멘트가 없습니다.');
+    expect(screen.queryByRole('button', { name: '다음 단계 시작' })).not.toBeInTheDocument();
   });
 });
 

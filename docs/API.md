@@ -17,6 +17,7 @@
 | `POST /api/update-stage` | 단계 변경(카드 끌기), 같은 단계면 다시 진행 |
 | `POST /api/update-priority` | 중요도 변경 |
 | `POST /api/projects` | 새 프로젝트 |
+| `POST /api/projects/next-stage` | 손으로 종료해 멈춘 단계 다음을 시작 |
 | `POST /api/onboarding` | 기존 저장소의 프로젝트 문서 작성만 시작 |
 | `GET /api/repos` | 계정의 저장소 목록 |
 | `GET·PUT /api/settings` | 역할별 모델·preset |
@@ -74,6 +75,10 @@
 - 응답 `{status, repo, issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈다.
 - Docker가 꺼졌거나 실행 이미지가 없으면 시작 전에 503으로 거부한다.
 
+### `POST /api/projects/next-stage`
+본문 `{repo, issue_id}`(계획 이슈 번호). 한 단계의 마지막 작업을 손으로 종료해 멈춘 계획 이슈에서, 마지막 작업이 병합으로 끝난 것처럼 다음 ROADMAP 단계(없으면 완성 알림)로 넘긴다(상세 창의 **다음 단계 시작**).
+- 멈춘 단계가 없거나(이미 다음 단계를 시작함) 시작하지 못하면 409.
+
 ### `GET /api/repos`
 `{repos: [{name, full_name, private, known}]}`. `known: false`면 등록 창의 이슈 탭이 레파지토리 양식을 함께 보인다.
 
@@ -101,11 +106,12 @@
 - `delivery_since` PR 감시 시작 시각, `github_remaining` 남은 GitHub 요청 수.
 
 ### `GET /api/issue-activity?repo=owner/repo&number=N`
-`{comments, pulls, created_at, closed_at, timeline, plan, design_spec, design_qa}`.
+`{comments, pulls, created_at, closed_at, timeline, plan, design_spec, design_qa, next_stage_ready}`.
 - `comments` 최근 5개, `pulls` 브랜치가 `agent/issue-<번호>-`인 PR.
 - `timeline`: `{total_seconds, stages: {pending, kickoff, waiting, design, development}, closed}`(초, `waiting`은 답을 기다린 시간, PR 감시는 `development`에 합침).
 - `plan` 최신 기획서, `design_spec` 최신 디자인 명세(없으면 빈 문자열).
 - `design_qa`: `{score, pass_score, target, diffs, images}`. 화면 대상이 pc면 데스크톱 그림만, mobile이면 모바일 그림만. 비교한 적이 없으면 `null`.
+- `next_stage_ready`: 손으로 종료해 멈춘 계획 이슈라 다음 단계를 시작할 수 있으면 `true`.
 
 ### `GET /api/design-qa/{owner}/{name}/{number}/{file}`
 `file`은 `reference-desktop.png`·`app-desktop.png`·`reference-mobile.png`·`app-mobile.png`만 받는다.

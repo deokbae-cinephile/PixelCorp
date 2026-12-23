@@ -47,6 +47,8 @@ PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
 ALL_DONE = "## 🎉 고도화까지 모든 단계를 마쳤어요"
 # 대표가 대시보드에서 다음 단계(2단계 MVP·3단계 고도화)를 시작하면 계획 이슈에 남기는 표식
 _STAGE_STARTED = re.compile(r"^## 🚀 (\d)단계 작업을 등록했어요")
+# 대표가 한 단계의 마지막 작업을 손으로 종료해 다음 단계를 만들지 않았다는 알림 (상세 창의 다음 단계 시작 버튼이 이 뒤에 보인다)
+STAGE_PAUSED = "## ⏸️ 이 단계의 작업을 모두 닫았어요"
 # 한 단계에서 만드는 작업 이슈 최대 수 (모든 단계 같은 기준. 2026-12-22 대표 결정: 풀스택은 작업이 더 많아 12 → 15)
 MAX_STAGE_ITEMS = 15
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
@@ -371,6 +373,15 @@ def next_stage(comment_heads: List[str], open_items: int, md: str) -> Optional[i
     return n if stage_section(md, n) else None
 
 
+def stage_paused(comment_heads: List[str]) -> bool:
+    """손으로 종료해 멈춘 단계가 있고, 그 뒤로 다음 단계·미룬 작업 등록이나 완성 알림이 없는지 (대표가 다음 단계를 시작할 수 있는지)"""
+    paused = [i for i, h in enumerate(comment_heads) if h.startswith(STAGE_PAUSED)]
+    if not paused:
+        return False
+    moved = [i for i, h in enumerate(comment_heads) if _STAGE_STARTED.match(h) or h.startswith((ALL_DONE, DEFERRED_STARTED))]
+    return paused[-1] > max(moved, default=-1)
+
+
 class ProjectMixin:
     """새 프로젝트 진행 (self.github, self.process_stage, self.create_onboarding_issue 등 Orchestrator의 속성을 쓴다)"""
 
@@ -686,8 +697,8 @@ class ProjectMixin:
         if not merged:
             await asyncio.to_thread(
                 self.github.add_comment, repo, plan_number,
-                "## ⏸️ 이 단계의 작업을 모두 닫았어요\n\n마지막 작업을 손으로 종료해 다음 단계는 시작하지 않았어요. "
-                "다음 단계는 그 단계의 마지막 작업이 병합으로 끝날 때만 자동으로 시작해요.",
+                f"{STAGE_PAUSED}\n\n마지막 작업을 손으로 종료해 다음 단계는 시작하지 않았어요. "
+                "이어 가려면 대시보드에서 이 이슈의 상세 창을 열고 **다음 단계 시작**을 눌러 주세요.",
             )
             return True
         # 목록이 늦게 바뀌어 막 만든 다음 단계 작업을 못 보고 또 만들지 않게 열린 작업 수를 함께 본다

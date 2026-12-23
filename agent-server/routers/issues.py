@@ -108,6 +108,26 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     return JSONResponse({"status": "success", "repo": repo, "issue": issue})
 
 
+@router.post("/api/projects/next-stage")
+async def start_next_stage(request: Request, api_key: str = Depends(verify_api_key)):
+    """손으로 종료해 멈춘 단계 다음을 대표가 시작한다: 마지막 작업이 병합으로 끝난 것처럼 다음 ROADMAP 단계(또는 완성)로 넘긴다"""
+    body = await common.read_json(request)
+    repo = body.get("repo")
+    issue_id = body.get("issue_id")
+    if not repo or "/" not in repo or not isinstance(issue_id, int):
+        raise HTTPException(status_code=400, detail="repo(owner/repo)와 issue_id는 필수입니다")
+    comments = await asyncio.to_thread(orchestrator.github.get_comments, repo, issue_id)
+    # 멈춤 알림 뒤에 이미 다음 단계를 등록했으면 또 만들지 않는다 (두 번 눌러도 한 번만)
+    if not project_flow.stage_paused([c.get("body") or "" for c in comments]):
+        raise HTTPException(status_code=409, detail="손으로 종료해 멈춘 단계가 없어요")
+    # 실패하면 _finish_stage가 계획 이슈에 사유 코멘트를 남기고 False를 돌려준다
+    if not await orchestrator._finish_stage(repo, issue_id, merged=True):
+        raise HTTPException(status_code=409, detail="다음 단계를 시작하지 못했어요. 계획 이슈의 코멘트를 확인해 주세요")
+    await manager.broadcast({"type": "issue_updated", "issue_id": issue_id, "repo": repo})
+    logger.info("다음 단계 시작 (대표)", repo=repo, issue=issue_id)
+    return JSONResponse({"status": "success", "repo": repo, "issue_id": issue_id})
+
+
 @router.post("/api/onboarding")
 async def start_onboarding(request: Request, api_key: str = Depends(verify_api_key)):
     """새 프로젝트 온보딩 시작: 저장소 루트 AGENTS.md를 바탕으로 이슈 3개를 순서대로 진행한다"""
@@ -375,6 +395,8 @@ async def get_issue_activity(repo: str, number: int, api_key: str = Depends(veri
         marks = activity.pop("marks", [])
         activity["timeline"] = durations.timeline(activity.get("created_at"), activity.get("closed_at"), marks)
         activity["design_qa"] = _design_qa(repo, number)
+        # 손으로 종료해 멈춘 계획 이슈면 상세 창에 다음 단계 시작 버튼을 보인다
+        activity["next_stage_ready"] = project_flow.stage_paused([m.get("body") or "" for m in marks])
         return activity
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"진행 기록 조회 실패: {e}")
