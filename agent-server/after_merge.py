@@ -70,7 +70,7 @@ class AfterMergeMixin:
 
     def _start_after_merge(self, repo: str, issue_number: int, body: Optional[str], merge_sha: str = "",
                            external: bool = False, deployed: bool = True):
-        """병합 뒤 처리를 백그라운드로 시작한다 (PR 감시와 같은 목록에 올려 순찰·비서가 작업 중으로 본다).
+        """병합 뒤 처리를 백그라운드로 시작한다 (PR 감시와 같은 목록에 올려 순찰·현황이 작업 중으로 본다).
         external: 서버가 병합했는지 알 수 없음, deployed: 릴리스와 배포 코멘트까지 끝났음"""
         key = self.issue_key(repo, issue_number)
         work = self._finish_after_merge(repo, issue_number, body, merge_sha, external) if deployed \

@@ -4,7 +4,7 @@ export const displayRepo = (repo: string) => repo.slice(repo.indexOf('/') + 1);
 // 이슈를 가리키는 이름: "저장소#번호" (예: PixelCorp#91). 저장소가 달라도 번호가 겹치지 않게 한다
 export const issueRef = (repo: string, id: number) => `${displayRepo(repo)}#${id}`;
 
-// 비서 알림을 누르면 이동할 화면 위치의 id (저장소 이름의 / 는 id에 쓰지 않도록 --로 바꾼다)
+// 현황판·지금 하는 일을 누르면 이동할 화면 위치의 id (저장소 이름의 / 는 id에 쓰지 않도록 --로 바꾼다)
 export const issueAnchor = (repo: string, id: number) => `issue-${repo.replace('/', '--')}-${id}`;
 export const repoAnchor = (repo: string) => `repo-${repo.replace('/', '--')}`;
 export const KICKOFF_ANCHOR = 'kickoff-panel';

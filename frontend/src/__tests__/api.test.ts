@@ -43,12 +43,6 @@ describe('api 응답 검증', () => {
     expect(failedRepos).toEqual(['o/y', 'o/x']);
   });
 
-  it('점검 결과에 화면이 모르는 칸(head_sha 등)이 늘어도 받는다', async () => {
-    const repo = { repo: 'o/r', url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: null, level: '정상', findings: [], head_sha: 'abc123' };
-    mockFetch({ checked_at: '', repos: [repo] });
-    expect((await api.getRepoHealth()).repos[0].repo).toBe('o/r');
-  });
-
   it('서버 오류 사유(detail)를 메시지에 담는다', async () => {
     mockFetch({ detail: '유효하지 않은 우선순위입니다' }, { ok: false, status: 400 });
     await expect(api.updatePriority('o/r', 1, '높음')).rejects.toThrow('유효하지 않은 우선순위입니다');

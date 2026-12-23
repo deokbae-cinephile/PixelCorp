@@ -365,7 +365,7 @@ describe('IssueModal', () => {
     expect(toolNames()).toEqual(['Vitest', 'Playwright', 'Histoire']);
     // 제목 하나 아래 목록으로, 도구 이름 뒤에 왜 넣는지 보인다 (요약 줄을 따로 두지 않는다)
     const items = within(screen.getByRole('list', { name: '함께 넣는 도구' })).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('Vitest: 함수·컴포넌트를 빠르게 검사하는 단위 테스트');
+    expect(items[0]).toHaveTextContent('- Vitest: 함수·컴포넌트를 빠르게 검사하는 단위 테스트');
     expect(items[2]).toHaveTextContent('Histoire: Vue 컴포넌트를 따로 띄워 보고 문서로 남김');
     expect(screen.queryByText(/함께 넣는 도구:/)).not.toBeInTheDocument();
   });

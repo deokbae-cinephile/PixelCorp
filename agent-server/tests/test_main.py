@@ -404,6 +404,16 @@ def test_repo_list_marks_known_repos(client, auth_headers):
     assert [r["known"] for r in res.json()["repos"]] == [True, False]
 
 
+def test_repo_list_hides_app_repo(client, auth_headers):
+    """이 대시보드 자신의 저장소(프로젝트 폴더 이름)는 이슈 등록 목록에 넣지 않는다"""
+    import app_name
+    own = app_name.folder()
+    repos = [{"name": own, "full_name": f"o/{own}", "private": False}, {"name": "b", "full_name": "o/b", "private": False}]
+    with patch("main.orchestrator.github.get_repos", return_value=repos):
+        res = client.get("/api/repos", headers=auth_headers)
+    assert [r["name"] for r in res.json()["repos"]] == ["b"]
+
+
 def test_status_reports_llm_and_orchestrator_state(client, auth_headers):
     """비서용 현황은 LLM 상태와 실행 중·대기·PR 감시 작업을 함께 돌려준다"""
     import main

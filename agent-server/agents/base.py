@@ -40,14 +40,14 @@ def load_skill(name: str, section: str = "지침") -> str:
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
 
-    # 설정 창의 역할 이름: v2.0.0부터 에이전트는 개발자 하나다
+    # 모델 설정의 역할 이름: v2.0.0부터 에이전트는 개발자 하나다
     ROLE = "developer"
 
     def __init__(self, llm_client, github_client):
         self.llm = llm_client
         self.github = github_client
 
-    # 모델·preset은 쓸 때마다 설정을 읽는다: PR 감시가 몇 시간 이어지는 동안 설정 창에서 바꿔도 다음 요청부터 반영된다
+    # 모델·preset은 쓸 때마다 설정을 읽는다: PR 감시가 몇 시간 이어지는 동안 설정이 바뀌어도 다음 요청부터 반영된다
     @property
     def model(self) -> str:
         import settings
@@ -67,7 +67,7 @@ class BaseAgent(ABC):
             os.getenv("DEVELOPMENT_MODEL")
             or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL")
-            # 기본값은 설정 창과 같은 곳(settings.DEFAULT_MODEL)에서 가져온다 (두 곳이 달라 설치되지 않은 모델을 부를 수 있었다)
+            # 기본값은 설정과 같은 곳(settings.DEFAULT_MODEL)에서 가져온다 (두 곳이 달라 설치되지 않은 모델을 부를 수 있었다)
             or settings.DEFAULT_MODEL
         )
     

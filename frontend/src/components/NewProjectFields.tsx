@@ -134,6 +134,7 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
             {tools.map(tool => (
               <li key={tool}>
                 {/* 도구 이름은 굵게, 이름 중간에서 줄이 바뀌지 않게 */}
+                <span aria-hidden="true">- </span>
                 <strong className="font-semibold text-crt-fg whitespace-nowrap">{tool}</strong>: {TOOL_REASONS[tool]}
               </li>
             ))}

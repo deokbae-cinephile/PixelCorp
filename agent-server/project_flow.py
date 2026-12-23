@@ -345,6 +345,18 @@ def deferred_items(comment_heads: List[str]) -> Tuple[int, List[Tuple[str, str]]
     return 0, []
 
 
+def ordinal(n: int) -> str:
+    """몇 번째를 우리말로: 첫 번째, 두 번째, … (100부터는 숫자 그대로)"""
+    if n == 1:
+        return "첫 번째"
+    if n >= 100:
+        return f"{n}번째"
+    tens, ones = divmod(n, 10)
+    word = ("", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔")[tens] + \
+        ("", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉")[ones]
+    return f"{'스무' if n == 20 else word} 번째"
+
+
 def item_stage(body: Optional[str]) -> Optional[int]:
     """작업 이슈가 몇 단계 작업인지 (2단계부터 본문에 "계획 N단계의"가 붙는다). 작업 이슈가 아니면 None"""
     if not item_of(body):
@@ -643,7 +655,7 @@ class ProjectMixin:
                 result.append(same)
                 continue
             order += 1
-            where = f"#{plan_number} 계획의 {order}번째 작업" if n == 1 else f"#{plan_number} 계획 {n}단계의 {k}번째 작업"
+            where = f"#{plan_number} 계획의 {ordinal(order)} 작업" if n == 1 else f"#{plan_number} 계획 {n}단계의 {ordinal(k)} 작업"
             body = f"<!-- plan-item: parent={plan_number} order={order} -->\n{desc}\n\n{where}"
             result.append(await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"]))
         return result

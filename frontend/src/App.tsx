@@ -1,27 +1,28 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { PullToRefresh } from './components/PullToRefresh';
 import { StageBoard } from './components/StageBoard';
 import { IssueModal } from './components/IssueModal';
-import { SettingsModal } from './components/SettingsModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
 import { NowWorking } from './components/NowWorking';
 import { KickoffPanel } from './components/KickoffPanel';
-import { Secretary } from './components/Secretary';
-import type { AlertTarget } from './services/secretary';
 import { displayRepo, issueAnchor } from './services/format';
 import { fastScrollIntoView, fastScrollTo } from './services/scroll';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
-import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { applyWsMessage, needsIssueReload } from './services/wsMessages';
 
 // v4.0.0: 현황·점검 탭과 Swiper를 없애고 화면 하나(현황판·지금 하는 일·착수 질문·보드)로 둔다
 function App() {
-  // 비서 알림·현황판이 가리키는 곳으로 스크롤하고 초점과 잠깐 강조를 준다
-  const navigate = (target: AlertTarget) => {
-    const el = document.getElementById(target.anchor);
+  // 현황판·지금 하는 일·착수 질문이 가리키는 곳으로 스크롤하고 초점과 잠깐 강조를 준다
+  const navigate = (anchor: string) => {
+    const el = document.getElementById(anchor);
     if (!el) return;
+    // 접힌 칸·저장소 묶음 안의 카드는 펼친 뒤 이동한다
+    for (let box = el.closest('details'); box; box = box.parentElement?.closest('details') ?? null) box.open = true;
+    // 칸 자체로 이동하면 그 칸을 펼친다
+    el.querySelector<HTMLDetailsElement>(':scope > details')?.setAttribute('open', '');
     fastScrollIntoView(el);
     el.focus({ preventScroll: true });
     el.classList.add('nav-target');
@@ -116,7 +117,7 @@ function App() {
     };
   }, [loadIssues]);
 
-  // 전부 다시 읽기: 이슈 목록을 바로 읽고, 현황·착수 질문·비서도 새로 읽게 알린다 (모르는 알림 종류라 목록은 그대로 둔다)
+  // 전부 다시 읽기: 이슈 목록을 바로 읽고, 현황·착수 질문도 새로 읽게 알린다 (모르는 알림 종류라 목록은 그대로 둔다)
   const reloadAll = useCallback(async () => {
     window.dispatchEvent(new CustomEvent('ws-message', { detail: { type: 'refresh' } }));
     await loadIssues();
@@ -145,11 +146,6 @@ function App() {
     await reloadAll();
     setRetrying(false);
   };
-
-  const pullContentRef = useRef<HTMLDivElement>(null);
-  const pullIndicatorRef = useRef<HTMLDivElement>(null);
-  const { armed, refreshing } = usePullToRefresh(reloadAll, pullContentRef, pullIndicatorRef);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   // 목록을 다 읽지 못했을 때의 안내와 다시 시도 버튼
   const failure = loadFailed
@@ -185,29 +181,8 @@ function App() {
           </div>
         </header>
 
-        <p role="status" className="sr-only">
-          {refreshing ? '목록을 새로 읽는 중입니다' : ''}
-        </p>
-
-        {/* 당겨서 새로고침: 내용 전체가 손가락을 따라 내려오고(transform), 그 위 헤더 밑에 숨어 있던 안내가 드러난다 */}
-        <div ref={pullContentRef} data-testid="pull-content" className="relative flex-1 flex flex-col will-change-transform">
-          <div
-            ref={pullIndicatorRef}
-            aria-hidden="true"
-            className="absolute inset-x-0 -top-14 h-14 flex items-center justify-center gap-2 text-sm text-crt-fg opacity-0"
-          >
-            {refreshing ? (
-              // 읽는 동안 도는 표시 (동작 줄이기면 멈춘다)
-              <span className="inline-block w-4 h-4 border-2 border-crt-fg border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
-            ) : (
-              // 당긴 만큼 돌고, 문턱을 넘으면 위를 향한다
-              <span className="inline-block glow" style={{ transform: armed ? 'rotate(180deg)' : 'rotate(min(var(--pull-turn, 0deg), 170deg))', transition: 'transform 160ms ease-out' }}>
-                ↓
-              </span>
-            )}
-            <span>{refreshing ? '새로 읽는 중...' : armed ? '놓으면 새로 읽어요' : '당겨서 새로고침'}</span>
-          </div>
-        {/* 하단 고정 비서·설정(56px 두 개)과 버튼이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
+        <PullToRefresh onRefresh={reloadAll}>
+        {/* 하단 고정 버튼(56px)이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
         {!hasList && !loadFailed ? (
           // 처음 불러오는 동안은 헤더 아래 전체를 불러오는 중 화면으로 (현황판의 '-'가 0건처럼 보이지 않게)
           <main className="flex-1 flex flex-col items-center justify-center gap-3 pb-36 min-h-[60dvh]">
@@ -223,12 +198,12 @@ function App() {
         <main className="flex-1 pb-36">
           {loadNotice}
           {/* 현황판: 대기 · 착수 · 개발 · QA · 종료 이슈 수, 누르면 그 칸으로 이동 */}
-          <AgentSummary issues={issues} onSelect={anchor => navigate({ anchor })} />
+          <AgentSummary issues={issues} onSelect={navigate} />
           {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
-          <NowWorking onOpenIssue={(repo, id) => navigate({ anchor: issueAnchor(repo, id) })} />
+          <NowWorking onOpenIssue={(repo, id) => navigate(issueAnchor(repo, id))} />
 
           {/* 착수 질문: 개발자가 대표의 답을 기다리는 질문 (있을 때만 표시) */}
-          <KickoffPanel onOpenIssue={(repo, id) => navigate({ anchor: issueAnchor(repo, id) })} />
+          <KickoffPanel onOpenIssue={(repo, id) => navigate(issueAnchor(repo, id))} />
 
           {/* 칸반 보드 */}
           <div className="px-4 py-6 sm:px-6 lg:px-8">
@@ -238,42 +213,33 @@ function App() {
           </div>
         </main>
         )}
-        </div>
+        </PullToRefresh>
 
-        {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기 */}
+        {/* 맨 위로 버튼 (우측 하단) */}
         {showScrollTop && (
           <button
             type="button"
             onClick={scrollToTop}
             className="fixed right-4 sm:right-6 lg:right-8 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
-            style={{ bottom: 'calc(1rem + 3.5rem + 0.5rem + env(safe-area-inset-bottom, 0px))' }}
+            style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
             aria-label="맨 위로"
           >
             ↑
           </button>
         )}
 
-        {/* 플로팅 버튼 (우측 하단): 형광 투명색 바탕, safe area 대응 */}
+        {/* 이슈 등록 버튼 (좌측 하단): 형광 투명색 바탕, safe area 대응 */}
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="fixed right-4 sm:right-6 lg:right-8 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
+          className="fixed left-4 sm:left-6 lg:left-8 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
           style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
           aria-label="이슈 등록"
         >
           +
         </button>
 
-        {/* 비서 (좌측 하단 고정)와 그 아래 설정 버튼 */}
-        <Secretary
-          issues={issues}
-          wsDown={ws.gaveUp}
-          onNavigate={navigate}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-        />
-
         <IssueModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
-        <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
       </div>
     </ErrorBoundary>
   );

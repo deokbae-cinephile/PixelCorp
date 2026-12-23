@@ -51,7 +51,6 @@ def test_design_doc_uses_the_developer_model(monkeypatch):
     """v2.0.0: 디자인 기준도 개발자가 쓴다 (옛 DESIGNER_MODEL은 보지 않는다)"""
     monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-test")
     monkeypatch.setenv("DESIGNER_MODEL", "designer-test")
-    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
     assert design_doc.model() == "qwen-test"
 
 

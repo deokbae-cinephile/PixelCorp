@@ -71,6 +71,22 @@ function CardSummary({ issue, saving = false }: { issue: Issue; saving?: boolean
   );
 }
 
+// 접고 펼 수 있음을 보이는 꺾쇠 (열리면 뒤집힌다. 열림 상태 클래스는 쓰는 곳에서 넘긴다)
+function Chevron({ className }: { className: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`w-4 h-4 shrink-0 text-crt-dim transition-transform motion-reduce:transition-none ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
 interface ColumnProps {
   id: string;
   name: string;
@@ -90,21 +106,25 @@ function Column({ id, name, count, children }: ColumnProps) {
       className={`flex flex-col transition-colors ${isDropTarget ? 'bg-crt-line/20 border-2 border-crt-fg' : ''}`}
       data-stage={id}
     >
-      <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
-        <div className="flex items-center gap-2">
+      {/* 칸 여닫기: 기본은 펼침. 접어도 칸 전체가 카드를 놓는 영역이다 */}
+      <details open className="group/column flex-1">
+        <summary className="flex items-center justify-between gap-2 min-h-[44px] mb-4 pb-2 border-b-2 border-crt-line cursor-pointer list-none [&::-webkit-details-marker]:hidden">
           <h2 className="font-semibold text-base">{name}</h2>
+          <span className="flex items-center gap-2">
+            <span className="text-crt-dim text-sm">{count === 0 ? '-' : count}</span>
+            <Chevron className="group-open/column:rotate-180" />
+          </span>
+        </summary>
+        <div data-stage={id}>
+          {count === 0 ? (
+            <div className="text-center text-crt-dim py-8">
+              <p>이슈가 없습니다</p>
+            </div>
+          ) : (
+            children
+          )}
         </div>
-        <span className="text-crt-dim text-sm">{count === 0 ? '-' : count}</span>
-      </div>
-      <div className="flex-1" data-stage={id}>
-        {count === 0 ? (
-          <div className="text-center text-crt-dim py-8">
-            <p>이슈가 없습니다</p>
-          </div>
-        ) : (
-          children
-        )}
-      </div>
+      </details>
     </div>
   );
 }
@@ -121,7 +141,7 @@ function Card({ issue, saving, onOpen }: CardProps) {
   return (
     <div
       ref={ref}
-      // 비서 알림에서 이 카드로 이동할 수 있게 id를 두고, 이동하면 초점을 받는다
+      // 현황판·지금 하는 일에서 이 카드로 이동할 수 있게 id를 두고, 이동하면 초점을 받는다
       id={issueAnchor(issue.repo, issue.id)}
       tabIndex={-1}
       className={`p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
@@ -311,16 +331,7 @@ export function StageBoard({ issues, setIssues }: StageBoardProps) {
                     {/* 기본 삼각형 표시를 없애고(list-none) 오른쪽 꺾쇠가 열림 상태에 따라 돌아가게 한다 */}
                     <summary className="px-3 py-2 min-h-[44px] flex items-center justify-between gap-2 cursor-pointer text-sm list-none [&::-webkit-details-marker]:hidden">
                       <span>{displayRepo(repo)} ({list.length})</span>
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                        className="w-4 h-4 shrink-0 text-crt-dim transition-transform group-open:rotate-180 motion-reduce:transition-none"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M6 9l6 6 6-6" />
-                      </svg>
+                      <Chevron className="group-open:rotate-180" />
                     </summary>
                     <div className="p-2">{list.map(renderCard)}</div>
                   </details>

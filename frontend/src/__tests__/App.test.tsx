@@ -7,29 +7,14 @@ import { api, issueCache, type ApiIssue, type IssueList } from '../services/api'
 // 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
 vi.mock('../services/api', () => ({
   PRIORITIES: ['높음', '보통', '낮음'],
-  HEALTH_LEVELS: ['심각', '경고', '주의', '정상'],
   // 보관한 이슈 목록이 없는 첫 방문 상태로 둔다
   issueCache: { read: () => null, write: vi.fn() },
   api: {
     getIssues: vi.fn().mockResolvedValue({ issues: [], failedRepos: [] }),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
-    getRepoHealth: vi.fn().mockResolvedValue({
-      checked_at: '2026-12-15T01:00:00Z',
-      repos: [
-        {
-          repo: 'acme/movie-app', url: 'https://github.com/acme/movie-app', version: '0.1.0', release: 'v0.1.0',
-          open_pull_count: 0, latest_pull: { number: 9, title: '프로젝트 시작', url: 'https://github.com/x/pull/9', state: 'merged', created_at: '' },
-          ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패 (frontend)' }]
-        }
-      ]
-    }),
     getRepos: vi.fn().mockResolvedValue([]),
     getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getIssueActivity: vi.fn().mockResolvedValue({ comments: [], pulls: [] }),
-    getSettings: vi.fn().mockResolvedValue({
-      roles: { developer: { model: 'q', preset: 'p' } },
-      models: ['q'], presets: ['p'], defaults: { model: 'q', preset: 'p' }
-    }),
     createIssue: vi.fn(),
     updateStage: vi.fn()
   }
@@ -84,13 +69,37 @@ describe('App', () => {
     expect(screen.getByRole('banner')).toHaveClass('sticky', 'top-0');
   });
 
-  it('탭 없이 한 화면에 현황판과 보드를 보이고, 비서 아래 설정 버튼으로 설정 창을 연다', async () => {
+  it('탭·비서·설정 없이 한 화면에 현황판과 보드를 보인다', async () => {
+    render(<App />);
+    expect(await screen.findByRole('region', { name: '현황판' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^비서/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '설정' })).not.toBeInTheDocument();
+  });
+
+  it('이슈 등록 버튼은 좌측 하단, 맨 위로 버튼은 우측 하단에 고정한다', () => {
+    render(<App />);
+    act(() => {
+      Object.defineProperty(window, 'scrollY', { value: 500, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(screen.getByRole('button', { name: '이슈 등록' })).toHaveClass('fixed', 'left-4');
+    expect(screen.getByRole('button', { name: '맨 위로' })).toHaveClass('fixed', 'right-4');
+    act(() => {
+      Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    });
+  });
+
+  it('칸은 접고 펼 수 있고, 현황판에서 그 칸을 누르면 다시 펼친다', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(await screen.findByRole('region', { name: '현황판' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '설정' }));
-    expect(await screen.findByRole('dialog', { name: '설정' })).toBeInTheDocument();
+    const heading = await screen.findByRole('heading', { level: 2, name: '개발' });
+    const column = heading.closest('details');
+    expect(column).toHaveAttribute('open');
+    await user.click(heading);
+    expect(column).not.toHaveAttribute('open');
+    await user.click(screen.getByRole('button', { name: /^개발 \d+,/ }));
+    expect(column).toHaveAttribute('open');
   });
 });
 

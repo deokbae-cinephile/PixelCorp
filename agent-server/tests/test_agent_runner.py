@@ -219,26 +219,19 @@ def test_config_sends_required_preset_in_every_request(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
     settings = agent_runner.opencode_config("q")["providers"]["lmstudio"]["settings"]
     assert settings["extraBody"] == {"preset": "Qwen4 35B A3B"}
-    # v4.0.0: 정하지 않아도 기본 preset을 싣고, 설정 창에서 고른 역할 preset이 먼저다
+    # v4.0.0: 정하지 않아도 기본 preset을 싣는다
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
-    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
     assert agent_runner.opencode_config("q")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "Qwen4 35B A3B"}
 
 
-def test_역할_설정의_preset을_요청에_싣는다(monkeypatch, tmp_path):
+def test_env의_preset을_화면_작업과_디자인_기준에도_싣는다(monkeypatch, tmp_path):
     import json
-    path = tmp_path / "settings.json"
-    # 에이전트는 개발자 하나라 디자인 기준 작성도 개발자 preset을 싣는다 (옛 designer 설정은 쓰지 않는다)
-    path.write_text(json.dumps({"developer": {"preset": "빠른 개발"}, "designer": {"preset": "디자인"}}), encoding="utf-8")
-    monkeypatch.setenv("SETTINGS_FILE", str(path))
-    # 두 preset이 LM Studio에 있어야 싣는다 (없는 preset은 요청이 거절돼 싣지 않는다)
-    presets = tmp_path / "presets"
-    presets.mkdir()
-    for name in ("빠른 개발", "디자인"):
-        (presets / f"{name}.preset.json").write_text(json.dumps({"name": name}), encoding="utf-8")
-    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(presets))
-    assert agent_runner.opencode_config("q", "screen")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "빠른 개발"}
-    assert agent_runner.opencode_config("q", "design-doc")["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "빠른 개발"}
+    # preset이 LM Studio에 있어야 싣는다 (없는 preset은 요청이 거절돼 싣지 않는다)
+    (tmp_path / "q.preset.json").write_text(json.dumps({"name": "빠른 개발"}), encoding="utf-8")
+    monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path))
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "빠른 개발")
+    for purpose in ("screen", "design-doc"):
+        assert agent_runner.opencode_config("q", purpose)["providers"]["lmstudio"]["settings"]["extraBody"] == {"preset": "빠른 개발"}
 
 
 def test_problems_reports_docker_down_and_missing_images(monkeypatch):

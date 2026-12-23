@@ -28,24 +28,6 @@ async function mockApi(page: Page) {
         // 이슈 등록(POST)은 만든 번호를 돌려준다
         if (route.request().method() === 'POST') return json({ status: 'success', issue: { number: 3, title: '', body: '' } });
         return json({ issues: ISSUES, repos: ['acme/movie'] });
-      case '/api/settings':
-        return json({
-          roles: {
-            developer: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' }
-          },
-          models: ['qwen4-35b-a3b-mlx', 'gemma-4-26b'],
-          presets: ['Qwen4 35B A3B', 'Gemma 4'],
-          defaults: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' }
-        });
-      case '/api/repo-health':
-        return json({
-          checked_at: '2026-12-15T01:00:00Z',
-          repos: [{
-            repo: 'acme/movie', url: 'https://github.com/acme/movie', version: '0.1.0', release: 'v0.1.0',
-            open_pull_count: 1, latest_pull: null, ci: 'none', level: '경고',
-            findings: [{ level: '경고', text: 'main 브랜치에 CI 검사가 없습니다' }]
-          }]
-        });
       default:
         return json({});
     }
@@ -108,41 +90,19 @@ test('처음 보는 저장소를 고르면 레파지토리 설정 양식이 나�
   await expect(dialog.getByRole('radio', { name: 'vanilla-extract' })).toBeVisible();
 });
 
-test('비서를 누르면 알림이 열리고 Escape로 닫힌다', async ({ page }) => {
-  const button = page.getByRole('button', { name: /^비서/ });
-  await button.click();
-  await expect(page.getByRole('region', { name: '비서 알림' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: '비서 알림' })).toBeHidden();
-  await expect(button).toBeFocused();
-});
-
 test('탭 없이 한 화면이고, 현황판의 단계를 누르면 보드의 그 칸으로 이동한다', async ({ page }) => {
   await expect(page.getByRole('tab')).toHaveCount(0);
   await page.getByRole('button', { name: /^종료 1,/ }).click();
   await expect(page.locator('#stage-closed')).toBeFocused();
 });
 
-test('비서의 점검 알림에서 바로 이슈를 등록한다', async ({ page }) => {
-  await page.getByRole('button', { name: /^비서/ }).click();
-  const panel = page.getByRole('region', { name: '비서 알림' });
-  const request = page.waitForRequest(r => r.url().endsWith('/api/issues') && r.method() === 'POST');
-  await panel.getByRole('button', { name: 'main 브랜치에 CI 검사가 없습니다: 이슈 등록' }).click();
-  const body = (await request).postDataJSON();
-  expect(body).toMatchObject({ repo: 'acme/movie', title: '[점검] main 브랜치에 CI 검사가 없습니다', priority: '보통' });
-  await expect(panel.getByText('등록됨 movie#3')).toBeVisible();
+test('칸을 접으면 카드가 숨고, 현황판에서 누르면 다시 펼쳐진다', async ({ page }) => {
+  const card = page.getByRole('button', { name: '이슈 movie#1 상세보기' });
+  await page.getByRole('heading', { level: 2, name: '개발' }).click();
+  await expect(card).toBeHidden();
+  await page.getByRole('button', { name: /^개발 1,/ }).click();
+  await expect(card).toBeVisible();
 });
-
-test('비서 아래 설정에서 개발자의 모델과 preset을 고른다', async ({ page }) => {
-  await page.getByRole('button', { name: '설정' }).click();
-  const dialog = page.getByRole('dialog', { name: '설정' });
-  await expect(dialog.getByRole('group', { name: '개발자' })).toBeVisible();
-  await dialog.getByLabel('Preset').selectOption('Gemma 4');
-  const request = page.waitForRequest(r => r.url().endsWith('/api/settings') && r.method() === 'PUT');
-  await dialog.getByRole('button', { name: '저장' }).click();
-  expect((await request).postDataJSON().roles.developer.preset).toBe('Gemma 4');
-});
-
 
 test.describe('모바일', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -190,10 +150,4 @@ test.describe('모바일', () => {
     await expect(dialog).toBeHidden();
   });
 
-  test('비서 알림 목록도 뒤로가기로 닫힌다', async ({ page }) => {
-    await page.getByRole('button', { name: /^비서/ }).tap();
-    await expect(page.getByRole('region', { name: '비서 알림' })).toBeVisible();
-    await page.goBack();
-    await expect(page.getByRole('region', { name: '비서 알림' })).toBeHidden();
-  });
 });

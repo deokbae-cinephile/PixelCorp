@@ -5,7 +5,7 @@ type PopupHistoryState = { popup?: string } | null;
 const currentPopup = () => (window.history.state as PopupHistoryState)?.popup;
 
 // 팝업 기록을 오가는 동안에는 브라우저 스크롤 복원을 끈다.
-// 켜 두면 닫을 때 부르는 history.back()이 스크롤을 열기 전 위치로 되돌려, 비서 알림으로 이동한 위치가 풀린다
+// 켜 두면 닫을 때 부르는 history.back()이 스크롤을 열기 전 위치로 되돌려, 다른 곳으로 이동한 위치가 풀린다
 let heldCount = 0;
 let savedRestoration: ScrollRestoration = 'auto';
 const holdScroll = () => {
@@ -57,7 +57,7 @@ export function useBackToClose(isOpen: boolean, onClose: () => void) {
           releaseScroll();
           return;
         }
-        // 팝업이 열린 동안 바뀐 주소(예: 비서 알림으로 점검 탭 이동 → #inspect)는 기록을 뺀 뒤에도 유지한다
+        // 팝업이 열린 동안 바뀐 주소는 기록을 뺀 뒤에도 유지한다
         const urlAtClose = window.location.href;
         window.addEventListener(
           'popstate',

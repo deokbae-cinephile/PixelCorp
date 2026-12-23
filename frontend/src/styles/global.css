@@ -327,7 +327,7 @@ body::after {
   text-shadow: var(--glow-strong);
 }
 
-/* 비서 알림으로 이동한 카드를 잠깐 강조한다 (2초 뒤 App이 클래스를 뗀다) */
+/* 현황판·지금 하는 일에서 이동한 카드를 잠깐 강조한다 (2초 뒤 App이 클래스를 뗀다) */
 .nav-target {
   outline: 3px solid var(--phosphor);
   outline-offset: 4px;

@@ -119,7 +119,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         # 진행 중인 PR 감시(QA 단계의 CI·리뷰 반영·병합) 작업. 이슈당 하나만 둔다
         self._deliveries: Dict[str, asyncio.Task] = {}
-        # PR 감시를 시작한 시각 (비서가 오래 걸리는 감시를 알린다)
+        # PR 감시를 시작한 시각 (현황에 함께 보낸다)
         self._delivery_since: Dict[str, float] = {}
         # 새 프로젝트 준비(뼈대·문서·디자인 기준·ROADMAP)를 진행 중인 계획 이슈 (현황에서 PR 감시와 구분해 보여 준다)
         self._preparing: set = set()
@@ -138,7 +138,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         # 다음 단계(또는 남은 1단계 작업)를 만드는 중인 계획 이슈: 순찰과 병합 뒤 처리가 겹쳐 두 번 만들지 않게
         self._finishing_stages: Set[str] = set()
 
-        # 지금 실행 중인 작업과 시작 시각 (대시보드 비서가 멈춤·지연을 판단하는 데 쓴다)
+        # 지금 실행 중인 작업과 시작 시각 (대시보드의 지금 하는 일에 쓴다)
         self._current: Optional[Dict[str, Any]] = None
         # 지금 실행 중인 에이전트
         self._current_agent: Any = None
@@ -308,7 +308,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                     finally:
                         self._current = None
                         self._current_agent = None
-                        # 실패해도 대기열 표시를 지운다 (남으면 같은 작업을 다시 시작해도 "중복"으로 무시되고, 비서도 멈춤을 모른다)
+                        # 실패해도 대기열 표시를 지운다 (남으면 같은 작업을 다시 시작해도 "중복"으로 무시되고, 현황에도 계속 남는다)
                         # 도는 사이 카드를 옮겨 같은 작업이 새로 줄을 섰으면 그 표시는 둔다
                         if not any(t.key() == task.key() for t in self.task_queue._items):
                             self._queued_tasks.discard(task.key())
