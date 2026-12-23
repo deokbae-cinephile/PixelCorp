@@ -82,7 +82,7 @@
 - 화면 작업은 브라우저가 든 이미지(`pixelcorp-designer`)에서 돌고, 레퍼런스를 직접 열어 캡처·분석한 뒤 구현한다. 나머지는 `pixelcorp-agent` 이미지에서 돈다. 둘 다 JDK 21이 들어 있다.
 - **헤맴 바로잡기**: 실행 기록에서 라이브러리 소스 뒤지기, 서식 비교 반복, 셸 `curl`·`wget`으로 웹 조회, 같은 실패 반복, 오래 안 고침을 보면 바로잡는 지시를 보낸다(최대 4번, 같은 이유는 10분 뒤 다시). 제한 시간의 4분의 3에는 이와 상관없이 마무리 지시를 한 번 보낸다.
 - **E2E**: 개발자는 E2E 테스트 파일만 쓰고 실행은 CI에 맡긴다. CI의 E2E 실패를 고칠 때만 한 번 실행해 확인한다.
-- **푸시 전 검사**: Docker 안에서 CI와 같은 검사(설치·lint·typecheck·test·build, Java면 `./gradlew build`·`./mvnw verify`)를 돌리고, 실패하면 모델이 고친다(최대 2번, 한 번에 20분, 처음 지시 대신 검사 출력·바뀐 파일·앞 실행 요약만 준다). 시간이 다 돼 끊긴 실행도 고친 것을 버리지 않고 이 검사로 넘긴다. 서식 검사 실패·`ERR_PNPM_IGNORED_BUILDS`·잠금 파일 불일치는 서버가 직접 고친다.
+- **푸시 전 검사**: Docker 안에서 CI와 같은 검사(설치·lint·typecheck·test·build, `server/package.json`이 있으면 그 폴더도, Java면 `./gradlew build`·`./mvnw verify`)를 돌리고, 실패하면 모델이 고친다(최대 2번, 한 번에 20분, 처음 지시 대신 검사 출력·바뀐 파일·앞 실행 요약만 준다). 시간이 다 돼 끊긴 실행도 고친 것을 버리지 않고 이 검사로 넘긴다. 서식 검사 실패·`ERR_PNPM_IGNORED_BUILDS`·잠금 파일 불일치는 서버가 직접 고친다.
 - **PR 전 사전 비교**(화면 작업): 앱을 디자인 QA와 같은 방식으로 찍어 비교하고, 90점 미만이면 차이를 보여 주고 고치게 한다(최대 2번, `DESIGN_SELF_CHECK_ROUNDS`, 처음 지시 대신 차이·바뀐 파일·앞 실행 요약만 준다).
 - **되돌리는 변경**: `docs/DESIGN.md`·`docs/design/`은 어떤 작업도 바꾸지 못한다. CI 작업이 아니면 `.github/workflows` 변경을, 프로젝트 설정 문서 이슈면 `.md` 외 변경을 되돌린다. 푸시 전 검사가 실제로 푸시할 코드를 보도록 검사 전과 커밋 직전에 되돌린다. 되돌리고 나서 바뀐 것이 없으면 커밋하지 않고 이유를 이슈에 남긴다.
 - **서식 검사 제외**: 저장소가 Prettier를 쓰면 서버가 `docs/DESIGN.md`·`docs/design/`을 `.prettierignore`에 넣는다(고칠 수 없는 파일을 서식 검사가 보면 CI가 영영 실패한다).
@@ -202,7 +202,7 @@ PR 생성 → 리뷰 요청(@coderabbitai review, PR당 한 번) → CI와 리�
 **개발 뼈대**(`scaffold.py`, 공식 생성 도구를 서버가 직접 실행):
 - 프론트엔드: create-vite(React·Vue)·create-next-app. NestJS 백엔드: Nest CLI. 모노레포: create-turbo·create-nx-workspace.
 - Spring Boot: Spring Initializr로 Java 21 뼈대(Web·Security·Validation, 고른 ORM·DB 드라이버, SQL DB면 테스트용 H2). 백엔드 유형은 저장소 맨 위, 풀스택·모노레포는 `server/`. 고른 의존성이 기본 Boot 버전과 맞지 않으면 정식 버전을 최신부터 차례로 시도한다.
-- CI(있는 스크립트만, Java면 `setup-java` Temurin 21로 `./gradlew build`·`./mvnw verify`), `dependabot.yml`(주 버전 제외), `.coderabbit.yaml`.
+- CI: lint·typecheck·test·build를 `--if-present`로 늘 돌리고, `test:e2e`가 있으면 Playwright 브라우저를 설치해 E2E도 돌린다(PR에만 cancel-in-progress). `server/package.json`이 있으면 그 폴더도 같은 검사를 한다. Java면 `setup-java` Temurin 21로 `./gradlew build`·`./mvnw verify`. 그 밖에 `dependabot.yml`(주 버전 제외), `.coderabbit.yaml`.
 - 기본 브랜치 맨 위에 `package.json`·`build.gradle`·`pom.xml` 중 하나가 있으면 뼈대가 있다고 보고 건너뛴다.
 
 **화면 대상**: PC Only면 데스크톱만, Mobile Only면 모바일만 만들고 캡처·명세·비교도 그 화면만 쓴다. 반응형이면 둘 다 만든다.
