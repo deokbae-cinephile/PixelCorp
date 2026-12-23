@@ -29,6 +29,7 @@ def test_apply_back_copies_changes_and_deletions_but_not_ignored(tmp_path):
     files = {".gitignore": "node_modules/\n", "a.ts": "old", "gone.ts": "x", "old-name.ts": "same"}
     repo = _repo(tmp_path / "repo", files)
     staged = _repo(tmp_path / "staged", files)
+    agent_runner.make_base(staged)
     (staged / "a.ts").write_text("new")
     (staged / "src").mkdir()
     (staged / "src" / "new.ts").write_text("added")
@@ -64,7 +65,7 @@ def test_disabled_without_docker(monkeypatch):
         assert agent_runner.enabled() is False
 
 
-def test_designer_gets_browser_tool_without_code_mode():
+def test_디자인_기준_작성은_브라우저_도구를_코드_모드_없이_받는다():
     """브라우저 역할(디자인 기준 작성)에만 브라우저 도구를 주고, 코드 모드는 끈다 (도구를 직접 부르게)"""
     assert "mcp" not in agent_runner.opencode_config("qwen", "developer")
     server = agent_runner.opencode_config("google/gemma-4-26b-a4b", "design-doc")["mcp"]["servers"]["playwright"]
@@ -97,7 +98,7 @@ def test_run_retries_once_when_model_failed_to_load(monkeypatch):
     assert once.call_count == 1
 
 
-def test_designer_script_nudges_once_when_no_result():
+def test_디자인_기준_작성은_결과가_없으면_한_번_재촉한다():
     script = agent_runner.run_script("pnpm", "design-doc")
     assert "opencode run --continue" in script and "/task/result.md" in script
     # 개발자는 결과 재촉이 없고, 서버의 바로잡는 지시가 있을 때만 이어 간다
@@ -119,7 +120,7 @@ def test_cleanup_removes_only_old_leftovers(tmp_path):
     assert not old.exists() and new.exists()
 
 
-def test_screen_and_designer_roles_get_browser_without_starting_app():
+def test_화면_작업과_디자인_기준_작성은_앱을_띄우지_않고_브라우저를_받는다():
     """화면 작업(screen)·디자인 기준(design-doc)은 브라우저 도구를 받고, 개발 서버는 띄우지 않는다 (검수 단계 없음, v2.0.0)"""
     for role in ("screen", "design-doc"):
         assert "playwright" in agent_runner.opencode_config("q", role)["mcp"]["servers"]
