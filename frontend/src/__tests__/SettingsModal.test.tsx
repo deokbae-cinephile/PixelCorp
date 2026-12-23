@@ -48,4 +48,27 @@ describe('SettingsModal', () => {
     expect(within(within(developer).getByRole('combobox', { name: '로컬 LLM 모델' })).getAllByRole('option').map(o => o.textContent)).toEqual(['qwen4-35b-a3b-mlx']);
     expect(screen.getByText(/LM Studio를 켠 뒤 설정을 다시 열면/)).toBeInTheDocument();
   });
+
+  it('다시 열면 새 값을 받을 때까지 앞 값과 앞 안내를 보이지 않는다 (그사이 고른 값이 되돌아갔다)', async () => {
+    vi.mocked(api.saveSettings).mockRejectedValueOnce(new Error('500'));
+    const { rerender } = render(<SettingsModal isOpen onClose={() => {}} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: '저장' }));
+    // 저장 실패는 바로 읽히게 알린다
+    expect(await screen.findByRole('alert')).toHaveTextContent('저장하지 못했습니다');
+    rerender(<SettingsModal isOpen={false} onClose={() => {}} />);
+    rerender(<SettingsModal isOpen onClose={() => {}} />);
+    expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(await screen.findAllByRole('combobox')).toHaveLength(2);
+    expect(screen.queryByText(/저장하지 못했습니다/)).not.toBeInTheDocument();
+  });
+
+  it('LM Studio 목록에 없는 모델·preset은 없다고 표시하고 어떻게 되는지 알린다', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...settings, roles: { developer: { model: '지운-모델', preset: '지운 preset' } } });
+    render(<SettingsModal isOpen onClose={() => {}} />);
+    const model = await screen.findByRole('combobox', { name: '로컬 LLM 모델' });
+    expect(within(model).getByRole('option', { name: '지운-모델 (목록에 없음)' })).toBeInTheDocument();
+    expect(model).toHaveAccessibleDescription(/LM Studio에 없는 모델/);
+    expect(screen.getByRole('combobox', { name: 'Preset' })).toHaveAccessibleDescription(/preset 없이 요청합니다/);
+  });
 });
