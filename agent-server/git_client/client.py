@@ -485,6 +485,25 @@ class GitHubClient:
             self._handle_github_error(e, "열린 PR 조회")
             raise
 
+    def last_agent_pull(self, repo: str, issue_number: int) -> Optional[Dict[str, Any]]:
+        """이 이슈로 에이전트가 올린 가장 최근 PR (열림·닫힘·병합 모두). 없으면 None.
+        배포 코멘트가 없어도(병합 직후 서버가 꺼짐, 사람이 직접 병합) 실제로 병합됐는지 판단하는 데 쓴다"""
+        try:
+            self._check_rate_limit()
+            prefix = f"agent/issue-{issue_number}-"
+            pulls = self.client.get_repo(repo).get_pulls(state="all", sort="created", direction="desc")
+            for pr in islice(pulls, 100):
+                if pr.head.ref.startswith(prefix):
+                    return {
+                        "number": pr.number, "branch": pr.head.ref, "url": pr.html_url, "state": pr.state,
+                        "merged": bool(pr.merged_at), "created_at": pr.created_at.isoformat(),
+                        "merge_sha": (pr.merge_commit_sha or "") if pr.merged_at else "",
+                    }
+            return None
+        except GithubException as e:
+            self._handle_github_error(e, "에이전트 PR 조회")
+            raise
+
     def get_pr_info(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """PR 상태 요약 (감시용): 최신 커밋, 열림/병합 여부, 병합 가능 여부"""
         try:

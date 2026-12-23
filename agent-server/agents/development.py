@@ -28,6 +28,7 @@ import agent_runner
 import design_doc
 import project_flow
 import kickoff
+from redact import redact
 from task_types import DEV_STARTED, issue_is_closed
 import mac_notify
 from logger import get_logger
@@ -64,19 +65,6 @@ DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
 # PR 전 사전 비교의 목표 점수 (디자인 QA 통과 기준과 같다)
 DESIGN_TARGET_SCORE = int(os.getenv("DESIGN_TARGET_SCORE", "90"))
 
-
-
-# 주소에 든 인증 정보(https://사용자:토큰@)와 GitHub 토큰 모양(ghp_… 등)
-_AUTH_IN_URL = re.compile(r"://[^/@\s]+@")
-_GITHUB_TOKEN_LIKE = re.compile(r"\bgh[pousr]_[A-Za-z0-9]{8,}\b|\bgithub_pat_[A-Za-z0-9_]{8,}\b")
-
-
-def redact(text: str) -> str:
-    """이슈 코멘트처럼 남에게 보이는 곳에 쓰기 전에 토큰을 가린다 (git 명령 오류에는 토큰이 든 주소가 섞일 수 있다)"""
-    token = os.getenv("GITHUB_TOKEN", "")
-    if token:
-        text = text.replace(token, "***")
-    return _GITHUB_TOKEN_LIKE.sub("***", _AUTH_IN_URL.sub("://***@", text))
 
 class DevelopmentAgent(BaseAgent):
     """풀스택 개발 에이전트 (프론트엔드 + 백엔드 통합)"""

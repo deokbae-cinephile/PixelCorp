@@ -94,6 +94,22 @@ def cancel(key: str) -> bool:
     return True
 
 
+def begin(key: str) -> None:
+    """한 작업(개발·PR 수정)의 시작. end까지는 실행기가 돌지 않는 틈(푸시 전 검사·캡처)에 온 취소도 기억한다"""
+    _CANCELLED.discard(key)
+    _RUNNING.add(key)
+
+
+def end(key: str) -> None:
+    """작업이 끝났다: 취소 표시를 지운다"""
+    _RUNNING.discard(key)
+    _CANCELLED.discard(key)
+
+
+def is_cancelled(key: str) -> bool:
+    return bool(key) and key in _CANCELLED
+
+
 # 컨테이너가 끝났는지 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 끝나면 바로 넘어간다
 WAIT_POLL_SECONDS = 5.0
 
