@@ -63,7 +63,7 @@ def test_answer_comment_pairs_question_with_answer():
 
 
 def test_대표_답변을_AGENTS_md에_한_번만_쌓는다(tmp_path):
-    """답한 결정을 저장소 규칙에 남겨 다음 이슈에서 같은 종류를 다시 묻지 않게 한다 (test-4: 질문 5개가 모두 프로젝트 전체 결정이었다)"""
+    """답한 결정을 저장소 규칙에 남겨 다음 이슈에서 같은 종류를 다시 묻지 않게 한다 (질문 5개가 모두 프로젝트 전체 결정이었다)"""
     (tmp_path / "AGENTS.md").write_text("# 규칙\n")
     answers = "1. 다크 모드?\n   - 답: 라이트만"
     assert kickoff.record_decisions(tmp_path, 10, "디자인 시스템", answers) == ["AGENTS.md"]

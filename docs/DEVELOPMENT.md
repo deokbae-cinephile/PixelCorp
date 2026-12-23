@@ -1,6 +1,6 @@
 # 개발·운영 가이드
 
-개발 환경, 테스트, 릴리스, 그리고 운영 기기에서 서버를 켜고 관리하는 방법이다. 처음 설치는 [SETUP.md](SETUP.md), 설정 값은 [SETUP.md의 설정 값 모음](SETUP.md#9-설정-값-모음)에 있다.
+개발 환경, 테스트, 릴리스, 그리고 서버를 켜고 관리하는 방법이다. 처음 설치는 [SETUP.md](SETUP.md), 설정 값은 [SETUP.md의 설정 값 모음](SETUP.md#9-설정-값-모음)에 있다.
 
 ## 1. 개발 환경
 
@@ -42,7 +42,7 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 - `main`에 직접 커밋하지 않는다. `feat/`·`fix/`·`docs/`·`chore/` 브랜치에서 PR을 올린다.
 - 커밋은 Conventional Commits(`feat:`·`fix:`·`refactor:`·`test:`·`docs:`·`chore:`)로 쓴다.
 - 버전은 `frontend/package.json`(`npm version X --no-git-tag-version`)과 `CHANGELOG.md`에 함께 올린다. 기능은 부 버전, 버그 수정·문서는 수 버전.
-- PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(별 10개 미만 공개 저장소라 자동 리뷰가 없다). 맞는 지적은 반영해 다시 푸시한다.
+- PR을 올리면 `@coderabbitai review` 코멘트로 CodeRabbit 리뷰를 요청한다(자동 리뷰가 오지 않는 저장소가 있다). 맞는 지적은 반영해 다시 푸시한다.
 - `./scripts/ship.sh <브랜치> <버전>`이 병합과 릴리스를 한 번에 한다(원래 폴더의 main에서 돌린다). 순서대로 확인하고, 하나라도 어긋나면 병합하지 않는다.
   1. 필수 CI가 모두 통과했는지
   2. CodeRabbit 리뷰를 받았는지
@@ -60,7 +60,7 @@ python3 scripts/rehearsal.py --name 이름 --form 양식.json --until-stage 2 --
 | E2E | `npm run test:e2e`(Playwright, API는 테스트 안에서 가짜 응답. 처음 한 번 `npx playwright install chromium`) |
 | 서버 | `cd agent-server && venv/bin/python -m pytest tests/`(GitHub·LLM은 모킹) |
 
-테스트는 이 맥의 LM Studio·preset·`.env`·폴더 이름에 기대지 않는다(`tests/conftest.py`가 `APP_NAME`과 빈 preset 폴더로 고정한다). 이 맥에서만 통과하고 CI에서 실패하는 테스트를 만들지 않는다.
+테스트는 실행하는 맥의 LM Studio·preset·`.env`·폴더 이름에 기대지 않는다(`tests/conftest.py`가 `APP_NAME`과 빈 preset 폴더로 고정한다). 자기 맥에서만 통과하고 CI에서 실패하는 테스트를 만들지 않는다.
 
 CI(`.github/workflows/ci.yml`)는 PR마다(문서만 바뀐 PR도) `frontend`·`backend` 잡을 돌린다. `docs-only` 잡은 늘 통과하는 자리 표시다.
 
@@ -126,7 +126,7 @@ tail -f logs/watchdog.log
 - 개발자의 모델·preset은 대시보드 설정 창에서 고르고(`agent-server/settings.json`), 고르지 않으면 `.env`를 따른다.
 - LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다. 그래서 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 그 preset을 싣고, preset을 쓰면 temperature는 보내지 않는다.
 - LM Studio는 없는 preset을 받으면 요청을 거절하므로(`Cannot find preset`), 그 preset이 `~/.lmstudio/config-presets/`에 있을 때만 싣는다(`settings.request_preset`). 없으면 preset 없이 temperature를 보낸다.
-- 운영 기기의 preset `Qwen4 35B A3B`: temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰. 모델은 문맥 131072로 적재한다.
+- 검증한 preset `Qwen4 35B A3B`: temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰. 모델은 문맥 131072로 적재한다.
 
 ### GitHub 요청 한도
 서버 토큰은 시간당 5,000회다. 한도에 걸리면 그 요청만 실패로 돌려주고(PR 감시는 풀릴 때까지 기다림), 남은 한도가 10% 아래면 `agent_server.log`에 경고한다. 리허설·스크립트로 GitHub을 자주 조회하지 않는다.

@@ -12,7 +12,7 @@ vi.mock('../services/api', () => ({
 }));
 
 const item: PendingQuestion = {
-  repo: 'acme/CineHouse',
+  repo: 'acme/movie-app',
   issue_number: 12,
   requested_at: '2026-12-18T01:00:00Z',
   questions: [
@@ -51,8 +51,8 @@ describe('KickoffPanel (착수 질문)', () => {
     await user.click(within(second).getByRole('radio', { name: /추천 검색어/ }));
     vi.mocked(api.getKickoffQuestions).mockResolvedValue([]);
     await user.click(screen.getByRole('button', { name: '답변 보내기' }));
-    expect(api.answerKickoff).toHaveBeenCalledWith('acme/CineHouse', 12, ['더 보기 버튼', '추천 검색어']);
-    expect(await screen.findByRole('status')).toHaveTextContent('CineHouse#12에 답했습니다');
+    expect(api.answerKickoff).toHaveBeenCalledWith('acme/movie-app', 12, ['더 보기 버튼', '추천 검색어']);
+    expect(await screen.findByRole('status')).toHaveTextContent('movie-app#12에 답했습니다');
     // 남은 질문이 없으면 개수는 0 대신 - 로 보인다 (현황판과 같게)
     expect(screen.getByRole('heading', { name: '착수 질문 (-)' })).toBeInTheDocument();
   });
@@ -62,7 +62,7 @@ describe('KickoffPanel (착수 질문)', () => {
     render(<KickoffPanel onOpenIssue={vi.fn()} />);
     await user.type(await screen.findByRole('textbox', { name: '목록을 어떻게 나눌까요? 직접 입력' }), '무한 스크롤');
     await user.click(screen.getByRole('button', { name: '답변 보내기' }));
-    expect(api.answerKickoff).toHaveBeenCalledWith('acme/CineHouse', 12, ['무한 스크롤', '안내 문구만']);
+    expect(api.answerKickoff).toHaveBeenCalledWith('acme/movie-app', 12, ['무한 스크롤', '안내 문구만']);
   });
 
   it('직접 입력을 골라 놓고 비워 두면 보내지 않고 그 칸에 오류를 알린다', async () => {
@@ -92,8 +92,8 @@ describe('KickoffPanel (착수 질문)', () => {
   it('이슈 이름을 누르면 보드의 그 카드로 이동을 요청한다', async () => {
     const onOpenIssue = vi.fn();
     render(<KickoffPanel onOpenIssue={onOpenIssue} />);
-    await userEvent.click(await screen.findByRole('button', { name: '이슈 CineHouse#12' }));
-    expect(onOpenIssue).toHaveBeenCalledWith('acme/CineHouse', 12);
+    await userEvent.click(await screen.findByRole('button', { name: '이슈 movie-app#12' }));
+    expect(onOpenIssue).toHaveBeenCalledWith('acme/movie-app', 12);
   });
 });
 
@@ -110,7 +110,7 @@ describe('KickoffPanel 다시 읽기와 안내', () => {
     const send = await screen.findByRole('button', { name: '답변 보내기' });
     vi.mocked(api.getKickoffQuestions).mockResolvedValue([]);
     await userEvent.click(send);
-    expect(await screen.findByRole('status')).toHaveTextContent('CineHouse#12의 질문은 이미 답했거나 거둔 질문입니다');
+    expect(await screen.findByRole('status')).toHaveTextContent('movie-app#12의 질문은 이미 답했거나 거둔 질문입니다');
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 

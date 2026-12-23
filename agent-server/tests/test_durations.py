@@ -51,7 +51,7 @@ def test_open_issue_counts_up_to_now_and_bad_times_do_not_break():
 
 
 def test_기획서_뒤_개발_시작_전까지는_앞_작업을_기다린_대기로_센다():
-    """wavve-copy #11: 기획서 뒤 앞 작업(#10)이 끝나길 기다린 시간이 개발 47분에 섞여 실제 개발(14분)보다 크게 보였다"""
+    """기획서 뒤 앞 작업(#10)이 끝나길 기다린 시간이 개발 47분에 섞여 실제 개발(14분)보다 크게 보였다"""
     from task_types import DEV_STARTED, PLAN_HEADER
     line = durations.timeline("2026-12-18T00:00:00+00:00", "2026-12-18T01:00:00+00:00", [
         _c("00:00:10", "▶️ **착수**: 개발자가 이슈를 확인하고 있어요."),

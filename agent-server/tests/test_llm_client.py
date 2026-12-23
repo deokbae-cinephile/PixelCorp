@@ -68,7 +68,7 @@ def _api_error(message):
 
 @pytest.mark.asyncio
 async def test_model_load_failure_is_retried(monkeypatch):
-    """모델 전환이 겹쳐 적재가 중단되면 잠시 뒤 다시 해서 성공한다 (CineHouse #11 대기 검토 실패)"""
+    """모델 전환이 겹쳐 적재가 중단되면 잠시 뒤 다시 해서 성공한다"""
     llm, create = _client_with_response(monkeypatch)
     llm.load_retry_delay = 0
     ok = FakeStream(["ok"])

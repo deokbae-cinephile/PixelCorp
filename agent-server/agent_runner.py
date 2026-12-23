@@ -199,7 +199,7 @@ def run_script(pm: str, role: str = "developer") -> str:
         # 맨 위의 링크만 무시한다(/task). 저장소에 진짜 task 폴더가 있으면 링크를 걸지 않는다
         "[ -e /app/task ] || { ln -sfn /task /app/task && echo /task >> .git/info/exclude; }",
         "corepack enable >/dev/null 2>&1 || true",
-        # 디자인 기준 작성은 코드를 고치지 않아 설치하지 않는다 (test-4: 패키지 344개를 받느라 시간을 썼다)
+        # 디자인 기준 작성은 코드를 고치지 않아 설치하지 않는다 (패키지 344개를 받느라 시간을 썼다)
         *([] if role == "design-doc" else [f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log"]),
         # OpenCode를 띄워 두고, 서버가 /task/steer에 바로잡는 지시를 남기면 지금 실행을 멈추고 같은 대화를 그 지시로 이어 간다
         # (사람이 OpenCode를 보다가 헤매면 끊고 방향을 잡아 주는 것과 같다)
@@ -482,7 +482,7 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
             return RunResult(False, CANCELLED_SUMMARY)
         timed_out = outcome == "timeout"
         if timed_out:
-            # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림). 푸시 전 검사가 이 변경을 이어받는다
+            # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (40분 작업을 통째로 버림). 푸시 전 검사가 이 변경을 이어받는다
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
         exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "없음")

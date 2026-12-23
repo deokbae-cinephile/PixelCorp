@@ -393,7 +393,7 @@ def test_올리는_글에서_토큰만_가린다():
     gh = _client_with()
     repo = gh.client.get_repo.return_value
     secret = "실패: https://x-access-token:abc@github.com/o/r.git ghp_abcdefgh12345678"
-    normal = ('<!-- project-form: {"design_refs": ["https://www.wavve.com/"], "api": "https://a.com/docs?q=1"} -->\n'
+    normal = ('<!-- project-form: {"design_refs": ["https://www.example.com/"], "api": "https://a.com/docs?q=1"} -->\n'
               "@coderabbitai review\n- `src/@types/a.ts` me@example.com https://github.com/@me #3")
     for body, expected in ((secret, "실패: https://***@github.com/o/r.git ***"), (normal, normal)):
         gh.add_comment("o/r", 1, body)

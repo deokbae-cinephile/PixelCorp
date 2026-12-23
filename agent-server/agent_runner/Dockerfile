@@ -12,7 +12,7 @@ RUN ln -s bun /usr/local/bin/bunx \
     && corepack enable \
     && git config --system user.name "pixelcorp-agent" \
     && git config --system user.email "agent@localhost"
-# Playwright 브라우저(Chromium)와 시스템 라이브러리를 미리 넣는다: 작업마다 내려받느라 시간이 걸렸다(wavve-copy-5 #9).
+# Playwright 브라우저(Chromium)와 시스템 라이브러리를 미리 넣는다: 작업마다 내려받느라 시간이 걸렸다.
 # 저장소의 Playwright 버전이 같으면 `playwright install`이 바로 끝난다 (디자이너 이미지 v1.66.0보다 새 버전에 맞춘다)
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx -y playwright@1.66.1 install --with-deps chromium \

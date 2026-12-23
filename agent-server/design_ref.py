@@ -1,5 +1,5 @@
 """
-디자인 고정과 디자인 QA (2026-12-19 대표 결정, wavve-copy 유사도 약 40점의 대책 1·3)
+디자인 고정과 디자인 QA (2026-12-19 대표 결정)
 
 1. 레퍼런스를 데이터로 고정: 서버가(모델 없이) 브라우저 이미지 안의 Playwright로 레퍼런스 첫 화면을 데스크톱·모바일로 찍고,
    계산된 스타일(배경·글자·포인트 색, 글꼴, 헤더 높이)과 영역 배치를 docs/design/reference.json에 남긴다.
@@ -107,7 +107,7 @@ def reference_of(raw: str) -> Tuple[Optional[Dict[str, Any]], str]:
 
 
 def locked(path: str) -> bool:
-    """레퍼런스에서 뽑은 기준 파일인지 (wavve-copy #9가 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
+    """레퍼런스에서 뽑은 기준 파일인지 (한 작업이 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
     return path == DESIGN_DOC or path.startswith(DESIGN_DIR)
 
 
@@ -116,7 +116,7 @@ PRETTIER_IGNORE = ".prettierignore"
 
 def ignore_in_formatter(repo_path: Path) -> List[str]:
     """저장소가 Prettier를 쓰면 기준 파일을 .prettierignore에 넣는다. 바꿨으면 [.prettierignore], 아니면 [].
-    기준 파일은 아무도 고칠 수 없으므로, 서식 검사가 보면 CI가 영영 실패한다 (wavve-copy-4 #9)"""
+    기준 파일은 아무도 고칠 수 없으므로, 서식 검사가 보면 CI가 영영 실패한다"""
     root = Path(repo_path)
     pkg = root / "package.json"
     uses = (pkg.is_file() and "prettier" in pkg.read_text(encoding="utf-8", errors="replace")) \
@@ -158,7 +158,7 @@ def first_font(family: str) -> str:
 
 def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool, top: bool = False) -> Tuple[int, List[str]]:
     """레퍼런스와 앱 값을 비교해 (점수 0~100, 고칠 차이 목록). home이면 첫 화면 영역 배치도 본다.
-    top(위쪽 작업)이면 영역 배치와 첫 화면 아래는 보지 않는다 (wavve-copy-8 #12: 다음 작업 몫인 아래 목록 때문에 감점됐다)"""
+    top(위쪽 작업)이면 영역 배치와 첫 화면 아래는 보지 않는다 (다음 작업 몫인 아래 목록 때문에 감점됐다)"""
     got, total, diffs = 0.0, 0.0, []
 
     def part(weight: float, earned: float, diff: str = ""):
@@ -190,7 +190,7 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool, top: bool = Fa
         else:
             close = abs(app_h - ref_h) / ref_h <= 0.25
             part(15, 15 if close else 7, f"헤더 높이: 레퍼런스 {ref_h}px, 지금 {app_h}px")
-    # 본문 왼쪽 시작 위치: 가운데 좁은 본문인지 화면 끝까지 쓰는지를 가른다 (wavve-copy-3 #12: 레퍼런스 100px, 앱 20px)
+    # 본문 왼쪽 시작 위치: 가운데 좁은 본문인지 화면 끝까지 쓰는지를 가른다 (레퍼런스 100px, 앱 20px)
     if ref.get("content_left") is not None:
         ref_l, app_l = int(ref["content_left"]), app.get("content_left")
         width = _screen(ref)[1]
@@ -206,7 +206,7 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool, top: bool = Fa
              f"헤더 메뉴: 레퍼런스 {ref_n}개({labels}), 지금 {app_n}개({', '.join(app.get('nav_labels') or []) or '없음'})")
         ref_i, app_i = int(ref.get("nav_icons") or 0), int(app.get("nav_icons") or 0)
         part(7, 7 if ref_i == app_i else 0, f"헤더 오른쪽 아이콘(검색·프로필 등): 레퍼런스 {ref_i}개, 지금 {app_i}개")
-        # 메뉴 사이 간격: 붙어 있으면 메뉴가 한 덩어리 글자로 보인다 (wavve-copy-8 #12, 간격 값이 없는 옛 레퍼런스는 보지 않는다)
+        # 메뉴 사이 간격: 붙어 있으면 메뉴가 한 덩어리 글자로 보인다 (간격 값이 없는 옛 레퍼런스는 보지 않는다)
         if ref.get("nav_gap") is not None:
             ref_g, app_g = int(ref["nav_gap"]), app.get("nav_gap")
             narrow = app_g is None or app_g < 4 or app_g < ref_g / 2
@@ -358,14 +358,14 @@ function extract() {
   const repeated = Object.keys(lefts).map(Number).filter((k) => lefts[k] >= 2).sort((a, b) => a - b);
   const content_left = repeated.length ? repeated[0] : null;
   // 헤더 구성: 글자가 있는 메뉴와 오른쪽 절반의 글자 없는 아이콘 버튼
-  // 화면이 없는 메뉴는 링크가 아닌 글자(비활성)로 두기도 해서 메뉴 목록 항목도 센다 (wavve-copy-8 #12: 7개 중 2개만 셌다)
+  // 화면이 없는 메뉴는 링크가 아닌 글자(비활성)로 두기도 해서 메뉴 목록 항목도 센다 (7개 중 2개만 셌다)
   const NAV = "a, button, [role=link], [aria-disabled], nav li, ul li";
   let nav_labels = [], nav_icons = 0; const navRects = [];
   if (header) {
     for (const e of header.querySelectorAll(NAV)) {
       // 같은 메뉴를 두 번 세지 않게 가장 안쪽 항목만 본다 (li 안의 a는 a만)
       if (!vis(e) || e.querySelector(NAV)) continue; const t = (e.innerText || "").trim(); const r = e.getBoundingClientRect();
-      // 오른쪽 절반의 그림 버튼은 아이콘 (화면에 안 보이는 접근성 글자가 있어도, wavve의 검색·프로필)
+      // 오른쪽 절반의 그림 버튼은 아이콘 (화면에 안 보이는 접근성 글자가 있어도 센다)
       if (r.left > innerWidth / 2 && e.querySelector("svg, img")) nav_icons++;
       // 왼쪽 끝 로고 자리는 메뉴가 아니다
       else if (t && t.length <= 20 && r.left > innerWidth * 0.08) { nav_labels.push(t); navRects.push(r); } }
@@ -402,7 +402,7 @@ function extract() {
     const page = await browser.newPage({ viewport: { width, height } });
     try { await page.goto(process.env.URL, { waitUntil: "networkidle", timeout: 45000 }); } catch (e) {}
     await page.waitForTimeout(2500);
-    // 첫 화면을 가리는 이벤트 창을 닫는다 (wavve.com은 연말 이벤트 창이 떠 있었다)
+    // 첫 화면을 가리는 이벤트 창을 닫는다 (연말 이벤트 창 등)
     await page.keyboard.press("Escape").catch(() => {});
     for (const sel of ["[aria-label*=닫기]", "[aria-label*=close i]", "button:has-text('닫기')"]) {
       const el = page.locator(sel).first(); if (await el.isVisible().catch(() => false)) await el.click({ timeout: 1000 }).catch(() => {});
@@ -412,7 +412,7 @@ function extract() {
       if (s.position === "fixed") { const r = e.getBoundingClientRect(); if (r.width * r.height >= innerWidth * innerHeight * 0.4) e.style.display = "none"; } }
       document.documentElement.style.overflow = "auto"; document.body.style.overflow = "auto"; }).catch(() => {});
     // 끝까지 천천히 내려 지연 로딩 그림·목록을 불러온 뒤 맨 위로 돌아온다 (무한 스크롤 사이트를 위해 30000px까지).
-    // wavve는 html 높이가 화면 높이(900px)라 그것만 보면 한 번도 내려가지 않았다 → body와 안쪽 스크롤 상자까지 함께 내린다
+    // html 높이가 화면 높이(900px)인 사이트는 그것만 보면 한 번도 내려가지 않았다 → body와 안쪽 스크롤 상자까지 함께 내린다
     await page.evaluate(async () => {
       const boxes = [...document.querySelectorAll("body *")].filter((e) => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY));
       const tall = Math.min(30000, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, ...boxes.map((e) => e.scrollHeight)));
@@ -423,7 +423,7 @@ function extract() {
     await page.waitForTimeout(800);
     // 첫 화면 값은 원래 창 크기에서 잰다
     out[name] = await page.evaluate(extract);
-    // 화면 밖 목록 그림을 다시 비우는 사이트(wavve)가 있어, 창을 페이지 높이만큼 늘려 모든 영역이 한꺼번에 보이게 한 뒤 찍고 아래 영역을 다시 잰다
+    // 화면 밖 목록 그림을 다시 비우는 사이트가 있어, 창을 페이지 높이만큼 늘려 모든 영역이 한꺼번에 보이게 한 뒤 찍고 아래 영역을 다시 잰다
     const tall = Math.min(16000, Math.max(height, out[name].page_h || 0));
     await page.setViewportSize({ width, height: tall }).catch(() => {});
     await page.waitForTimeout(2500);
@@ -450,7 +450,7 @@ def app_script(pm: str, target: str = "responsive") -> str:
     return "; ".join([
         "set -e", "cp -a /src/. /app", "cd /app", "corepack enable >/dev/null 2>&1 || true",
         f"{local_check.INSTALL[pm]} > /out/install.log 2>&1",
-        # 운영 빌드로 띄운다 (개발 서버는 Next.js 개발 표시가 화면에 찍힌다, wavve-copy-3). 빌드가 안 되면 개발 서버로 찍는다
+        # 운영 빌드로 띄운다 (개발 서버는 Next.js 개발 표시가 화면에 찍힌다). 빌드가 안 되면 개발 서버로 찍는다
         f"if {pm} run build > /out/build.log 2>&1; then (PORT=3000 {pm} run start > /out/serve.log 2>&1 || {pm} run preview > /out/serve.log 2>&1) & "
         f"else (PORT=3000 {pm} run dev > /out/serve.log 2>&1 &); fi",
         # 서버가 첫 화면을 그릴 때까지 기다린다 (최대 3분, Next 3000·Vite 개발 5173·Vite 미리보기 4173)

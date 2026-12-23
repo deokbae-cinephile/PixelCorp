@@ -89,7 +89,7 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     _reject_missing(form_data, parsed)
     form_data = dataclasses.asdict(parsed)
 
-    # 시작 전 점검: 실행기(Docker·이미지)를 못 쓰면 저장소를 만들기 전에 거부한다 (test-2: Colima가 꺼진 채 시작했다)
+    # 시작 전 점검: 실행기(Docker·이미지)를 못 쓰면 저장소를 만들기 전에 거부한다 (Colima가 꺼진 채 시작했다)
     problems = await asyncio.to_thread(agent_runner.problems)
     if problems:
         raise HTTPException(status_code=503, detail="개발 실행기를 쓸 수 없어 시작하지 않았어요: " + " / ".join(problems))
@@ -311,7 +311,7 @@ _last_issues: dict = {}
 _issues_lock = asyncio.Lock()
 
 # 대표가 방금 옮긴 카드의 단계 ((저장소, 번호) → (단계, 시각)). GitHub 이슈 목록은 라벨을 바꾼 뒤 몇 초 동안 옛 라벨을 돌려줄 때가 있어,
-# 화면이 다시 읽으면 카드가 옛 칸으로 돌아갔다가 한참 뒤에 옮겨졌다 (test-4, PC·모바일). 잠깐 동안은 옮긴 단계를 믿는다
+# 화면이 다시 읽으면 카드가 옛 칸으로 돌아갔다가 한참 뒤에 옮겨졌다 (PC·모바일). 잠깐 동안은 옮긴 단계를 믿는다
 _recent_moves: dict = {}
 RECENT_MOVE_SECONDS = 60
 
@@ -505,7 +505,7 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         # 종료한 이슈는 에이전트 기록을 정리한다 (결과 DB·메모리가 계속 쌓이지 않도록)
         if new_stage == "closed":
             orchestrator.forget_issue(repo, issue_id)
-            # 계획 작업을 건너뛰려고 닫았으면 다음 차례를 바로 시작한다 (wavve-copy-2: 복구 순찰까지 최대 10분 멈춰 있었다).
+            # 계획 작업을 건너뛰려고 닫았으면 다음 차례를 바로 시작한다 (복구 순찰까지 최대 10분 멈춰 있었다).
             # 손으로 닫은 것이라 그 단계가 모두 끝나도 다음 단계는 만들지 않는다 (2026-12-22 대표 결정: 1단계를 손으로 닫자 2단계 7개가 생겼다)
             try:
                 closed_body = (await asyncio.to_thread(orchestrator.github.get_issue, repo, issue_id)).get("body")

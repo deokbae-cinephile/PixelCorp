@@ -1,4 +1,4 @@
-"""scripts/rehearsal.py 보고서의 ROADMAP 작업 표 (wavve-copy-4: 시작 → 종료가 모두 '-', 결과에 마지막 코멘트 제목만 나왔다)"""
+"""scripts/rehearsal.py 보고서의 ROADMAP 작업 표 (시작 → 종료가 모두 '-', 결과에 마지막 코멘트 제목만 나왔다)"""
 import importlib.util
 from pathlib import Path
 

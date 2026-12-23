@@ -692,7 +692,7 @@ class GitHubClient:
 
     def review_arrived(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> bool:
         """since(ISO 시각) 뒤에 이 리뷰어가 리뷰를 마쳤는지: 리뷰를 제출했거나, PR 머리 커밋의 리뷰어 검사 실행이 성공으로 끝났는지로 본다.
-        코멘트는 보지 않는다: 건너뜀 안내와 진행 중 표시도 같은 코멘트를 고쳐 쓰는 것이라 리뷰 없이 병합했다 (test-3 PR #20·#22).
+        코멘트는 보지 않는다: 건너뜀 안내와 진행 중 표시도 같은 코멘트를 고쳐 쓰는 것이라 리뷰 없이 병합했다.
         검사 실행은 건너뛰면 skipped, 진행 중이면 미완료, 중단되면 cancelled이고 리뷰를 마쳤을 때만 success다"""
         try:
             self._check_rate_limit()
@@ -733,7 +733,7 @@ class GitHubClient:
 
     def review_in_progress(self, repo: str, pr_number: int) -> bool:
         """PR 머리 커밋에서 CodeRabbit 검사가 아직 도는 중인지 (queued·in_progress).
-        리뷰하는 중에 제한 시간으로 멈추지 않으려고 본다 (wavve-copy #9·#13: 멈추고 곧 리뷰가 왔다)"""
+        리뷰하는 중에 제한 시간으로 멈추지 않으려고 본다 (멈추고 곧 리뷰가 왔다)"""
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
@@ -746,7 +746,7 @@ class GitHubClient:
 
     def rerun_failed_ci(self, repo: str, sha: str) -> bool:
         """커밋의 실패한 GitHub Actions 실행에서 실패한 잡만 다시 돌린다. 다시 돌린 실행이 있으면 True.
-        불안정한 테스트(같은 코드가 PR에서는 통과하고 main에서는 실패, wavve-copy #14)를 수정 횟수로 세기 전에 거르려고 쓴다"""
+        불안정한 테스트(같은 코드가 PR에서는 통과하고 main에서는 실패)를 수정 횟수로 세기 전에 거르려고 쓴다"""
         try:
             self._check_rate_limit()
             rerun = False

@@ -25,7 +25,7 @@
   └────────────────┘
 ```
 
-- 운영 기기는 macOS 한 대다. `pixelcorp on`이 Docker(Colima)·LM Studio 서버·백엔드·화면 빌드·Caddy·Tailscale Serve를 켠다([DEVELOPMENT.md](DEVELOPMENT.md)).
+- macOS 한 대에서 돈다. `pixelcorp on`이 Docker(Colima)·LM Studio 서버·백엔드·화면 빌드·Caddy·Tailscale Serve를 켠다([DEVELOPMENT.md](DEVELOPMENT.md)).
 - GitHub 웹훅은 쓰지 않는다. 에이전트는 이슈를 등록하거나 카드를 옮길 때 실행되고, 이후 단계는 오케스트레이터가 이어서 실행한다.
 
 ## 서버 (`agent-server/`)

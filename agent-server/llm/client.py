@@ -53,7 +53,7 @@ MODEL_LOCK = threading.Lock()
 
 def free_other_models(model: str) -> None:
     """다른 모델이 올라와 있으면 내린다. 쓰는 모델은 하나(DEVELOPMENT_MODEL)지만 대표가 직접 다른 모델을 올려 둔 채면
-    메모리가 모자라 적재가 중단될 수 있다(CineHouse #9). lms가 없거나 실패하면 그냥 넘어간다"""
+    메모리가 모자라 적재가 중단될 수 있다. lms가 없거나 실패하면 그냥 넘어간다"""
     if os.getenv("LLM_FREE_OTHER_MODELS", "1") == "0":
         return
     try:

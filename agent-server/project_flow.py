@@ -72,7 +72,7 @@ _DEV_TASK = re.compile(
     # 데이터 접근 한 곳(목 데이터)·라우트도 화면이 없다: 화면 작업으로 분류돼 사전 비교·디자인 QA에서 44점으로 막혔다 (2026-12-22)
     r"데이터\s*접근|목\s*데이터|라우트|라우팅|"
     r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|인증|인가|세션|권한|스키마|마이그레이션|서버|"
-    # 외부 서비스 연동·데이터 수집도 화면이 없다 (CineHouse #12 "외부 연동: TMDB…"가 화면 작업으로 분류됨)
+    # 외부 서비스 연동·데이터 수집도 화면이 없다 ("외부 연동: TMDB…"가 화면 작업으로 분류됨)
     r"연동|통합(?!\s*검색)|파이프라인|수집|캐싱|동기화|"
     # 문서 오타·서버 오류 수정 (대표가 등록한 이슈에는 분류가 없어 제목 전체로 본다)
     r"readme|changelog|오타|(?<!\d)[45]\d\d\s*(?:오류|에러|error)|"
@@ -83,7 +83,7 @@ _DEV_TASK = re.compile(
 _SCREEN_TITLE = re.compile(r"화면\s*(?:$|[):,·(]|과\s|와\s|및\s|구현|개발|제작|추가|구성|레이아웃)")
 _NEVER_SCREEN = re.compile(r"테스트|품질|문서|린트|\b(?:ci|e2e|tests?|docs)\b", re.I)
 # 디자인 기준은 준비 단계에서 DESIGN.md로 정했다: 이 작업은 그 값을 코드로 옮기기만 한다 (질문 없음).
-# wavve-copy #9는 "디자인 기준 정하기"라 기준을 다시 정하며 레퍼런스의 파랑을 보라로 바꿨다
+# 작업 이름이 "디자인 기준 정하기"이면 기준을 다시 정하며 레퍼런스의 파랑을 보라로 바꿨다
 DESIGN_ITEM = (
     "디자인 토큰·공통 컴포넌트 구현 (DESIGN.md 그대로)",
     "준비 단계에서 디자인 레퍼런스를 분석해 정한 `docs/DESIGN.md`의 값(색·글꼴·간격·레이아웃)을 그대로 코드의 디자인 토큰"
@@ -576,7 +576,7 @@ class ProjectMixin:
                 captured, values = await asyncio.to_thread(self._capture_reference, url, form.target)
             content = await asyncio.to_thread(design_doc.write_design_doc, repo, form.design_refs, reference_values=values, target=form.target)
         elif os.getenv("AGENT_RUNNER", "1") != "0":
-            # 실행기가 꺼진 것(Colima 종료 등)은 건너뛰지 않고 멈춘다: 디자인 기준 없이 이후 작업이 모두 진행된다 (test-2)
+            # 실행기가 꺼진 것(Colima 종료 등)은 건너뛰지 않고 멈춘다: 디자인 기준 없이 이후 작업이 모두 진행된다
             reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "브라우저 실행 이미지를 쓸 수 없어요"
             raise RuntimeError(f"디자인 기준을 쓰지 못했어요: {reasons}")
         else:
@@ -853,7 +853,7 @@ async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
     if not merged.get("merged"):
         raise RuntimeError(f"기본 문서 PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
     note = f"기본 문서 {len(files)}종({', '.join(files)})을 PR #{pr['number']}로 올려 병합했어요."
-    # CHANGELOG 0.1.0의 릴리스도 만든다: 없으면 생성 직후 점검이 "릴리스가 하나도 없습니다" 경고를 낸다 (test-web)
+    # CHANGELOG 0.1.0의 릴리스도 만든다: 없으면 생성 직후 점검이 "릴리스가 하나도 없습니다" 경고를 낸다
     try:
         tag = await asyncio.to_thread(github.release_from_changelog, repo)
         if tag:

@@ -87,7 +87,7 @@ async def test_dependency_issue_already_in_development_is_handed_off_without_llm
 
 @pytest.mark.asyncio
 async def test_right_after_enabling_other_alert_issues_wait_for_dependabot():
-    """보안 업데이트를 켠 직후 같은 저장소의 다른 경고 이슈는 PR이 아직 없어도 대표에게 올리지 않는다 (CineHouse #14·#15)"""
+    """보안 업데이트를 켠 직후 같은 저장소의 다른 경고 이슈는 PR이 아직 없어도 대표에게 올리지 않는다"""
     fix._security_enabled_at.clear()
     both = {**HEALTHY, "dependabot_alerts": {"medium": 14, "low": 1}}
     gh = Mock(repo_snapshot=Mock(return_value=both), security_updates_enabled=Mock(side_effect=[False, True]), enable_security_updates=Mock())

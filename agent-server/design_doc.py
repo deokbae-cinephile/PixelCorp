@@ -36,7 +36,7 @@ def reference_steps(refs: List[str], target: str = "responsive") -> str:
     steps = [
         "browser_resize로 창을 " + ("390x844(모바일)" if target == "mobile" else "1440x900") + "으로 맞춥니다.",
         "browser_navigate로 주소를 엽니다.",
-        # wavve-copy-6: 스크롤하지 않고 찍어 아래 목록이 빈 채로 찍혔다 (지연 로딩)
+        # 스크롤하지 않고 찍어 아래 목록이 빈 채로 찍혔다 (지연 로딩)
         "browser_evaluate로 페이지를 **끝까지** 천천히 스크롤해(예: 화면 높이만큼 내리고 0.3초 기다리기를 반복) 아래 목록·그림을 모두 불러온 뒤 맨 위로 돌아옵니다.",
         "browser_take_screenshot을 fullPage로 찍어 첫 화면부터 푸터까지 **전체 레이아웃**을 남기고, 저장된 이미지(/task/shots/ 아래 절대 경로)를 Read로 열어 직접 봅니다.",
         *(["browser_resize로 390x844(모바일)로 바꿔 같은 방법으로 다시 찍어 봅니다."] if target == "responsive" else []),
@@ -72,7 +72,7 @@ def design_doc_task(refs: List[str], reference_values: str = "", target: str = "
         "당신은 이 프로젝트의 개발자이고, 지금은 개발 전에 디자인 기준을 정합니다. 먼저 AGENTS.md를 읽어 서비스와 기능을 파악하세요.",
         reference_steps(refs, target) or "디자인 레퍼런스가 없습니다. AGENTS.md의 서비스 성격에 맞게 정하세요.",
         fixed,
-        # wavve-copy-4: 레퍼런스는 화면 끝까지 쓰는데 고정 폭으로 옮겨 달라 보였다 → 레이아웃 방식을 값으로 판단해 적게 한다 (2026-12-22 대표 결정)
+        # 레퍼런스는 화면 끝까지 쓰는데 고정 폭으로 옮겨 달라 보였다 → 레이아웃 방식을 값으로 판단해 적게 한다 (2026-12-22 대표 결정)
         ("레퍼런스가 **풀페이지**(배너·목록 같은 영역이 뷰포트 전체 폭을 쓰고 좌우 여백만 둠)인지, **고정 폭**(가운데 max-width 컨테이너)인지 판단하세요. "
          # 한 폭에서만 재면 넓은 고정 폭과 풀페이지를 구분하지 못한다 → 창 폭을 바꿔 영역 폭이 따라 늘어나는지 본다 (2026-12-22 대표 결정)
          "browser_resize로 창 폭을 1280, 1920, 2560px로 바꿔 가며, 폭마다 browser_evaluate로 주요 영역(헤더·첫 배너·목록)의 폭과 왼쪽 위치를 window.innerWidth와 함께 잽니다. "
@@ -87,11 +87,11 @@ def design_doc_task(refs: List[str], reference_values: str = "", target: str = "
          "레이아웃 방식(풀페이지: 영역이 뷰포트 전체 폭 / 고정 폭: 가운데 max-width 컨테이너)을 서비스 성격에 맞게 정하세요. ")
         + "DESIGN.md의 레이아웃 구조 절 맨 앞에 '레이아웃 방식: 풀페이지(뷰포트 전체 폭, 좌우 여백 N px)' 또는 '고정 폭(최대 N px, 가운데 정렬)'을 "
         + {"pc": "데스크톱 기준으로", "mobile": "모바일(폭 390px) 기준으로"}.get(target, "데스크톱·모바일 각각") + " 적으세요.",
-        # test-4: 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 필요한 만큼만 보게 한다 (2026-12-18 대표 결정)
+        # 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 필요한 만큼만 보게 한다 (2026-12-18 대표 결정)
         "브라우저는 꼭 필요한 만큼만 씁니다: 스크린샷은 주소마다 "
         + {"pc": "데스크톱 1장", "mobile": "모바일 1장"}.get(target, "데스크톱·모바일 1장씩") + "(레이아웃 판단용 축소 화면 1장은 따로), 색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, "
         "클릭으로 다른 화면에 가지 않습니다(같은 페이지를 끝까지 스크롤하는 것은 합니다).",
-        # CineHouse: 기준이 "Inter Bold 혹은 Display font"처럼 일반론에 머물러 화면이 레퍼런스와 달라졌다 → 값으로 적게 한다
+        # 기준이 "Inter Bold 혹은 Display font"처럼 일반론에 머물러 화면이 레퍼런스와 달라졌다 → 값으로 적게 한다
         f"분석한 것을 바탕으로 `{DESIGN_PATH}`를 작성하세요(파일 쓰기 도구로 저장). 절: 분위기, 레이아웃 구조(영역 배치와 비율, 데스크톱·모바일. "
         "영역 배치 표는 첫 화면부터 푸터까지 영역을 하나씩 적고 '5~n'처럼 뭉뚱그리지 않습니다. 같은 모양이 반복되면 행마다 제목·높이·이미지 수를 적거나 '× 개수'로 적습니다), "
         "색(16진수 값과 용도, 레퍼런스에서 뽑은 값), 글꼴(계열·굵기·크기 단계), 간격 단계, 주요 컴포넌트 모양(버튼·입력·카드·내비게이션), "
@@ -131,7 +131,7 @@ def _run(repo: str, task: str) -> agent_runner.RunResult:
             _reset(path)
 
 
-# 도구를 실제로 부르지 않고 호출을 글로 흉내 낸 흔적 (CineHouse 재생성 때 이 글이 그대로 DESIGN.md가 됐다)
+# 도구를 실제로 부르지 않고 호출을 글로 흉내 낸 흔적 (이 글이 그대로 DESIGN.md가 됐다)
 _FAKE_TOOL = re.compile(r"<(?:playwright_browser_\w+|read|write|edit|bash|thought|system-update)\b", re.I)
 
 

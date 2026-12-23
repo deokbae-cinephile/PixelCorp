@@ -17,7 +17,7 @@ vi.mock('../services/api', () => ({
       checked_at: '2026-12-15T01:00:00Z',
       repos: [
         {
-          repo: 'acme/CineHouse', url: 'https://github.com/acme/CineHouse', version: '0.1.0', release: 'v0.1.0',
+          repo: 'acme/movie-app', url: 'https://github.com/acme/movie-app', version: '0.1.0', release: 'v0.1.0',
           open_pull_count: 0, latest_pull: { number: 9, title: '프로젝트 시작', url: 'https://github.com/x/pull/9', state: 'merged', created_at: '' },
           ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패 (frontend)' }]
         }

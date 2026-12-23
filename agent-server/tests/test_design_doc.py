@@ -56,7 +56,7 @@ def test_design_doc_uses_the_developer_model(monkeypatch):
 
 
 def test_디자인_기준은_브라우저_조작과_분량을_줄여서_쓴다():
-    """test-4: 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 캡처 1장씩, 값 추출은 한두 번으로"""
+    """값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 캡처 1장씩, 값 추출은 한두 번으로"""
     task = design_doc.design_doc_task(["https://example.com"])
     assert "1장씩" in task and "browser_evaluate" in task and "클릭" in task
 
@@ -67,7 +67,7 @@ def test_서버가_뽑은_레퍼런스_값은_그대로_쓰라고_지시한다()
 
 
 def test_디자인_기준은_개발자가_풀페이지인지_판단해_적는다():
-    """wavve처럼 뷰포트 전체 폭을 쓰는 레퍼런스를 고정 폭으로 옮기지 않게 레이아웃 방식을 값으로 판단한다"""
+    """뷰포트 전체 폭을 쓰는 레퍼런스를 고정 폭으로 옮기지 않게 레이아웃 방식을 값으로 판단한다"""
     task = design_doc.design_doc_task(["https://example.com"])
     assert "개발자" in task and "디자이너" not in task
     assert "풀페이지" in task and "innerWidth" in task
@@ -92,10 +92,10 @@ def test_풀페이지는_모든_폭에서_창_폭과_같고_max_width가_없을_
 
 
 def test_디자인_기준은_끝까지_스크롤해_찍고_푸터까지_영역을_하나씩_적는다():
-    """wavve-copy-6: '클릭·스크롤로 둘러보지 않는다' 지시 때문에 아래 목록이 빈 채로 찍히고 영역 표가 '5~n'으로 뭉뚱그려졌다"""
+    """'클릭·스크롤로 둘러보지 않는다' 지시 때문에 아래 목록이 빈 채로 찍히고 영역 표가 '5~n'으로 뭉뚱그려졌다"""
     import design_doc
-    task = design_doc.design_doc_task(["https://www.wavve.com/"])
+    task = design_doc.design_doc_task(["https://www.example.com/"])
     assert "끝까지" in task and "스크롤" in task and "푸터" in task
     assert "클릭·스크롤로 다른 화면을 둘러보지 않습니다" not in task
-    steps = design_doc.reference_steps(["https://www.wavve.com/"])
+    steps = design_doc.reference_steps(["https://www.example.com/"])
     assert "끝까지" in steps

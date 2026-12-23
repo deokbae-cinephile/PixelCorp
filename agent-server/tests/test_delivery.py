@@ -346,7 +346,7 @@ async def test_merges_when_only_review_comments_remain_after_max_rounds():
 
 @pytest.mark.asyncio
 async def test_workflows_exist_but_ci_did_not_run_stops_without_writing_ci():
-    """워크플로가 있는데 검사가 없으면 CI를 새로 만들라고 하지 않는다 (CineHouse #17: 봇 PR의 ci.yml을 고쳐 버림)"""
+    """워크플로가 있는데 검사가 없으면 CI를 새로 만들라고 하지 않는다 (봇 PR의 ci.yml을 고쳐 버림)"""
     gh = make_github([NO_CI])
     gh.has_workflows = Mock(return_value=True)
     fixer = AsyncMock(return_value=True)
@@ -358,7 +358,7 @@ async def test_workflows_exist_but_ci_did_not_run_stops_without_writing_ci():
 
 @pytest.mark.asyncio
 async def test_conflicting_pr_is_updated_from_base_then_merged():
-    """기본 브랜치와 충돌하면 GitHub가 CI를 돌리지 않으므로 먼저 기본 브랜치를 합쳐 넣는다 (CineHouse #18)"""
+    """기본 브랜치와 충돌하면 GitHub가 CI를 돌리지 않으므로 먼저 기본 브랜치를 합쳐 넣는다"""
     gh = make_github([OK])
     conflict = {"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": False}
     fine = {"head_sha": "def", "branch": "b", "state": "open", "merged": False, "mergeable": True}
@@ -449,7 +449,7 @@ def test_fix_rounds_so_far_counts_after_the_pr_was_opened():
 
 
 def test_review_wait_is_ten_minutes_by_default(monkeypatch):
-    """CodeRabbit 리뷰는 기본 15분까지 기다린다 (리뷰는 반드시 받는다. test-3 #23에서 9분 47초가 걸려 10분에서 늘림, 2026-12-18 대표 결정)"""
+    """CodeRabbit 리뷰는 기본 15분까지 기다린다 (리뷰는 반드시 받는다. 9분 47초가 걸려 10분에서 늘림, 2026-12-18 대표 결정)"""
     import delivery
     monkeypatch.delenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", raising=False)
     assert delivery._cfg()["review_timeout"] == 900
@@ -521,13 +521,13 @@ SINCE = "2026-12-18T03:56:19+00:00"
 
 
 def test_건너뜀_안내는_리뷰_도착으로_보지_않는다():
-    """별 10개 미만 저장소의 '자동 리뷰 건너뜀' 안내를 리뷰로 봐서 요청 없이 병합했다 (test-3 PR #20)"""
+    """별 10개 미만 저장소의 '자동 리뷰 건너뜀' 안내를 리뷰로 봐서 요청 없이 병합했다"""
     gh = _review_client(conclusion="skipped", comment="<!-- skip review by coderabbit.ai -->\nfewer than 10 stars")
     assert gh.review_arrived("o/r", 20, SINCE) is False
 
 
 def test_리뷰가_진행_중이면_도착으로_보지_않는다():
-    """요청 뒤 CodeRabbit이 진행 상황으로 코멘트를 고쳐 쓴 것을 리뷰로 봐서 37초 만에 병합했다 (test-3 PR #22)"""
+    """요청 뒤 CodeRabbit이 진행 상황으로 코멘트를 고쳐 쓴 것을 리뷰로 봐서 37초 만에 병합했다"""
     gh = _review_client(status="in_progress", comment="<!-- summarize by coderabbit.ai -->\n리뷰 진행 중")
     assert gh.review_arrived("o/r", 22, SINCE) is False
 
@@ -547,7 +547,7 @@ def test_제출된_리뷰가_있으면_리뷰_도착이다():
 
 @pytest.mark.asyncio
 async def test_리뷰_한도에_걸리면_안내된_시각까지_기다렸다가_다시_요청한다(monkeypatch):
-    """CodeRabbit이 "N분 뒤 다음 리뷰 가능"이라고 하면 멈추지 않고 그때 다시 요청한다 (test-4 #10: 한도로 멈춰 대표가 손으로 재개했다)"""
+    """CodeRabbit이 "N분 뒤 다음 리뷰 가능"이라고 하면 멈추지 않고 그때 다시 요청한다 (한도로 멈춰 대표가 손으로 재개했다)"""
     import delivery
     monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")
     clock = [0.0]
@@ -613,7 +613,7 @@ def test_PR에_리뷰가_한_번이라도_있었는지_본다():
 
 @pytest.mark.asyncio
 async def test_리뷰가_진행_중이면_제한_시간이_지나도_기다린다(monkeypatch):
-    """wavve-copy #9·#13: CodeRabbit이 리뷰하는 중인데 15분 제한으로 멈췄고, 리뷰는 곧 도착했다 (#13은 44초 뒤)"""
+    """CodeRabbit이 리뷰하는 중인데 15분 제한으로 멈췄고, 리뷰는 곧 도착했다 (#13은 44초 뒤)"""
     import delivery
     monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")
     clock = [0.0]
@@ -674,7 +674,7 @@ async def test_다시_돌려도_실패하면_그때_고친다():
 
 @pytest.mark.asyncio
 async def test_다시_돌려도_같은_린트_실패는_재실행하지_않고_바로_고친다():
-    """서식·린트·타입 오류는 다시 돌려도 같다 (wavve-copy-4 #9: prettier 실패를 매번 다시 돌려 2분씩 헛기다림)"""
+    """서식·린트·타입 오류는 다시 돌려도 같다 (prettier 실패를 매번 다시 돌려 2분씩 헛기다림)"""
     lint_fail = {"ci": "failure", "review": "done",
                  "failures": ["verify\n  로그 끝부분:\n```\n[warn] Code style issues found in 2 files. Run Prettier with --write to fix.\n```"]}
     gh = make_github([lint_fail, OK])
@@ -722,7 +722,7 @@ def test_실패한_CI_실행의_실패한_잡만_다시_돌린다():
 
 @pytest.mark.asyncio
 async def test_디자인_QA가_미달이면_차이를_고친_뒤_병합한다():
-    """화면 작업 PR은 병합 전에 레퍼런스와 같은 크기로 찍어 기계로 비교한다 (2026-12-19 대표 결정, wavve-copy 유사도 약 40점)"""
+    """화면 작업 PR은 병합 전에 레퍼런스와 같은 크기로 찍어 기계로 비교한다 (2026-12-19 대표 결정, 완성 화면 유사도가 약 40점이었다)"""
     import design_ref
     gh = make_github([OK])
     verdicts = [(40, ["헤더: 레퍼런스는 높이 74px 헤더가 있는데 지금은 없음"]), (95, [])]
@@ -824,7 +824,7 @@ async def test_사전_비교를_통과한_커밋이면_디자인_QA가_다시_�
 
 @pytest.mark.asyncio
 async def test_이슈가_닫혔으면_PR_감시가_끝나도_멈춤_표시를_하지_않는다():
-    """wavve-copy-2 #11: 건너뛰려고 닫은 이슈에 PR이 닫혔다며 멈춤 라벨이 붙었다"""
+    """건너뛰려고 닫은 이슈에 PR이 닫혔다며 멈춤 라벨이 붙었다"""
     orch = Orchestrator()
     task = Task(stage=Stage.DEVELOPMENT, issue_number=11, repo_owner="o", repo_name="r")
 

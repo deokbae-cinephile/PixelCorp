@@ -460,7 +460,7 @@ def test_root_reports_project_version(client):
 
 
 def test_방금_옮긴_카드는_GitHub가_옛_라벨을_돌려줘도_옮긴_칸에_보인다(monkeypatch):
-    """GitHub 목록이 잠깐 옛 라벨을 돌려줘 카드가 되돌아갔다가 한참 뒤 옮겨지던 문제 (test-4, PC·모바일)"""
+    """GitHub 목록이 잠깐 옛 라벨을 돌려줘 카드가 되돌아갔다가 한참 뒤 옮겨지던 문제 (PC·모바일)"""
     from routers import issues as r
     monkeypatch.setattr(r, "_recent_moves", {("o/r", 5): ("qa", r.time.time())})
     body = r._apply_recent_moves({"issues": [{"repo": "o/r", "id": 5, "stage": "pending"}, {"repo": "o/r", "id": 6, "stage": "pending"}]})
@@ -474,7 +474,7 @@ def test_방금_옮긴_카드는_GitHub가_옛_라벨을_돌려줘도_옮긴_칸
 
 
 def test_계획_작업을_종료로_옮기면_다음_차례를_바로_시작한다(client, auth_headers):
-    """wavve-copy-2: #11을 건너뛰려고 종료로 옮겼더니 #12가 복구 순찰(최대 10분)까지 시작하지 않았다"""
+    """#11을 건너뛰려고 종료로 옮겼더니 #12가 복구 순찰(최대 10분)까지 시작하지 않았다"""
     from unittest.mock import AsyncMock
     body = "<!-- plan-item: parent=1 order=3 -->\n백엔드 기반"
     with patch("main.orchestrator.github.replace_label_group"), \
