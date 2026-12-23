@@ -9,7 +9,7 @@
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from task_types import has_header
 
@@ -54,7 +54,7 @@ _BODIES = {
     2: (
         "`AGENTS.md`(문답 기록 포함)를 바탕으로 프로젝트 전체 WBS를 만들어 `docs/ROADMAP.md`로 저장합니다.\n\n"
         "- 틀은 `templates/ROADMAP.md`(아래 첨부)의 **절과 표 형식만** 따릅니다. 틀의 예시 행, `<…>` 자리표시, `YYYY`는 그대로 두지 말고 이 프로젝트 내용으로 바꿉니다(기준 일자는 오늘). "
-        "**1단계에는 AGENTS.md의 주요 기능마다 화면 작업**이 있어야 합니다(서버가 확인하고, 빠지면 다시 쓰게 합니다).\n"
+        "**화면이 있는 유형은 1단계에 AGENTS.md의 주요 기능마다 화면 작업**이, **백엔드 유형은 2단계에 주요 기능마다 기능 작업**이 있어야 합니다(서버가 확인하고, 빠지면 다시 쓰게 합니다).\n"
         "- 실제 웹 배포(Vercel·Netlify 등)는 아직 하지 않으므로 배포 작업은 넣지 않습니다(배포는 나중에 따로 계획).\n"
         "- **단계는 셋이고, `AGENTS.md`의 프로젝트 유형에 맞게 정합니다**(2026-12-22 대표 결정, 절 제목은 `### 1단계. …`·`### 2단계. …`·`### 3단계. …` 형식 그대로).\n"
         "  - **프론트엔드**: 1단계 프로토타입(기반 설정과 화면·흐름, 목 데이터) → 2단계 MVP(정해진 방향대로 화면 수정, **기능 구현**, 데이터 연결) → 3단계 고도화(성능·접근성·SEO·운영).\n"
@@ -86,6 +86,7 @@ _BODIES = {
     ),
     3: (
         "`CHANGELOG.md`, `CLAUDE.md`, `docs/DEPLOYMENT.md`, `docs/DEVELOPMENT.md`, `README.md`를 `v0.1.0` 기준으로 생성합니다.\n\n"
+        "- **이미 있는 문서는 고치지 않고** 없는 것만 만듭니다.\n"
         "- 틀은 아래 첨부 문서를 그대로 따르고, 내용만 이 프로젝트에 맞게 채웁니다.\n"
         "- `CLAUDE.md`는 `@AGENTS.md` 한 줄로 고정하고 이후 고치지 않습니다.\n"
         "- `DEPLOYMENT.md`, `DEVELOPMENT.md`는 `docs/`에 둡니다. 경로가 바뀌므로 `README.md`의 링크도 맞춥니다.\n"
@@ -110,15 +111,23 @@ def features_of(agents_md: str) -> List[str]:
 
 
 def roadmap_problems(roadmap: str, agents_md: str) -> List[str]:
-    """ROADMAP이 틀을 베꼈거나 1단계에 주요 기능 작업이 없으면 고칠 점 목록 (wavve-copy-7: 틀 예시 행만 남아 1단계가 메인 화면뿐이었다)"""
+    """ROADMAP이 틀을 베꼈거나 주요 기능 작업이 없으면 고칠 점 목록 (wavve-copy-7: 틀 예시 행만 남아 1단계가 메인 화면뿐이었다).
+    화면이 있는 유형은 1단계에 화면 작업이, 백엔드 유형은 어느 단계든 기능 작업이 있어야 한다"""
+    import project_flow
+
     problems = [f"틀의 자리표시 문구 `{w}`가 남아 있어요. 이 프로젝트의 값으로 바꾸거나 지우세요."
                 for w in _TEMPLATE_LEFTOVERS if w in (roadmap or "")]
     m = re.search(r"^#{2,4}\s*1단계.*?(?=^#{2,4}\s*2단계|\Z)", roadmap or "", re.M | re.S)
-    stage1 = m.group(0) if m else ""
+    # 백엔드의 기능은 2단계에 있다: 1단계부터 끝까지 본다
+    backend = project_flow.SCREENLESS_MARK in (agents_md or "")
+    text = (roadmap[m.start():] if backend else m.group(0)) if m else ""
+    if not project_flow.plan_items(roadmap or "", backend=True):
+        problems.append("1단계 절(`### 1단계. …`)에서 작업을 읽지 못했어요. 틀과 같은 작업 표로 적으세요.")
     for feature in features_of(agents_md):
         words = [w for w in re.split(r"[\s·/,()]+", feature) if len(w) >= 2 and w not in _GENERIC_WORDS]
-        if words and not any(w in stage1 for w in words):
-            problems.append(f"1단계에 주요 기능 '{feature}' 작업이 없어요. 이 기능의 화면 작업을 1단계에 넣으세요.")
+        if words and not any(w in text for w in words):
+            problems.append(f"주요 기능 '{feature}' 작업이 없어요. 이 기능 작업을 2단계에 넣으세요." if backend else
+                            f"1단계에 주요 기능 '{feature}' 작업이 없어요. 이 기능의 화면 작업을 1단계에 넣으세요.")
     return problems
 
 
@@ -147,6 +156,11 @@ def next_step(body: Optional[str]) -> int:
     return step + 1 if 0 < step < LAST_STEP else 0
 
 
+def step_docs(step: int) -> List[str]:
+    """이 온보딩 단계가 새로 만드는 문서 경로 (문답 단계는 없음)"""
+    return {2: ["docs/ROADMAP.md"], 3: list(DOC_PATHS.values())}.get(step, [])
+
+
 def templates_dir() -> Path:
     return Path(os.getenv("TEMPLATES_DIR") or Path(__file__).resolve().parent.parent / "templates")
 
@@ -159,9 +173,9 @@ def read_template(name: str) -> str:
         return ""
 
 
-def templates_text(step: int) -> str:
-    """2·3번 이슈에서 개발 에이전트에게 보여 줄 틀 문서 모음"""
-    names: List[str] = ["ROADMAP.md"] if step == 2 else [n for n in DOC_PATHS if n != "CLAUDE.md"]
+def templates_text(step: int, skip: Iterable[str] = ()) -> str:
+    """2·3번 이슈에서 개발 에이전트에게 보여 줄 틀 문서 모음. skip: 저장소에 이미 있어 만들지 않는 문서의 경로"""
+    names: List[str] = ["ROADMAP.md"] if step == 2 else [n for n, path in DOC_PATHS.items() if n != "CLAUDE.md" and path not in skip]
     parts = []
     for name in names:
         text = read_template(name)

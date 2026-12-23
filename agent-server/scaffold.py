@@ -217,7 +217,9 @@ def ci_workflow(pm: str, pnpm_version: str = "", java: Optional[Tuple[str, str]]
         steps.append("      - uses: oven-sh/setup-bun@v2\n")
     if pm == "pnpm":
         steps.append(f"      - uses: pnpm/action-setup@v4\n        with:\n          version: {pnpm_version or 'latest'}\n")
-    steps.append(f"      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: {pm}\n")
+    # setup-node의 cache는 npm·pnpm·yarn만 받는다 (bun을 주면 이 단계가 실패한다)
+    cache = "" if pm == "bun" else f"          cache: {pm}\n"
+    steps.append(f"      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n{cache}")
     steps.append(f"      - name: 의존성 설치\n        run: {install}\n")
     names = {"lint": "린트", "typecheck": "타입 검사", "test": "테스트", "build": "빌드"}
     for script in ("lint", "typecheck", "test", "build"):

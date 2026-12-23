@@ -293,3 +293,60 @@ def test_레퍼런스는_화면_대상의_크기로만_찍게_한다(target, the
     import design_doc
     for text in (design_doc.reference_steps(["https://a.com"], target), design_doc.design_doc_task(["https://a.com"], target=target)):
         assert there in text and gone not in text
+
+
+# --- 온보딩 지시·기본 문서·뼈대 ---
+def _agents(**form):
+    from project_setup import render_agents_md
+    return render_agents_md("o/r", ProjectForm.parse(form))
+
+
+BACKEND = {"project_type": "backend", "backend_framework": "Spring Boot", "db": "PostgreSQL", "orm": "MyBatis", "features": ["주문 결제", "쿠폰 발급"]}
+
+
+def test_백엔드_ROADMAP은_기능이_2단계에_있어도_통과하고_화면_작업을_요구하지_않는다():
+    stage1 = f"### 1단계. API 설계와 기반\n{HEAD}| 도메인 | 모델과 계약 | TODO | |\n### 2단계. 핵심 기능\n{HEAD}"
+    good = stage1 + "| 주문 | 주문 결제 | TODO | |\n| 쿠폰 | 쿠폰 발급 | TODO | |\n"
+    assert onboarding.roadmap_problems(good, _agents(**BACKEND)) == []
+    problems = onboarding.roadmap_problems(stage1 + "| 주문 | 주문 결제 | TODO | |\n", _agents(**BACKEND))
+    assert len(problems) == 1 and "쿠폰 발급" in problems[0] and "화면" not in problems[0]
+
+
+def test_1단계_작업을_읽을_수_없는_ROADMAP은_다시_쓰게_한다():
+    assert any("작업 표" in p for p in onboarding.roadmap_problems("### 1단계. 프로토타입\n- 메인 화면\n### 2단계. MVP\n", ""))
+
+
+def test_Spring_Boot_기본_문서는_Java_명령을_안내한다():
+    import project_docs
+    docs = project_docs.base_docs("o/r", ProjectForm.parse(BACKEND), "")
+    text = "\n".join(docs.values())
+    assert "./gradlew bootRun" in docs["README.md"] and "./gradlew build" in docs["docs/DEPLOYMENT.md"] and "JDK 21" in docs["docs/DEVELOPMENT.md"]
+    assert "npm" not in text and "Node.js" not in text and "package.json" not in docs["docs/DEVELOPMENT.md"]
+    maven = project_docs.base_docs("o/r", ProjectForm.parse({**BACKEND, "build_tool": "Maven"}), "")
+    assert "./mvnw spring-boot:run" in maven["README.md"]
+
+
+def test_풀스택_Spring_Boot_문서는_화면과_서버_명령을_함께_안내한다():
+    import project_docs
+    form = ProjectForm.parse({**BACKEND, "project_type": "fullstack", "frontend": "React", "package_manager": "bun"})
+    docs = project_docs.base_docs("o/r", form, '{"scripts": {"dev": "vite"}}')
+    assert "bun run dev" in docs["README.md"] and "cd server && ./gradlew bootRun" in docs["README.md"]
+    assert "Node.js 22" in docs["docs/DEVELOPMENT.md"] and "JDK 21" in docs["docs/DEVELOPMENT.md"]
+
+
+def test_시작_명령은_저장소에_있는_스크립트로_안내한다():
+    import project_docs
+    form = ProjectForm.parse({"project_type": "backend", "backend_framework": "NestJS"})
+    readme = project_docs.base_docs("o/r", form, '{"scripts": {"start": "nest start", "start:dev": "nest start --watch"}}')["README.md"]
+    assert "npm run start:dev" in readme and "npm run dev" not in readme
+
+
+def test_bun_CI에는_setup_node가_모르는_cache를_넣지_않는다():
+    """actions/setup-node의 cache는 npm·pnpm·yarn만 받아 bun을 주면 CI가 늘 실패했다"""
+    import scaffold
+    assert "cache:" not in scaffold.ci_workflow("bun")
+    assert "cache: pnpm" in scaffold.ci_workflow("pnpm")
+
+
+def test_ROADMAP_상태는_서버가_바꾼다고_규칙에_적는다():
+    assert "작업 상태는 서버가" in _agents(project_type="frontend")
