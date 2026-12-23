@@ -6,6 +6,9 @@ import { issueRef, KICKOFF_ANCHOR } from '../services/format';
 const keyOf = (q: PendingQuestion) => `${q.repo}#${q.issue_number}`;
 // "직접 입력"을 고른 상태 (보기 번호 대신 쓴다)
 const CUSTOM = -1;
+// 놓친 알림·실패한 조회를 메우려고 다시 읽는 주기, 답한 뒤 안내를 보여 두는 시간
+const POLL_MS = 30_000;
+const MESSAGE_MS = 5_000;
 // 직접 입력의 최대 글자 수 (서버도 같은 길이로 자른다)
 const MAX_ANSWER_CHARS = 500;
 
@@ -45,17 +48,26 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
       if (!cancelled && list) setPending(list);
     };
     void refresh();
-    // 개발자가 질문했거나 다른 화면에서 답했을 때(질문·단계 알림)만 다시 읽는다
+    const timer = setInterval(refresh, POLL_MS);
+    // 개발자가 질문했거나 다른 화면에서 답했을 때(질문·단계 알림), 화면 전체를 다시 읽을 때(refresh) 바로 읽는다
     const onMessage = (event: Event) => {
       const type = event instanceof CustomEvent && typeof event.detail?.type === 'string' ? event.detail.type : '';
-      if (type === 'question_updated' || type === 'issue_updated') void refresh();
+      if (type === 'question_updated' || type === 'issue_updated' || type === 'refresh') void refresh();
     };
     window.addEventListener('ws-message', onMessage);
     return () => {
       cancelled = true;
+      clearInterval(timer);
       window.removeEventListener('ws-message', onMessage);
     };
   }, [load]);
+
+  // 답한 뒤의 안내는 잠깐만 보인다 (남겨 두면 기다리는 질문이 없는데도 패널이 계속 보인다). 다시 보내야 하는 오류는 남긴다
+  useEffect(() => {
+    if (message?.type !== 'success') return;
+    const timer = setTimeout(() => setMessage(null), MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [message]);
 
   const choiceOf = (item: PendingQuestion, index: number) => choices[keyOf(item)]?.[index] ?? item.questions[index].recommended;
 
@@ -89,7 +101,15 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
       if (list) setPending(list);
     } catch (error) {
       console.error('착수 답변 실패:', error);
-      setMessage({ type: 'error', text: '답을 보내지 못했습니다. 다시 시도해 주세요.' });
+      // 다른 화면에서 이미 답했거나 카드를 옮겨 거둔 질문이면 목록에서 사라진다: 다시 보내라고 하지 않는다
+      const list = await load();
+      if (list) setPending(list);
+      const gone = list !== null && !list.some(q => keyOf(q) === key);
+      setMessage(
+        gone
+          ? { type: 'success', text: `${issueRef(item.repo, item.issue_number)}의 질문은 이미 답했거나 거둔 질문입니다.` }
+          : { type: 'error', text: '답을 보내지 못했습니다. 다시 시도해 주세요.' }
+      );
     } finally {
       setBusy(null);
     }
