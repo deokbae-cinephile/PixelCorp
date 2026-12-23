@@ -183,7 +183,7 @@ def install_command(pm: str) -> List[str]:
 
 
 def ci_workflow(pm: str, pnpm_version: str = "", java: Optional[Tuple[str, str]] = None) -> str:
-    """설치 → lint → typecheck → test → build → E2E CI. 스크립트는 --if-present로 늘 넣어 뼈대 뒤에 더한 것도 돈다.
+    """설치 → lint → typecheck → test → build → (server/에 package.json이 있으면 그 폴더도) → E2E CI. 스크립트는 --if-present로 늘 넣어 뼈대 뒤에 더한 것도 돈다.
     pm이 비면 Node 작업을 빼고, java=(폴더, 빌드 도구)면 Java 작업을 더한다"""
     # yarn(classic)·bun의 run에는 --if-present가 없어 npm run으로 돌린다 (node_modules/.bin을 똑같이 쓴다)
     run = "pnpm run --if-present" if pm == "pnpm" else "npm run --if-present"
@@ -222,6 +222,14 @@ def ci_workflow(pm: str, pnpm_version: str = "", java: Optional[Tuple[str, str]]
     names = {"lint": "린트", "typecheck": "타입 검사", "test": "테스트", "build": "빌드"}
     for script in ("lint", "typecheck", "test", "build"):
         steps.append(f"      - name: {names[script]}\n        run: {run} {script}\n")
+    # 풀스택 NestJS 서버는 2단계 작업이 server/에 만든다: 뼈대 때는 없으니 package.json이 생기면 그 폴더도 같은 순서로 돌린다
+    server_steps = "".join(f"            {run} {script}\n" for script in ("lint", "typecheck", "test", "build"))
+    steps.append(
+        "      - name: 서버(server/) 검사\n        run: |\n"
+        "          if [ -f server/package.json ]; then\n"
+        f"            cd server\n            {install}\n{server_steps}"
+        "          fi\n"
+    )
     # E2E는 매 PR마다 돈다. test:e2e가 있을 때만 Playwright 브라우저를 깔고 돌린다
     steps.append(
         "      - name: E2E 테스트\n        run: |\n"
