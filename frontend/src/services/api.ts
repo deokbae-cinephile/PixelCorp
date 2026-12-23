@@ -103,7 +103,9 @@ const issueActivitySchema = z.object({
       images: z.record(z.string(), z.string())
     })
     .nullable()
-    .optional()
+    .optional(),
+  // 손으로 종료해 멈춘 계획 이슈라 다음 단계를 시작할 수 있는지 (예전 서버 응답에는 없을 수 있다)
+  next_stage_ready: z.boolean().optional()
 });
 
 // 점검 화면: 저장소별 버전·PR 현황과 이상 항목 (등급 심각·경고·주의·정상)
@@ -269,6 +271,14 @@ export const api = {
     return request('/projects', z.object({ repo: z.string(), issue: createdIssueSchema }), {
       method: 'POST',
       body: JSON.stringify({ name, private: isPrivate, description: project.overview, project })
+    });
+  },
+
+  /** 손으로 종료해 멈춘 단계 다음을 시작한다 (계획 이슈 번호) */
+  async startNextStage(repo: string, issueId: number): Promise<void> {
+    await request('/projects/next-stage', anyObject, {
+      method: 'POST',
+      body: JSON.stringify({ repo, issue_id: issueId })
     });
   },
 

@@ -225,6 +225,19 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   };
 
+  // 손으로 종료해 멈춘 단계 다음을 시작한다 (서버가 다음 단계 작업 이슈를 만들면 실시간 알림으로 보드가 갱신된다)
+  const startNextStage = async (issue: Issue): Promise<boolean> => {
+    try {
+      await api.startNextStage(issue.repo, issue.id);
+      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}의 다음 단계를 시작했습니다.` });
+      return true;
+    } catch (error) {
+      setFeedback({ type: 'error', message: '다음 단계를 시작하지 못했습니다. 진행 기록을 확인해 주세요.' });
+      console.error('다음 단계 시작 실패:', error);
+      return false;
+    }
+  };
+
   // 중요도 변경
   const changePriority = async (issue: Issue, priority: IssuePriority) => {
     const oldPriority = issue.priority;
@@ -305,6 +318,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
               onClose={() => setOpenKey(null)}
               onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
               onResume={issue => void resumeIssue(issue)}
+              onStartNextStage={startNextStage}
             />
 
             {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞춘다 */}

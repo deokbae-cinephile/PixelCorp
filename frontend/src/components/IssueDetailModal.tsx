@@ -24,10 +24,12 @@ interface IssueDetailModalProps {
   onPriorityChange: (issue: ApiIssue, priority: IssuePriority) => void;
   /** 멈춘 이슈를 그 칸에서 다시 진행한다 (같은 칸에는 끌어 놓을 수 없어서 버튼으로 한다) */
   onResume?: (issue: ApiIssue) => void;
+  /** 손으로 종료해 멈춘 계획 이슈의 다음 단계를 시작한다 (성공하면 true) */
+  onStartNextStage?: (issue: ApiIssue) => Promise<boolean>;
 }
 
 /** 이슈 상세 창: 이슈 등록 창과 같은 디자인. 내용을 확인하고 중요도를 바꾼다 (단계는 카드를 끌어서 옮긴다) */
-export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, onResume }: IssueDetailModalProps) {
+export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, onResume, onStartNextStage }: IssueDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(issue !== null, dialogRef, onClose);
   // 진행 기록: 창을 열 때 읽어 이슈 키와 함께 둔다 (다른 이슈 기록이 잠깐 보이지 않도록 키가 같을 때만 쓴다)
@@ -35,6 +37,8 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
   const number = issue?.id;
   const key = repo && number ? `${repo}#${number}` : null;
   const [loaded, setLoaded] = useState<{ key: string; data: IssueActivity | null } | null>(null);
+  // 다음 단계 시작 요청 상태 (이슈 키와 함께 둔다: 다른 이슈 창에 이어지지 않게)
+  const [nextStage, setNextStage] = useState<{ key: string; state: 'busy' | 'done' } | null>(null);
 
   useEffect(() => {
     if (!repo || !number) return;
@@ -61,6 +65,16 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
   const stopReason = stopped ? activity?.comments.map(c => summaryLine(c.body)).reverse().find(line => line.startsWith('⚠️')) : undefined;
   const timeline = activity?.timeline;
   const spent = timeline ? DURATION_LABELS.filter(([name]) => (timeline.stages[name] ?? 0) > 0) : [];
+  const nextStageState = nextStage && nextStage.key === key ? nextStage.state : null;
+  // 서버가 멈춘 단계라고 알려 준 계획 이슈에서, 아직 시작하지 않았을 때만 버튼을 보인다
+  const canStartNextStage = Boolean(activity?.next_stage_ready && onStartNextStage && key) && nextStageState !== 'done';
+  const startNextStage = async () => {
+    if (!onStartNextStage || !key || nextStageState === 'busy') return;
+    setNextStage({ key, state: 'busy' });
+    const ok = await onStartNextStage(issue);
+    // 실패하면 다시 누를 수 있게 되돌린다 (사유는 토스트로 보인다)
+    setNextStage(ok ? { key, state: 'done' } : null);
+  };
 
   return (
     <div
@@ -124,6 +138,21 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
                     다시 진행
                   </button>
                 )}
+              </>
+            )}
+            {/* 마지막 작업을 손으로 종료하면 다음 단계를 만들지 않는다: 대표가 이어 가려면 이 버튼으로 시작한다 */}
+            {canStartNextStage && (
+              <>
+                <p className="mt-1 text-sm text-crt-fg">이 단계의 작업을 손으로 모두 닫아 다음 단계를 시작하지 않았습니다.</p>
+                <button
+                  type="button"
+                  onClick={() => void startNextStage()}
+                  disabled={nextStageState === 'busy'}
+                  aria-busy={nextStageState === 'busy'}
+                  className="mt-2 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 px-4 py-1 hover:bg-crt-fg/30 disabled:opacity-60 disabled:cursor-wait"
+                >
+                  다음 단계 시작
+                </button>
               </>
             )}
           </div>
