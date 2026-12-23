@@ -1,7 +1,7 @@
 #!/bin/bash
 # 감시: launchd가 로그인할 때와 2분마다 실행한다 (scripts/install-autostart.sh가 등록)
 # 백엔드(8000)가 응답하지 않으면 서버를 다시 켜고, 대시보드(8080)만 응답하지 않으면 Caddy만 다시 켠다(진행 중 작업을 끊지 않게). LM Studio 서버가 꺼져 있으면 켠다.
-# 재부팅 뒤 자동 시작과, 서버 프로세스가 죽었을 때의 재시작을 함께 맡는다.
+# 재부팅 뒤 자동 시작과, 서버 프로세스가 죽었을 때의 재시작을 함께 맡는다. 일부러 끈 서버(logs/.stopped)는 켜지 않는다.
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$PROJECT_DIR/logs/watchdog.log"
@@ -24,6 +24,11 @@ trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
 # 누가 서버를 켜거나 끄는 중이면(start-servers.sh의 잠금) 이번에는 건너뛴다
 if [ -d /tmp/pixelcorp-servers.lock ] && [ -z "$(find /tmp/pixelcorp-servers.lock -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+  exit 0
+fi
+
+# 사람이 일부러 껐으면(start-servers.sh stop이 남긴 표시) 아무것도 켜지 않는다. start가 표시를 지운다
+if [ -f "$PROJECT_DIR/logs/.stopped" ]; then
   exit 0
 fi
 
