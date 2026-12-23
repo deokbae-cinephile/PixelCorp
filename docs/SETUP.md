@@ -44,7 +44,7 @@ AI 모델은 인터넷이 아니라 **내 맥에서** 돌아가요. 그 모델�
 
 (선택) **추론 preset**: LM Studio에서 preset을 새로 만들어 이름을 `Qwen4 35B A3B`로 저장하면, 검증한 값으로 돌아요. 권장 값은 temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰이에요. 만들지 않아도 돌아가요(모델 기본 설정으로).
 
-✅ **이렇게 되면 성공**: 터미널에서 `lms ls`를 입력하면 받은 모델 이름이 보여요. 이 이름을 4단계에서 써요.
+✅ **이렇게 되면 성공**: 터미널에서 `~/.lmstudio/bin/lms ls`를 입력하면 받은 모델 이름이 보여요. 이 이름을 4단계에서 써요.
 
 ## 3. GitHub 준비 (약 5분)
 
@@ -118,6 +118,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 | `ℹ️ preset …: LM Studio에 없음` | 문제 아니에요(모델 기본 설정으로 돌아요). 검증한 값으로 돌리려면 2단계의 preset을 만들어요 |
 | `⚠️ LM Studio 서버가 꺼져 있어…` | `pixelcorp on`. 그래도 안 되면 LM Studio 앱을 한 번 실행 |
 | 모델을 바꿨는데 `status`에 옛 이름이 보임 | 설정 창에서 고른 모델이 `.env`보다 먼저예요. 설정 창에서 바꿔요 |
+| 이미지를 만들지 못했어요 | Docker 디스크가 찼는지 `docker system df`로 확인하고, 쓰지 않는 이미지를 지운 뒤 다시 실행 |
 | 화면이 안 열려요 | `pixelcorp on` 후 `pixelcorp status` |
 | 카드에 빨간 **멈춤** | 카드의 **상세보기**에서 이유를 읽고 해결한 뒤 **다시 진행** |
 | 리뷰를 기다리다 멈춤 | 3단계의 CodeRabbit이 그 저장소에도 설치됐는지 확인 후 **다시 진행** |
@@ -158,7 +159,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # 없을 때만
 brew install python node caddy git docker colima && colima start --memory 8 --disk 60
-# LM Studio 설치 → 모델 받기 → lms ls로 이름 확인
+# LM Studio 설치 → 모델 받기 → ~/.lmstudio/bin/lms ls로 이름 확인
 # GitHub 토큰(repo, workflow) 만들기, CodeRabbit 앱 설치
 git clone https://github.com/deokbae-cinephile/PixelCorp.git && cd PixelCorp
 ./scripts/setup.sh
@@ -218,7 +219,7 @@ pixelcorp on && pixelcorp open
 | `DELIVERY_REVIEW_TIMEOUT_SECONDS`, `DELIVERY_REVIEW_PROGRESS_TIMEOUT_SECONDS` | 리뷰 대기 한도, 리뷰가 진행 중일 때의 한도 | `900`, `3600` |
 | `DELIVERY_MAX_FIX_ROUNDS` | PR 감시 중 수정 최대 횟수 | `3` |
 | `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES` | 디자인 QA 최소 점수, 미달 시 수정 횟수 | `90`, `2` |
-| `DESIGN_TARGET_SCORE`, `DESIGN_SELF_CHECK_ROUNDS` | PR 전 사전 비교 목표 점수, 미달 시 수정 횟수 | `90`, `2` |
+| `DESIGN_SELF_CHECK_ROUNDS` | PR 전 사전 비교가 미달일 때 고치는 횟수 | `2` |
 | `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 첫 순찰 | `600`, `20` |
 | `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소(쉼표로 여러 개) | `1800`, 프로젝트 폴더 이름 |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `20` |

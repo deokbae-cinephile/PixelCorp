@@ -40,7 +40,8 @@ fi
 
 echo "  → 앱 이름이 '$OLD'에서 '$NAME'(으)로 바뀌어 그림과 실행 앱을 새로 만듭니다..."
 # 그림은 브라우저로 그린다. 브라우저가 없으면 한 번 받고 다시 그린다
-if ! (cd "$FRONTEND" && node scripts/brand-images.mjs); then
+if ! (cd "$FRONTEND" && node scripts/brand-images.mjs 2>/dev/null); then
+  echo "  → 그림을 그릴 브라우저를 받습니다(처음 한 번, 몇 분)..."
   (cd "$FRONTEND" && npx --yes playwright install chromium >/dev/null 2>&1 && node scripts/brand-images.mjs) \
     || { echo "  ⚠️  그림을 새로 그리지 못했습니다 (cd frontend && node scripts/brand-images.mjs 로 다시 시도)"; exit 0; }
 fi

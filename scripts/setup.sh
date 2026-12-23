@@ -23,6 +23,11 @@ step "1/8 필수 도구 확인"
 for tool in python3 node npm caddy git docker; do
   if command -v "$tool" >/dev/null 2>&1; then ok "$tool"; else warn "$tool 이(가) 없습니다 (brew install $tool 로 설치하세요)"; fi
 done
+# 맥 기본 python3(3.9)로 만들면 서버가 켜지지 않으므로 여기서 멈춘다
+if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+  echo "  ❌ python3이 $(python3 -V 2>&1 | cut -d' ' -f2)입니다. 3.11 이상이 필요합니다: brew install python 뒤 터미널을 새로 열고 다시 실행하세요"
+  exit 1
+fi
 # 없어도 되는 도구: tailscale(다른 기기에서 접속), gh(이 프로젝트 자체를 릴리스할 때)
 for tool in tailscale gh; do
   command -v "$tool" >/dev/null 2>&1 && ok "$tool (선택)" || echo "  ℹ️  $tool 없음 (선택 사항이라 없어도 됩니다)"
@@ -105,6 +110,11 @@ step "6/8 실행 이미지 (에이전트가 코드를 고치는 Docker 이미지
 if ! docker info >/dev/null 2>&1; then
   warn "Docker에 연결하지 못했습니다. Docker Desktop을 켜거나 'colima start'를 실행한 뒤 다시 실행하세요"
 else
+  # Docker 디스크가 차면 이미지 만들기가 '서명 오류'처럼 엉뚱한 말로 실패하므로 원인을 함께 알린다
+  image_failed() {
+    warn "$1 를 만들지 못했습니다 (logs/image-build.log 확인)"
+    echo "     Docker 디스크가 가득 찼을 때도 실패합니다. 'docker system df'로 확인하고 쓰지 않는 이미지를 지우세요(20GB 이상 비우기 권장)"
+  }
   # 이미지 이름은 서버가 쓰는 기본값과 같다 (agent_runner.py)
   for spec in "pixelcorp-agent:2.5.1-jdk21|." "pixelcorp-designer:2.5.1-jdk21|designer"; do
     image="${spec%%|*}"; dir="${spec##*|}"
@@ -116,7 +126,7 @@ else
     else
       echo "  → $image 만드는 중..."
       (cd "$PROJECT_DIR/agent-server/agent_runner" && docker build -q --label "pixelcorp.dockerfile-sha256=$hash" -t "$image" "$dir" >/dev/null 2>"$PROJECT_DIR/logs/image-build.log") \
-        && ok "$image 만듦" || warn "$image 를 만들지 못했습니다 (logs/image-build.log 확인)"
+        && ok "$image 만듦" || image_failed "$image"
     fi
   done
 fi

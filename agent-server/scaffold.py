@@ -26,6 +26,7 @@ from typing import Dict, List, Optional, Tuple
 import app_name
 from logger import get_logger
 from project_setup import ProjectForm, java_only, uses_java
+from workspace import _SECRET_ENV
 
 logger = get_logger("scaffold")
 
@@ -50,10 +51,6 @@ def framework_of(form: ProjectForm) -> str:
         if name in form.stack:
             return name
     return "React"
-
-
-# 외부 생성 도구에 넘기지 않는 환경변수 (workspace.py의 규칙과 같다)
-_SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY")
 
 
 def _env() -> Dict[str, str]:
