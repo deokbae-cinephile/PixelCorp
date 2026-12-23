@@ -30,6 +30,8 @@ TIMEOUT_SECONDS = int(os.getenv("LOCAL_CHECK_TIMEOUT_SECONDS", "1200"))
 # 모델에게 돌려줄 실패 출력 길이 (끝부분이 오류라 끝에서 자른다)
 REPORT_CHARS = 6000
 SCRIPTS = ("lint", "typecheck", "test", "build")
+# 풀스택·모노레포의 서버 코드 폴더 (Java 뼈대와 같은 server/, NestJS는 2단계 작업이 만든다)
+SERVER_DIR = "server"
 INSTALL = {"npm": "npm ci", "yarn": "yarn install --frozen-lockfile", "pnpm": "pnpm install --frozen-lockfile", "bun": "bun install --frozen-lockfile"}
 RUN = {"npm": "npm run", "yarn": "yarn", "pnpm": "pnpm", "bun": "bun run"}
 # 패키지 매니저별 내려받기 캐시 위치 (Docker 볼륨으로 이어 써서 다음 검사가 빨라진다)
@@ -47,12 +49,12 @@ def enabled() -> bool:
     return os.getenv("LOCAL_CHECK", "1") != "0" and shutil.which("docker") is not None
 
 
-def package_manager(repo_path: Path) -> str:
-    """잠금 파일로 패키지 매니저를 정한다 (없으면 npm)"""
+def package_manager(repo_path: Path, default: str = "npm") -> str:
+    """잠금 파일로 패키지 매니저를 정한다 (없으면 default)"""
     for lockfile, pm in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lock", "bun"), ("bun.lockb", "bun"), ("package-lock.json", "npm")):
         if (repo_path / lockfile).exists():
             return pm
-    return "npm"
+    return default
 
 
 def _scripts(repo_path: Path) -> dict:
@@ -109,8 +111,9 @@ def java_build(repo_path: Path) -> Optional[Tuple[str, str]]:
 
 
 def has_project(repo_path: Path) -> bool:
-    """검사할 것이 있는 저장소 (package.json이나 Java wrapper)"""
-    return (repo_path / "package.json").exists() or java_build(repo_path) is not None
+    """검사할 것이 있는 저장소 (맨 위나 server/의 package.json, 또는 Java wrapper)"""
+    return ((repo_path / "package.json").exists() or (repo_path / SERVER_DIR / "package.json").exists()
+            or java_build(repo_path) is not None)
 
 
 def image_for(repo_path: Path) -> str:
@@ -129,6 +132,15 @@ def check_script(repo_path: Path) -> str:
         steps += ["echo '### 의존성 설치'", INSTALL[pm]]
         for name in ci_scripts(repo_path, scripts):
             steps += [f"echo '### {name}'", f"{RUN[pm]} {name}"]
+    server = repo_path / SERVER_DIR
+    if (server / "package.json").exists():
+        # 풀스택 NestJS 서버: 새 저장소 CI(scaffold.ci_workflow)처럼 있는 스크립트만 --if-present로 돌린다.
+        # 잠금 파일이 없으면 맨 위 워크스페이스의 패키지 매니저를 쓴다 (yarn·bun의 run에는 --if-present가 없어 npm run)
+        spm = package_manager(server, package_manager(repo_path))
+        run_if = "pnpm run --if-present" if spm == "pnpm" else "npm run --if-present"
+        steps += [f"echo '### {SERVER_DIR}/ 의존성 설치'", f"(cd /app/{SERVER_DIR} && {INSTALL[spm]})"]
+        for name in SCRIPTS:
+            steps += [f"echo '### {SERVER_DIR}/ {name}'", f"(cd /app/{SERVER_DIR} && {run_if} {name})"]
     java = java_build(repo_path)
     if java:
         # 하위 셸에서 그 폴더로 들어가 빌드한다 (다음 단계의 위치를 바꾸지 않게)

@@ -2,6 +2,7 @@
 # PixelCorp 서버 시작 스크립트
 # 사용법: ./scripts/start-servers.sh [start|stop|restart|status] [--force]
 # stop·restart는 에이전트가 작업 중이면 멈춘다 (--force로 넘김). PR 감시만 있으면 멈추지 않는다: 다시 켜면 복구 순찰이 이어 붙인다
+# stop은 '일부러 끔' 표시(logs/.stopped)를 남겨 watchdog.sh가 다시 켜지 않게 하고, start(restart 포함)가 지운다
 
 set -e
 
@@ -12,6 +13,8 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 env_value() { grep "^$1=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'"; }
 LOG_DIR="$PROJECT_DIR/logs"
 mkdir -p "$LOG_DIR"
+# 일부러 끈 표시: 있으면 watchdog.sh가 서버를 켜지 않는다 (일시정지 중 2분 만에 다시 켜져 작업이 돈 사고, 2026-12-23)
+STOPPED_MARK="$LOG_DIR/.stopped"
 
 FORCE=0
 [ "$2" = "--force" ] && FORCE=1
@@ -66,6 +69,8 @@ guard_busy() {
 case "${1:-start}" in
   start)
     echo "🚀 서버 시작 중..."
+    # 켜기로 했으니 일부러 끔 표시를 지운다 (restart의 stop이 남긴 것도 여기서 지워진다)
+    rm -f "$STOPPED_MARK"
 
     # 콘솔 로그가 5MB를 넘었으면 .1로 넘긴다 (직전 파일 하나만 남김)
     for _log in "$LOG_DIR/backend.log" "$LOG_DIR/caddy.log"; do
@@ -172,6 +177,8 @@ case "${1:-start}" in
   stop)
     guard_busy
     echo "🛑 서버 중지 중..."
+    # 끄는 도중 watchdog이 응답 없음을 보고 다시 켜지 않게 먼저 남긴다
+    touch "$STOPPED_MARK"
 
     # PID 파일의 프로세스와, PID 파일에 없는 백엔드(포트 8000의 uvicorn main:app)를 끈다.
     # 종료 중에 걸린 서버(예: GitHub 한도 대기)가 남아 새 서버와 겹치지 않게, 10초 안에 안 꺼지면 강제로 끈다 (2026-12-22)

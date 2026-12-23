@@ -223,3 +223,16 @@ def test_화면_대상별로_찍고_점수_화면을_고른다():
 def test_고른_스택_뒤에_직접_적은_기타_스택을_붙인다():
     form = ProjectForm.parse({"project_type": "frontend", "frontend": "React", "stack": ["Three.js", "React"]})
     assert form.stack[0] == "React" and form.stack.count("React") == 1 and form.stack[-1] == "Three.js"
+
+
+@pytest.mark.parametrize("pm,install,run", [("pnpm", "pnpm install --frozen-lockfile", "pnpm run --if-present"),
+                                            ("npm", "npm ci", "npm run --if-present")])
+def test_새_저장소_CI는_server_폴더에_package_json이_생기면_그_폴더도_검사한다(pm, install, run):
+    """풀스택 NestJS는 2단계 작업이 server/에 만든다: 맨 위만 돌면 서버 코드가 CI 검사 없이 병합된다"""
+    ci = scaffold.ci_workflow(pm)
+    block = ci[ci.index("if [ -f server/package.json ]"):]
+    assert "cd server" in block and install in block
+    for script in ("lint", "typecheck", "test", "build"):
+        assert f"{run} {script}" in block
+    # E2E보다 앞에서 돈다
+    assert ci.index("if [ -f server/package.json ]") < ci.index("E2E 테스트")

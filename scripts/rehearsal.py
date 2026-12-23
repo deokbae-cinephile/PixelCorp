@@ -3,9 +3,10 @@
 리허설: 버리는 새 프로젝트를 등록해 등록 → 준비 → ROADMAP 작업 N개 완료까지 자동으로 돌리고,
 단계별 시각·걸린 시간·수정 횟수를 기록한다. 바꾼 뒤 실제 흐름이 끝까지 도는지 확인하는 용도다.
 
-사용법: python3 scripts/rehearsal.py --name rehearsal-1215 [--items 3] [--timeout-min 180] [--delete] [--form 양식.json] [--until-stage 2] [--interval 120]
+사용법: python3 scripts/rehearsal.py --name rehearsal-1215 [--items 3] [--timeout-min 180] [--delete] [--form 양식.json] [--until-stage 2] [--interval 120] [--stop-grace-min 30]
   --form: 레파지토리 양식(JSON, POST /api/projects의 project 값). 없으면 아래 FORM(할 일 앱)
   --until-stage N: 앞 작업 N개 대신, 계획 이슈에 'N단계 작업을 등록했어요'가 남을 때(앞 단계 작업이 끝남)를 성공으로 본다
+  --stop-grace-min N: 이슈가 멈춰도 감시(진행 기록·착수 질문 자동 답변)를 이어 가고, 같은 멈춤이 N분 넘게 그대로일 때만 끝낸다
   --delete: 끝나면 테스트 저장소를 지운다(관리 목록·작업 폴더도 정리). 지우기 전에 이슈·PR 기록은 보고서에 남는다.
 보고서: agent-server/logs/rehearsal-<이름>.md
 """
@@ -127,6 +128,25 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
     return "\n".join(lines) + "\n"
 
 
+def stalled(issues: list, since: dict, now: float, grace_sec: float):
+    """멈춘 채 grace_sec 넘게 그대로인 이슈 (없으면 None). since에 (이슈 번호, 마지막 코멘트 id)별로 처음 본 시각을 쌓는다.
+    새 코멘트가 달리거나 멈춤이 풀리면 그 기록이 빠져 처음부터 다시 센다 (대표가 다시 진행하거나 복구 순찰이 이어 갈 수 있다)"""
+    current = {}
+    for i in issues:
+        cs = i["comments_list"]
+        labels = {lb["name"] for lb in i.get("labels") or []}
+        marked = bool(cs) and any(m in cs[-1]["body"].splitlines()[0] for m in STOP_MARKERS)
+        if i["state"] == "open" and ("status/stopped" in labels or marked):
+            current[(i["number"], cs[-1]["id"] if cs else None)] = i
+    for key in list(since):
+        if key not in current:
+            del since[key]
+    for key, issue in current.items():
+        if now - since.setdefault(key, now) >= grace_sec:
+            return issue
+    return None
+
+
 def answer_questions(repo: str, api_key: str):
     """이 저장소의 착수 질문에 기획자 추천 보기로 답한다 (답을 기다리느라 리허설이 서지 않게)"""
     try:
@@ -173,6 +193,8 @@ def main():
     parser.add_argument("--until-stage", type=int, default=0)
     # GitHub 조회 간격(초). 짧으면 요청 한도를 빨리 쓴다
     parser.add_argument("--interval", type=int, default=120)
+    # 멈춤이 이 시간(분) 넘게 그대로일 때만 끝낸다 (한 번 보고 바로 끝내면 그 뒤 착수 질문 답변·진행 기록이 멈춘다)
+    parser.add_argument("--stop-grace-min", type=int, default=30)
     args = parser.parse_args()
     form = json.loads(Path(args.form).read_text(encoding="utf-8")) if args.form else FORM
     # 단계 기준이면 보고서에 그 단계까지의 작업을 모두 적는다
@@ -186,7 +208,7 @@ def main():
     print(f"등록: {created.get('repo')} (계획 이슈 #{created.get('issue', {}).get('number')}) {kst(started)}", flush=True)
 
     deadline = time.time() + args.timeout_min * 60
-    outcome, issues, seen, cache = "시간 초과", [], set(), {}
+    outcome, issues, seen, cache, stop_since = "시간 초과", [], set(), {}, {}
     while time.time() < deadline:
         time.sleep(args.interval)
         if not args.no_auto_answer:
@@ -202,10 +224,10 @@ def main():
                 if c["id"] not in seen:
                     seen.add(c["id"])
                     print(f"{kst(c['created_at'])} #{i['number']} {c['body'].splitlines()[0][:90]}", flush=True)
-        stopped = [i for i in issues if i["state"] == "open" and i["comments_list"]
-                   and any(m in i["comments_list"][-1]["body"].splitlines()[0] for m in STOP_MARKERS)]
-        if stopped:
-            outcome = f"멈춤: #{stopped[0]['number']} {stopped[0]['comments_list'][-1]['body'].splitlines()[0][:60]}"
+        stuck = stalled(issues, stop_since, time.time(), args.stop_grace_min * 60)
+        if stuck:
+            last = stuck["comments_list"][-1]["body"].splitlines()[0][:60] if stuck["comments_list"] else "status/stopped"
+            outcome = f"멈춤({args.stop_grace_min}분 넘게 그대로): #{stuck['number']} {last}"
             break
         if args.until_stage:
             marker = f"## 🚀 {args.until_stage}단계 작업을 등록했어요"

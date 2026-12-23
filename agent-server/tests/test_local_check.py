@@ -206,3 +206,26 @@ async def test_화면_작업은_PR_전에_레퍼런스와_비교해_미달이면
     # 처음 작업 지시 전체가 아니라 차이 목록만 주는 짧은 지시로 고친다
     assert not retry.startswith("할 일") and "본문 시작 위치" in retry
     assert set(changed) == {"a.tsx", "src/app/page.tsx"}
+
+
+def test_풀스택_server_폴더에_package_json이_있으면_그_폴더도_검사한다(tmp_path):
+    """NestJS 서버(server/)는 맨 위 package.json 검사로는 돌지 않아 서버 코드가 검사 없이 푸시됐다"""
+    repo = _pkg(tmp_path, {"lint": "eslint ."})
+    (repo / "server").mkdir()
+    (repo / "server" / "package.json").write_text(json.dumps({"scripts": {"build": "nest build"}}))
+    script = local_check.check_script(repo)
+    # 잠금 파일이 없으면(워크스페이스) 맨 위 패키지 매니저로, 스크립트는 있는 것만 돈다
+    assert "(cd /app/server && pnpm install --frozen-lockfile)" in script
+    for name in ("lint", "typecheck", "test", "build"):
+        assert f"(cd /app/server && pnpm run --if-present {name})" in script
+    assert script.index("pnpm lint") < script.index("/app/server")
+
+
+def test_server_폴더의_잠금_파일로_패키지_매니저를_정하고_없으면_검사하지_않는다(tmp_path):
+    repo = _pkg(tmp_path, {"lint": "eslint ."})
+    assert "/app/server" not in local_check.check_script(repo)
+    (repo / "server").mkdir()
+    (repo / "server" / "package.json").write_text(json.dumps({"scripts": {}}))
+    (repo / "server" / "package-lock.json").write_text("{}")
+    script = local_check.check_script(repo)
+    assert "(cd /app/server && npm ci)" in script and "(cd /app/server && npm run --if-present test)" in script
