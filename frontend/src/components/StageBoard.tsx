@@ -1,6 +1,7 @@
-import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useState, useEffect, useRef, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
-import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
+import { Accessibility } from '@dnd-kit/dom';
+import { DragDropProvider, DragOverlay, KeyboardSensor, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
 import { stageAnchor } from '../services/format';
@@ -14,6 +15,35 @@ type Issue = ApiIssue;
 
 // 중요도 배지: 높음·보통·낮음 모두 프라이머리 색 하나로 두고 글자로 구분한다 (v4.0.0 대표 결정)
 const PRIORITY_BADGE = 'border border-crt-line text-crt-fg';
+
+// 끌기 안내를 한국어로 읽어 준다 (기본 문구는 영어이고 저장소#번호·단계 id를 그대로 읽는다)
+const cardName = (id: unknown) => displayRepo(String(id));
+const columnName = (id: unknown) => STAGE_NAMES[String(id)] ?? String(id);
+const DRAG_GUIDE: ConstructorParameters<typeof Accessibility>[1] = {
+  screenReaderInstructions: {
+    draggable: '스페이스를 누르면 카드를 잡습니다. 화살표 키로 다른 칸으로 옮기고, 스페이스를 다시 누르면 놓고 Escape를 누르면 취소합니다.'
+  },
+  announcements: {
+    dragstart: ({ operation: { source } }) => (source ? `${cardName(source.id)}을(를) 잡았습니다.` : undefined),
+    dragover: ({ operation: { source, target } }) => (source && target ? `${columnName(target.id)} 칸 위에 있습니다.` : undefined),
+    dragend: ({ operation: { source, target }, canceled }) => {
+      if (!source) return undefined;
+      if (canceled || !target) return `${cardName(source.id)} 옮기기를 취소했습니다.`;
+      return `${cardName(source.id)}을(를) ${columnName(target.id)} 칸에 놓았습니다.`;
+    }
+  }
+};
+const DRAG_PLUGINS: ComponentProps<typeof DragDropProvider>['plugins'] = defaults => [...defaults, Accessibility.configure(DRAG_GUIDE)];
+// 화살표를 한 번 누를 때 움직이는 거리(px). 기본 10px로는 옆 칸까지 수십 번 눌러야 했다. 칸보다 작아 건너뛰지 않는다.
+// 세로로 쌓이는 좁은 화면은 화면도 함께 스크롤되므로 더 조금씩 움직인다
+const DRAG_SENSORS: ComponentProps<typeof DragDropProvider>['sensors'] = defaults => [
+  ...defaults.filter(sensor => sensor !== KeyboardSensor),
+  KeyboardSensor.configure({ offset: { x: 100, y: 25 } })
+];
+
+// 실패 안내: 서버가 알려 준 사유가 있으면 그것을, 없으면 기본 문구를 보인다
+const failureMessage = (error: unknown, fallback: string) =>
+  error instanceof Error && typeof error.cause === 'string' && error.cause ? error.cause : fallback;
 
 // 카드 윗부분(번호·중요도 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
 function CardSummary({ issue, saving = false }: { issue: Issue; saving?: boolean }) {
@@ -29,7 +59,7 @@ function CardSummary({ issue, saving = false }: { issue: Issue; saving?: boolean
           {issue.priority && <span className={`text-xs px-2 py-1 ${PRIORITY_BADGE}`}>{issue.priority}</span>}
         </span>
       </div>
-      <h4 className="text-sm font-medium">{stripBackticks(issue.title)}</h4>
+      <h3 className="text-sm font-medium">{stripBackticks(issue.title)}</h3>
       {/* 단계·중요도 저장 요청이 끝나기 전까지 표시 */}
       {saving && <p role="status" className="text-xs text-crt-dim mt-1 animate-pulse">저장 중...</p>}
       {issue.repo && (
@@ -62,7 +92,7 @@ function Column({ id, name, count, children }: ColumnProps) {
     >
       <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-base">{name}</span>
+          <h2 className="font-semibold text-base">{name}</h2>
         </div>
         <span className="text-crt-dim text-sm">{count === 0 ? '-' : count}</span>
       </div>
@@ -96,18 +126,18 @@ function Card({ issue, saving, onOpen }: CardProps) {
       tabIndex={-1}
       className={`p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
       role="group"
-      aria-label={`이슈 ${issueRef(issue.repo, issue.id)}: ${issue.title}`}
+      aria-label={`이슈 ${issueRef(issue.repo, issue.id)}: ${stripBackticks(issue.title)}`}
     >
       {/* 이 영역을 잡고 끈다 (터치는 길게 눌러 시작). 손잡이는 누르면 바로 끌기가 시작돼 클릭이 먹히지 않으므로 상세는 아래 버튼으로 연다 */}
       {/* data-no-pull: 카드를 끄는 손가락 움직임이 당겨서 새로고침으로 넘어가지 않게 한다 */}
-      <div ref={handleRef} data-no-pull className="cursor-grab touch-manipulation">
+      <div ref={handleRef} data-no-pull aria-roledescription="끌어 옮기는 카드" className="cursor-grab touch-manipulation">
         <CardSummary issue={issue} saving={saving} />
       </div>
       <button
         type="button"
         onClick={onOpen}
         className="mt-2 w-full min-h-[36px] px-2 text-xs text-crt-dim border border-crt-line hover:text-crt-fg"
-        aria-label={`이슈 ${issueRef(issue.repo, issue.id)} 상세 열기`}
+        aria-label={`이슈 ${issueRef(issue.repo, issue.id)} 상세보기`}
       >
         상세보기
       </button>
@@ -118,10 +148,9 @@ function Card({ issue, saving, onOpen }: CardProps) {
 interface StageBoardProps {
   issues: Issue[];
   setIssues: Dispatch<SetStateAction<Issue[]>>;
-  onIssueClick?: (issue: Issue) => void;
 }
 
-export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps) {
+export function StageBoard({ issues, setIssues }: StageBoardProps) {
   // 상세 창에 보여 줄 이슈 키 (목록이 갱신돼도 최신 값을 보이도록 키로 보관)
   const [openKey, setOpenKey] = useState<string | null>(null);
   // 저장 요청이 진행 중인 이슈 (카드에 "저장 중"을 보여 준다)
@@ -176,34 +205,40 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
       key={issueKey(issue)}
       issue={issue}
       saving={savingKeys.has(issueKey(issue))}
-      onOpen={() => {
-        setOpenKey(issueKey(issue));
-        onIssueClick?.(issue);
-      }}
+      onOpen={() => setOpenKey(issueKey(issue))}
     />
   );
 
-  // 단계 이동 (드래그 앤 드롭·선택 상자 공용)
+  // 이슈마다 몇 번째 이동인지: 빠르게 여러 번 옮기면 마지막 이동의 결과만 카드에 반영한다
+  const moveCount = useRef<Record<string, number>>({});
+
+  // 단계 이동 (드래그 앤 드롭)
   const moveIssue = async (issue: Issue, newStage: string) => {
     // 같은 칸으로 놓으면 아무것도 하지 않는다
     if (issue.stage === newStage) return;
-    const oldStage = issue.stage;
+    const key = issueKey(issue);
+    const turn = (moveCount.current[key] ?? 0) + 1;
+    moveCount.current[key] = turn;
+    const isLatest = () => moveCount.current[key] === turn;
 
-    // 낙관적 업데이트 (optimistic update)
-    setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: newStage } : i)));
+    // 낙관적 업데이트 (optimistic update). 옮기면 서버가 멈춤 표시도 지운다
+    setIssues(prev => prev.map(i => (issueKey(i) === key ? { ...i, stage: newStage, stopped: false } : i)));
 
-    markSaving(issueKey(issue), true);
+    markSaving(key, true);
     try {
       // 백엔드에 단계 변경 요청 (라벨 수정 + 에이전트 할당 트리거)
       await api.updateStage(issue.repo, issue.id, newStage);
-      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}을(를) ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
+      if (isLatest()) setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}을(를) ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
     } catch (error) {
-      // 실패 시 원래 단계로 롤백
-      setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: oldStage } : i)));
-      setFeedback({ type: 'error', message: '단계 변경에 실패했습니다. 다시 시도해주세요.' });
       console.error('단계 변경 실패:', error);
+      if (isLatest()) {
+        setIssues(prev => prev.map(i => (issueKey(i) === key ? { ...i, stage: issue.stage, stopped: issue.stopped } : i)));
+        setFeedback({ type: 'error', message: failureMessage(error, '단계 변경에 실패했습니다. 다시 시도해주세요.') });
+      }
+      // 서버가 단계는 옮기고 그 뒤에 실패했을 수 있으므로 실제 단계를 다시 읽어 맞춘다
+      window.dispatchEvent(new Event('issues-changed'));
     } finally {
-      markSaving(issueKey(issue), false);
+      if (isLatest()) markSaving(key, false);
     }
   };
 
@@ -216,7 +251,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
       setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}을(를) 다시 진행합니다.` });
     } catch (error) {
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stopped: true } : i)));
-      setFeedback({ type: 'error', message: '다시 진행하지 못했습니다. 다시 시도해주세요.' });
+      setFeedback({ type: 'error', message: failureMessage(error, '다시 진행하지 못했습니다. 다시 시도해주세요.') });
       console.error('다시 진행 실패:', error);
     } finally {
       markSaving(issueKey(issue), false);
@@ -230,7 +265,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
       setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}의 다음 단계를 시작했습니다.` });
       return true;
     } catch (error) {
-      setFeedback({ type: 'error', message: '다음 단계를 시작하지 못했습니다. 진행 기록을 확인해 주세요.' });
+      setFeedback({ type: 'error', message: failureMessage(error, '다음 단계를 시작하지 못했습니다. 진행 기록을 확인해 주세요.') });
       console.error('다음 단계 시작 실패:', error);
       return false;
     }
@@ -266,7 +301,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
   };
 
   return (
-    <DragDropProvider onDragEnd={handleDragEnd}>
+    <DragDropProvider plugins={DRAG_PLUGINS} sensors={DRAG_SENSORS} onDragEnd={handleDragEnd}>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="region" aria-label="대시보드">
         {columns.map((column) => (
           <Column key={column.id} id={column.id} name={column.name} count={issuesByStage[column.id].length}>
@@ -319,16 +354,16 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
               onStartNextStage={startNextStage}
             />
 
-            {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞춘다 */}
+            {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞추고, 글이 길면 잘리지 않게 위로 늘어난다 */}
             {feedback && (
               <div
-                className={`fixed left-1/2 -translate-x-1/2 max-w-[calc(100vw-12rem)] h-14 px-4 flex items-center border-2 bg-screen text-crt-fg shadow-lg z-50 ${
+                className={`fixed left-1/2 -translate-x-1/2 max-w-[calc(100vw-12rem)] min-h-14 px-4 py-2 flex items-center border-2 bg-screen text-crt-fg shadow-lg z-50 ${
                   feedback.type === 'success' ? 'border-crt-line' : 'border-crt-fg'
                 }`}
                 style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
                 role="status"
               >
-                <span className="text-sm leading-tight line-clamp-2">{feedback.message}</span>
+                <span className="text-sm leading-tight line-clamp-6">{feedback.message}</span>
               </div>
             )}
           </>,

@@ -11,7 +11,8 @@ describe('AgentSummary (현황판)', () => {
     render(<AgentSummary issues={[]} onSelect={vi.fn()} />);
     const board = screen.getByRole('region', { name: '현황판' });
     for (const name of ['대기', '착수', '개발', 'QA', '종료']) {
-      expect(within(board).getByRole('button', { name: new RegExp(`^${name} 0건`) })).toHaveTextContent(`${name}-`);
+      const button = within(board).getByRole('button', { name: `${name} 0, 보드의 ${name} 칸으로 이동` });
+      expect(within(button).getByText('-')).toBeInTheDocument();
     }
     // 없앤 단계는 칸이 없다
     expect(within(board).queryByRole('button', { name: /^(기획|디자인) / })).not.toBeInTheDocument();
@@ -25,17 +26,17 @@ describe('AgentSummary (현황판)', () => {
       />
     );
     const board = screen.getByRole('region', { name: '현황판' });
-    expect(within(board).getByRole('button', { name: /^착수 1건/ })).toBeInTheDocument();
-    expect(within(board).getByRole('button', { name: /^개발 2건/ })).toBeInTheDocument();
-    expect(within(board).getByRole('button', { name: /^QA 1건/ })).toBeInTheDocument();
+    expect(within(board).getByRole('button', { name: /^착수 1,/ })).toBeInTheDocument();
+    expect(within(board).getByRole('button', { name: /^개발 2,/ })).toBeInTheDocument();
+    expect(within(board).getByRole('button', { name: /^QA 1,/ })).toBeInTheDocument();
   });
 
   it('칸을 누르면 보드의 같은 단계 칸으로 이동한다', async () => {
     const onSelect = vi.fn();
     render(<AgentSummary issues={[issue(1, 'pending')]} onSelect={onSelect} />);
-    await userEvent.click(screen.getByRole('button', { name: /^QA 0건/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^QA 0,/ }));
     expect(onSelect).toHaveBeenCalledWith('stage-qa');
-    await userEvent.click(screen.getByRole('button', { name: /^대기 1건/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^대기 1,/ }));
     expect(onSelect).toHaveBeenLastCalledWith('stage-pending');
   });
 });

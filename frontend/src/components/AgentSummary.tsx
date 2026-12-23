@@ -29,10 +29,11 @@ export function AgentSummary({ issues, onSelect }: AgentSummaryProps) {
               type="button"
               key={stage}
               onClick={() => onSelect(stageAnchor(stage))}
-              aria-label={`${STAGE_NAMES[stage]} ${counts[stage]}건, 보드의 ${STAGE_NAMES[stage]} 칸으로 이동`}
+              // 보이는 글자(대기 1, 사이 빈칸 포함)를 그대로 담는다: "1건"처럼 붙이면 음성 명령이 이름을 찾지 못한다 (WCAG 2.5.3)
+              aria-label={`${STAGE_NAMES[stage]} ${counts[stage]}, 보드의 ${STAGE_NAMES[stage]} 칸으로 이동`}
               className="min-h-[44px] min-w-0 border-2 border-crt-line px-1 py-2 sm:p-3 text-center hover:bg-crt-line/20"
             >
-              <span className="block text-xs sm:text-sm text-crt-dim mb-0.5 sm:mb-1 whitespace-nowrap">{STAGE_NAMES[stage]}</span>
+              <span className="block text-xs sm:text-sm text-crt-dim mb-0.5 sm:mb-1 whitespace-nowrap">{STAGE_NAMES[stage]}</span>{' '}
               <span className="block text-base sm:text-lg font-bold text-crt-fg">{counts[stage] === 0 ? '-' : counts[stage]}</span>
             </button>
           ))}
@@ -41,5 +42,3 @@ export function AgentSummary({ issues, onSelect }: AgentSummaryProps) {
     </section>
   );
 }
-
-export default AgentSummary;
