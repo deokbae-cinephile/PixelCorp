@@ -68,31 +68,42 @@ def free_other_models(model: str) -> None:
 
 # 마지막으로 모델을 다시 올린 때(time.monotonic). None이면 서버가 켜진 뒤 아직 안 올려 언제 올렸는지 모른다
 _last_reload: Optional[float] = None
+# 마지막으로 정한 문맥 길이로 올린 모델 (설정 창에서 모델을 바꿨는지 안다)
+_last_model: Optional[str] = None
 
 
 def reload_if_stale(model: str) -> bool:
     """LM Studio를 내리지 않고 오래 쓰면 점점 느려져(47토큰/초 → 다시 올리면 61토큰/초, 2026-12-23 실측)
-    마지막으로 올린 뒤 MODEL_RELOAD_HOURS(기본 3)시간이 지났으면 내렸다 같은 문맥 길이(MODEL_CONTEXT_LENGTH)로 다시 올린다.
+    마지막으로 올린 뒤 MODEL_RELOAD_HOURS(기본 3)시간이 지났거나 모델이 바뀌었으면(그냥 두면 LM Studio가 자기 기본 문맥 길이로 올린다) 내렸다 같은 문맥 길이(MODEL_CONTEXT_LENGTH)로 다시 올린다.
     MODEL_LOCK을 잡은 쪽에서 부른다. 0이면 끈다. 실패해도 경고만 남기고 넘어간다. 다시 올렸으면 True"""
-    global _last_reload
+    global _last_reload, _last_model
     try:
         hours = float(os.getenv("MODEL_RELOAD_HOURS", "3"))
     except ValueError:
         hours = 3.0
+    if hours <= 0:
+        return False
     now = time.monotonic()
-    if hours <= 0 or (_last_reload is not None and now - _last_reload < hours * 3600):
+    if (_last_reload is not None and model == _last_model and now - _last_reload < hours * 3600):
         return False
     # 실패해도 시각을 남긴다: 실행마다 다시 시도해 시간을 쓰지 않게 (내려간 모델은 다음 요청이 자동으로 올린다)
-    _last_reload = now
+    _last_reload, _last_model = now, model
     context = os.getenv("MODEL_CONTEXT_LENGTH", "131072")
     try:
-        subprocess.run([_lms(), "unload", "--all"], capture_output=True, timeout=120, check=True)
+        # 올라온 모델이 없어 내리기가 실패해도 올리기는 한다
+        subprocess.run([_lms(), "unload", "--all"], capture_output=True, timeout=120)
         subprocess.run([_lms(), "load", model, "--context-length", context, "-y"], capture_output=True, timeout=600, check=True)
     except (OSError, subprocess.SubprocessError) as e:
         logger.warning(f"모델을 다시 올리지 못했습니다(그대로 진행): {e}")
         return False
     logger.info(f"모델을 다시 올렸습니다({model}, 문맥 {context}, {hours:g}시간마다)")
     return True
+
+
+def prepare_model(model: str) -> None:
+    """모델을 쓰기 전 준비: 오래됐거나 바뀐 모델은 다시 올리고, 다른 모델은 내린다 (MODEL_LOCK을 잡은 쪽에서 부른다)"""
+    reload_if_stale(model)
+    free_other_models(model)
 
 
 # LLM_REQUIRED_PRESET을 정하면 모델이 그 추론 preset을 LM Studio의 기본 preset으로 쓰는지 확인한다 (생각 길이 상한 등을 고정하려는 경우).
@@ -243,7 +254,8 @@ class LLMClient:
                 async with self._call_lock():
                     await hold_model_lock()
                     try:
-                        await asyncio.to_thread(free_other_models, model)
+                        # 실행기와 같은 잠금을 잡은 채라 작업 중인 모델을 내리지 않는다
+                        await asyncio.to_thread(prepare_model, model)
                         content = await self._stream(model, messages, preset)
                     finally:
                         MODEL_LOCK.release()
@@ -313,12 +325,3 @@ class LLMClient:
         if not content.strip() and finish == "length":
             logger.warning(f"출력 한도({self.max_tokens}토큰)에 걸려 본문 없이 끝났습니다 (모델: {model})")
         return content
-
-    async def chat_with_system(self, system: str, user: str, model: str = None) -> str:
-        """시스템 프롬프트 포함 채팅"""
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user}
-        ]
-        
-        return await self.chat(messages, model)

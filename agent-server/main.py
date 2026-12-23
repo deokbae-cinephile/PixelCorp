@@ -3,6 +3,11 @@ PixelCorp Agent Server - FastAPI 앱
 앱을 만들고 시작·종료(오케스트레이터)를 처리하며, 기능별 라우터(routers/)를 연결한다
 """
 
+from dotenv import load_dotenv
+
+# 다른 모듈은 불러올 때 환경변수를 읽으므로 .env를 가장 먼저 읽는다 (이미 정해진 환경변수가 먼저다)
+load_dotenv()
+
 import asyncio
 from contextlib import asynccontextmanager
 
