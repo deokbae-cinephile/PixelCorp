@@ -38,10 +38,19 @@ export function applyWsMessage(issues: ApiIssue[], raw: unknown): ApiIssue[] {
 
 // GitHub 목록을 다시 읽어야 하는 알림: 이슈가 생기거나 단계 라벨이 바뀌었을 수 있는 경우만
 // (QA 진행·에이전트 시작·중요도 변경 등은 목록을 바꾸지 않거나 위에서 바로 적용되므로 다시 읽지 않는다)
-const RELOAD_TYPES = new Set(['issue_created', 'issue_updated', 'stage_changed', 'agent_finished']);
+const RELOAD_TYPES = new Set(['issue_created', 'issue_updated', 'agent_finished']);
 
 /** 이 알림 뒤에 이슈 목록 전체를 다시 읽어야 하는지 */
 export function needsIssueReload(raw: unknown): boolean {
   return typeof raw === 'object' && raw !== null && 'type' in raw && typeof raw.type === 'string' && RELOAD_TYPES.has(raw.type);
 }
 
+
+// 알림마다 이슈 번호의 이름이 다르다 (단계·중요도 변경은 issue_id, 에이전트·PR 감시·질문은 issue)
+const issueMention = z.object({ repo: z.string(), issue: z.number().optional(), issue_id: z.number().optional() });
+
+/** 이 이슈에 대한 알림인지 (상세 창이 진행 기록을 다시 읽을지 정한다) */
+export function isAboutIssue(raw: unknown, repo: string, id: number): boolean {
+  const parsed = issueMention.safeParse(raw);
+  return parsed.success && parsed.data.repo === repo && (parsed.data.issue ?? parsed.data.issue_id) === id;
+}

@@ -271,7 +271,7 @@ async def test_환경변수_preset이_LM_Studio에_없으면_싣지_않는다(mo
 
 @pytest.mark.asyncio
 async def test_생각만_하다_끊으면_표시를_남긴다(monkeypatch):
-    """기획자가 끊긴 빈 응답과 그냥 빈 응답을 구분해 한 번 더 묻게 한다"""
+    """생각만 하다 끊긴 빈 응답과 그냥 빈 응답을 구분해 한 번 더 묻게 한다"""
     monkeypatch.setenv("LLM_THINK_LIMIT_SECONDS", "100")
     llm, create = _client_with_response(monkeypatch)
     clock = iter([0, 50, 120, 200, 300])

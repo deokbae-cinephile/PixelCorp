@@ -8,6 +8,7 @@ import time
 from typing import Dict, Any
 from openai import OpenAI
 from git_client.client import make_github
+from redact import redact
 
 
 def check_llm_connection() -> Dict[str, Any]:
@@ -37,7 +38,7 @@ def check_llm_connection() -> Dict[str, Any]:
         return {
             "status": "unhealthy",
             "base_url": base_url,
-            "error": str(e),
+            "error": redact(str(e)),
             "response_time_ms": round(response_time, 2),
             "timestamp": time.time()
         }
@@ -84,7 +85,7 @@ def check_github_connection() -> Dict[str, Any]:
         
         return {
             "status": "unhealthy",
-            "error": str(e),
+            "error": redact(str(e)),
             "response_time_ms": round(response_time, 2),
             "timestamp": time.time()
         }

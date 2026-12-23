@@ -1,16 +1,16 @@
 """
-기획 단계의 문답 형식: 기획자의 객관식 질문, 대표 답변, 지금 어디까지 왔는지 (모델·GitHub 호출 없는 순수 함수)
+착수 단계의 문답 형식: 개발자의 객관식 질문, 대표 답변, 지금 어디까지 왔는지 (모델·GitHub 호출 없는 순수 함수)
 
-- 질문은 한 번에 MAX_QUESTIONS개까지, 문항마다 보기 MIN_OPTIONS~MAX_OPTIONS개와 기획자 추천 하나.
+- 질문은 한 번에 MAX_QUESTIONS개까지, 문항마다 보기 MIN_OPTIONS~MAX_OPTIONS개와 개발자 추천 하나.
 - 질문 코멘트에는 사람이 읽는 목록과, 화면이 그대로 읽는 숨은 표식(JSON)을 함께 둔다.
-- 답변 코멘트는 질문과 고른 답을 짝지어 남긴다 (기획서와 AGENTS.md 문답 기록이 이것을 읽는다).
+- 답변 코멘트는 질문과 고른 답을 짝지어 남긴다 (개발 지시와 AGENTS.md 문답 기록이 이것을 읽는다).
 """
 
 import json
 import re
 from typing import Any, Dict, List, Optional
 
-from task_types import ANSWER_HEADER, KICKOFF_STARTED, PLAN_HEADER, QUESTION_HEADER, has_header
+from task_types import ANSWER_HEADER, KICKOFF_DONE, KICKOFF_STARTED, PLAN_HEADER, QUESTION_HEADER, has_header
 
 MAX_QUESTIONS = 10
 MIN_OPTIONS = 2
@@ -19,7 +19,8 @@ MAX_OPTIONS = 4
 REWORK_HEADER = "## ↩️ 대기로 돌려보냈어요"
 
 _MARK = re.compile(r"<!--\s*kickoff-questions:\s*(.*?)\s*-->", re.S)
-_THINK = re.compile(r"<think>.*?</think>", re.S)
+# 끝맺지 못하고 끊긴 생각 블록도 걷어 낸다 (답이 빈 것으로 알아보게)
+_THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.S)
 
 
 def clean_response(text: str) -> str:
@@ -50,7 +51,7 @@ def _valid(raw: Any) -> List[Dict[str, Any]]:
 
 
 def parse_model_questions(response: str) -> List[Dict[str, Any]]:
-    """모델 응답(JSON 배열 또는 NONE)에서 질문을 읽는다. 읽지 못하면 질문 없음으로 본다(막지 않고 기획서로 넘어간다)"""
+    """모델 응답(JSON 배열 또는 NONE)에서 질문을 읽는다. 읽지 못하면 질문 없음으로 본다(막지 않고 개발로 넘어간다)"""
     text = clean_response(response)
     start, end = text.find("["), text.rfind("]")
     if start < 0 or end <= start:
@@ -66,7 +67,7 @@ def parse_model_questions(response: str) -> List[Dict[str, Any]]:
 
 def render_question_comment(questions: List[Dict[str, Any]], intro: str = "") -> str:
     """질문 코멘트: 사람이 읽는 목록 + 화면이 읽는 숨은 표식"""
-    lines = [QUESTION_HEADER, "", intro or "기획자가 개발 전에 확인할 것이 있어요. 대시보드의 **착수 질문**에서 보기를 골라 주세요.", ""]
+    lines = [QUESTION_HEADER, "", intro or "개발자가 개발 전에 확인할 것이 있어요. 대시보드의 **착수 질문**에서 보기를 골라 주세요.", ""]
     for n, q in enumerate(questions, 1):
         lines.append(f"{n}. {q['question']}")
         for i, option in enumerate(q["options"]):
@@ -92,14 +93,14 @@ def render_answer_comment(questions: List[Dict[str, Any]], answers: List[str]) -
     """답변 코멘트: 질문과 대표가 고른(또는 직접 적은) 답을 짝지어 남긴다"""
     lines = [ANSWER_HEADER, ""]
     for n, (q, answer) in enumerate(zip(questions, answers), 1):
-        lines += [f"{n}. {q['question']}", f"   - 답: {answer.strip()}"]
+        lines += [f"{n}. {q['question']}", f"   - 답: {' '.join(answer.split())}"]
     return "\n".join(lines)
 
 
 def state(comments: List[Dict[str, Any]]) -> Dict[str, Any]:
     """착수가 어디까지 왔는지.
     asked: 질문한 적이 있는지(질문은 이슈마다 한 차례만), waiting: 답을 기다리는 중인지,
-    question: 답을 기다리는 질문 코멘트 본문, last: 마지막 착수 관련 코멘트 종류(start·question·answer·plan·rework 또는 빈 문자열)"""
+    question: 답을 기다리는 질문 코멘트 본문, last: 마지막 착수 관련 코멘트 종류(start·question·answer·done·plan·rework 또는 빈 문자열)"""
     asked, waiting, question, last = False, False, "", ""
     for c in comments:
         body = (c.get("body") or "").strip()
@@ -111,29 +112,22 @@ def state(comments: List[Dict[str, Any]]) -> Dict[str, Any]:
             last = "plan"
         elif body.startswith(KICKOFF_STARTED):
             last = "start"
+        elif body.startswith(KICKOFF_DONE):
+            last = "done"
         elif has_header(body, REWORK_HEADER):
             last = "rework"
     return {"asked": asked, "waiting": waiting, "question": question, "last": last}
 
 
 def answers_text(comments: List[Dict[str, Any]]) -> str:
-    """지금까지의 대표 답변(질문과 답의 짝)을 모은다 (기획서 프롬프트와 AGENTS.md 문답 기록에 쓴다)"""
+    """지금까지의 대표 답변(질문과 답의 짝)을 모은다 (개발 지시와 AGENTS.md 문답 기록에 쓴다)"""
     parts = [(c.get("body") or "").strip()[len(ANSWER_HEADER):].strip() for c in comments
              if (c.get("body") or "").strip().startswith(ANSWER_HEADER)]
     return "\n\n".join(p for p in parts if p)
 
 
-def latest_plan(comments: List[Dict[str, Any]]) -> str:
-    """가장 최근 기획서 본문 (없으면 빈 문자열)"""
-    for c in reversed(comments):
-        body = (c.get("body") or "").strip()
-        if body.startswith(PLAN_HEADER):
-            return body[len(PLAN_HEADER):].strip()
-    return ""
-
-
 def rework_reasons(comments: List[Dict[str, Any]]) -> List[str]:
-    """재작업으로 돌려보낸 사유들 (다시 착수할 때 기획서에 반영한다)"""
+    """재작업으로 돌려보낸 사유들 (개발 지시에 넣는다)"""
     return [(c.get("body") or "").split("**사유:**", 1)[1].strip() for c in comments
             if has_header((c.get("body") or "").strip(), REWORK_HEADER) and "**사유:**" in (c.get("body") or "")]
 
@@ -159,10 +153,14 @@ def record_decisions(repo_path, issue_number: int, title: str, answers: str) -> 
     marker = f"<!-- decision: #{issue_number} -->"
     if marker in text:
         return []
-    entry = f"{marker}\n### #{issue_number} {title.strip()}\n{answers.strip()}\n"
-    if DECISIONS_HEADER in text:
-        text = text.rstrip("\n") + "\n\n" + entry
+    # 제목 앞뒤에 빈 줄을 둔다: 없으면 저장소의 서식 검사(prettier --check)가 실패한다
+    entry = f"{marker}\n\n### #{issue_number} {title.strip()}\n\n{answers.strip()}\n"
+    section = re.search(rf"^{re.escape(DECISIONS_HEADER)}\s*$.*?(?=^## |\Z)", text, re.M | re.S)
+    if section:
+        # 뒤에 다른 절(문답 기록 등)이 있어도 결정 절의 끝에 넣는다
+        rest = text[section.end():]
+        text = text[:section.end()].rstrip("\n") + "\n\n" + entry + (f"\n{rest}" if rest else "")
     else:
-        text = text.rstrip("\n") + f"\n\n{DECISIONS_HEADER}\n착수 질문에 대표가 답한 내용이에요. 기획자는 같은 종류를 다시 묻지 않고 이 결정을 따릅니다.\n\n" + entry
+        text = text.rstrip("\n") + f"\n\n{DECISIONS_HEADER}\n\n착수 질문에 대표가 답한 내용이에요. 개발자는 같은 종류를 다시 묻지 않고 이 결정을 따릅니다.\n\n" + entry
     path.write_text(text, encoding="utf-8")
     return ["AGENTS.md"]

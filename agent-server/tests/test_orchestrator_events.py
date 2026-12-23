@@ -63,7 +63,7 @@ async def test_pending_moves_to_kickoff_without_agent():
 
 @pytest.mark.asyncio
 async def test_kickoff_question_waits_for_answer_without_advancing():
-    """기획자가 질문하면 답변 대기 목록에 올리고 그 이슈만 착수 칸에서 기다린다 (다음 단계로 넘기지 않는다)"""
+    """착수에서 개발자가 질문하면 답변 대기 목록에 올리고 그 이슈만 착수 칸에서 기다린다 (다음 단계로 넘기지 않는다)"""
     orch = Orchestrator()
     planner = AsyncMock()
     planner.execute.return_value = {"status": "waiting", "message": "", "data": {"questions": [{"question": "?", "options": ["가", "나"], "recommended": 0}]}}
@@ -88,7 +88,7 @@ async def test_kickoff_question_waits_for_answer_without_advancing():
 
 @pytest.mark.asyncio
 async def test_development_without_plan_goes_to_kickoff_first():
-    """기획서 없이 개발 칸에 온 이슈(대표가 카드를 바로 옮긴 경우)는 착수부터 한다. 기획서가 있으면 개발자가 맡는다"""
+    """착수 기록 없이 개발 칸에 온 이슈(대표가 카드를 바로 옮긴 경우)는 착수부터 한다. 옛 이슈의 기획서가 있으면 개발한다"""
     orch = Orchestrator()
     task = Task(stage=Stage.DEVELOPMENT, issue_number=9, repo_owner="o", repo_name="r")
     developer = AsyncMock()
@@ -122,6 +122,7 @@ async def test_qa_stage_resumes_watch_or_finishes_merged_issue():
     with patch.object(orch, "get_agent") as get_agent, \
          patch.object(orch.github, "get_issue", return_value={"body": "이슈", "labels": ["stage/qa"]}), \
          patch.object(orch.github, "open_agent_pull", side_effect=[pr, None, None]), \
+         patch.object(orch.github, "last_agent_pull", return_value=None), \
          patch.object(orch.github, "get_comments", side_effect=[[{"body": "## ✅ 배포를 마쳤어요\n\n병합"}], []]), \
          patch.object(orch, "_start_delivery") as watch, \
          patch.object(orch, "_start_after_merge") as finish, \
@@ -132,20 +133,22 @@ async def test_qa_stage_resumes_watch_or_finishes_merged_issue():
 
     get_agent.assert_not_called()
     assert watch.call_args.args[2] == {"pr_number": 12, "branch": "agent/issue-6-x", "resumed": True}
-    finish.assert_called_once_with("o/r", 6, "이슈")
+    finish.assert_called_once_with("o/r", 6, "이슈", "", external=False, deployed=True)
     move.assert_awaited_once_with(task, "o/r", "development")
 
 
 @pytest.mark.asyncio
 async def test_kickoff_to_development_chain_continues():
-    """기획자가 기획서를 쓰고 단계를 개발로 옮기면 개발이 이어서 실행된다"""
+    """착수에서 단계를 개발로 옮기면 개발이 이어서 실행된다"""
     orch = Orchestrator()
     agent = AsyncMock()
-    agent.execute.return_value = {"status": "success", "data": {"plan": "목표"}}
     task = Task(stage=Stage.KICKOFF, issue_number=8, repo_owner="o", repo_name="r")
 
+    # 착수가 도는 동안 라벨이 개발로 바뀐다
+    issue = {"body": "", "labels": ["stage/kickoff"]}
+    agent.execute.side_effect = lambda _t: issue.update(labels=["stage/development"]) or {"status": "success", "data": None}
     with patch.object(orch, "get_agent", return_value=agent), \
-         patch.object(orch.github, "get_issue", return_value={"body": "", "labels": ["stage/development"]}), \
+         patch.object(orch.github, "get_issue", return_value=issue), \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
          patch("websocket.manager.broadcast", new=AsyncMock()), \
          patch.object(orch.cache, "save"):

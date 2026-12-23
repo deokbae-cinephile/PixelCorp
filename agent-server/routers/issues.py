@@ -23,8 +23,9 @@ from common import logger
 from orchestrator import orchestrator
 import project_flow
 from project_setup import ProjectForm, missing_required
+from redact import redact
 from repos import remember_repo
-from task_types import STOPPED_LABEL
+from task_types import HOLD_LABEL, HOLD_NOTE, MANUAL_RESTART_NOTE, MANUAL_RESTART_PREFIX, STOPPED_LABEL, stage_of
 from websocket import manager
 
 router = APIRouter()
@@ -33,6 +34,7 @@ router = APIRouter()
 async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None"):
     """처음 보는 저장소의 첫 이슈: AGENTS.md를 준비하고 온보딩을 시작한다. 첫 이슈는 온보딩이 끝나면 자동으로 시작된다"""
     github = orchestrator.github
+    failed = False
     try:
         note = await project_flow.commit_agents_md(orchestrator.github, repo, form) if form else ""
         issue = await orchestrator.create_onboarding_issue(repo, 1, parent)
@@ -46,13 +48,17 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
     except Exception as e:
         logger.warning("새 프로젝트 준비 실패", repo=repo, error=str(e))
         message = (
-            f"## ⚠️ 새 프로젝트를 준비하지 못했어요\n\n{e}\n\n"
-            "원인을 해결한 뒤 이 카드를 개발로 옮기면 문서 작성 없이 바로 시작해요."
+            f"## ⚠️ 새 프로젝트를 준비하지 못했어요\n\n{redact(str(e))}\n\n"
+            "이 이슈는 대기에 멈춰 뒀어요. 상세보기의 **다시 진행** 버튼을 누르거나 카드를 착수로 옮기면 문서 작성 없이 착수부터 시작해요."
         )
+        failed = True
     try:
         await asyncio.to_thread(github.add_comment, repo, parent, message)
     except Exception as e:
         logger.warning("새 프로젝트 안내 코멘트 실패", repo=repo, error=str(e))
+    if failed:
+        # 멈춤 표시가 없으면 복구 순찰이 안내와 달리 저절로 시작한다
+        await orchestrator._mark_stopped(repo, parent)
 
 
 def _reject_missing(data: object, form: ProjectForm) -> None:
@@ -102,8 +108,8 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     except Exception as e:
         logger.error("프로젝트 계획 이슈 생성 실패", repo=repo, error=str(e))
         raise HTTPException(status_code=500, detail=f"저장소({repo})는 만들었지만 계획 이슈를 만들지 못했어요: {e}")
-    await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
     common.start_agent("pending", issue.get("number"), repo)
+    await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
     logger.info("새 프로젝트 시작", repo=repo, issue=issue.get("number"), private=private)
     return JSONResponse({"status": "success", "repo": repo, "issue": issue})
 
@@ -241,13 +247,6 @@ async def _create_issue(repo: str, title: str, description: str, priority: str, 
 
         logger.info("이슈 생성 완료", repo=repo, number=issue.get("number"))
 
-        # WebSocket으로 이슈 생성 알림 (다른 클라이언트 대시보드 갱신용)
-        await manager.broadcast({
-            "type": "issue_created",
-            "repo": repo,
-            "number": issue.get("number")
-        })
-
         # 이 저장소를 기억해 두면 .env를 고치지 않아도 이후 대시보드에 이슈가 보인다
         is_new_repo = remember_repo(repo)
 
@@ -259,6 +258,13 @@ async def _create_issue(repo: str, title: str, description: str, priority: str, 
         else:
             # 대기 줄에 선다 (등록순, 높음만 맨 앞). 차례가 오면 착수 → 개발 → QA로 이어진다
             common.start_agent("pending", issue.get("number"), repo)
+
+        # WebSocket으로 이슈 생성 알림 (다른 클라이언트 대시보드 갱신용). 줄을 세운 뒤 알려 현황에 바로 보이게 한다
+        await manager.broadcast({
+            "type": "issue_created",
+            "repo": repo,
+            "number": issue.get("number")
+        })
 
         return JSONResponse({
             "status": "success",
@@ -296,7 +302,10 @@ def _to_dashboard_issue(issue: dict, repo: str) -> dict:
 ISSUES_CACHE_SECONDS = float(os.getenv("ISSUES_CACHE_SECONDS", "20"))
 
 
-_issues_cache: dict = {"at": 0.0, "body": None}
+# gen: 비울 때마다 올리는 번호. 읽는 사이 비워졌으면(그 결과는 이미 옛것) 저장하지 않는다
+_issues_cache: dict = {"at": 0.0, "body": None, "gen": 0}
+# 저장소별로 마지막에 읽은 목록 (GitHub 일시 오류로 못 읽은 저장소의 카드가 화면에서 사라지지 않게)
+_last_issues: dict = {}
 
 
 _issues_lock = asyncio.Lock()
@@ -333,6 +342,10 @@ def _on_broadcast(message: dict):
     """목록이 바뀌는 알림이 나가면 캐시를 비워, 화면이 다시 읽을 때 새 목록을 받게 한다"""
     if message.get("type") in _ISSUE_CHANGE_TYPES:
         _issues_cache["at"] = 0.0
+        _issues_cache["gen"] += 1
+    # 서버가 옮긴 단계도 기억한다: 대표가 방금 옮긴 칸이 서버가 다시 옮긴 칸을 가리지 않게
+    if message.get("type") == "issue_updated" and message.get("new_stage"):
+        _recent_moves[(message.get("repo"), message.get("issue_id"))] = (message["new_stage"], time.time())
 
 
 manager.listeners.append(_on_broadcast)
@@ -345,8 +358,11 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
     async with _issues_lock:
         if _issues_cache["body"] is not None and time.time() - _issues_cache["at"] < ISSUES_CACHE_SECONDS:
             return JSONResponse(_issues_cache["body"])
+        gen = _issues_cache["gen"]
         body = _apply_recent_moves(await _load_issue_list())
-        _issues_cache.update(at=time.time(), body=body)
+        # 일부 저장소를 못 읽은 결과도 저장하지 않아 다음 요청이 바로 다시 읽는다
+        if gen == _issues_cache["gen"] and not body.get("failed_repos"):
+            _issues_cache.update(at=time.time(), body=body)
         return JSONResponse(body)
 
 
@@ -355,9 +371,10 @@ async def _load_issue_list() -> dict:
     repos = common.all_repos()
     logger.info("이슈 목록 조회 요청", repos=repos)
 
+    failed: list = []
     try:
         async def fetch_repo(repo: str) -> list:
-            """한 저장소의 열린 이슈와 최근 종료 이슈를 동시에 읽는다 (실패하면 빈 목록)"""
+            """한 저장소의 열린 이슈와 최근 종료 이슈를 동시에 읽는다 (실패하면 앞서 읽은 목록)"""
             try:
                 # 종료 단계 이슈는 GitHub에서 닫혀 있으므로 따로 읽는다 (최근 것만)
                 opened, closed = await asyncio.gather(
@@ -369,15 +386,19 @@ async def _load_issue_list() -> dict:
             except Exception as repo_error:
                 # 특정 저장소 조회 실패 시 로그만 남기고 다른 저장소는 계속 보여 준다
                 logger.warning("저장소 이슈 조회 실패", repo=repo, error=str(repo_error))
-                return []
-            return [_to_dashboard_issue(issue, repo) for issue in opened + closed]
+                failed.append(repo)
+                # 받은 쪽이 단계를 고쳐 쓰므로 복사본을 준다
+                return [dict(issue) for issue in _last_issues.get(repo, [])]
+            found = [_to_dashboard_issue(issue, repo) for issue in opened + closed]
+            _last_issues[repo] = [dict(issue) for issue in found]
+            return found
 
         # 저장소마다 GitHub 왕복이 1~2초씩 걸리므로 차례로 읽지 않고 한꺼번에 읽는다
         per_repo = await asyncio.gather(*(fetch_repo(repo) for repo in repos))
         all_issues = [issue for issues in per_repo for issue in issues]
 
         logger.info("이슈 목록 조회 완료", count=len(all_issues), repos=len(repos))
-        return {"issues": all_issues, "repos": repos}
+        return {"issues": all_issues, "repos": repos, "failed_repos": failed}
 
     except Exception as e:
         logger.error("이슈 목록 조회 실패", error=str(e))
@@ -432,6 +453,20 @@ async def get_design_qa_image(owner: str, name: str, number: int, file: str, api
     return FileResponse(path, media_type="image/png")
 
 
+async def _stopped_in_pending(repo: str, issue_id: int) -> bool:
+    """대기 칸에서 멈춘 이슈인지 (읽지 못하면 아니라고 본다: 시작하는 쪽보다 보류가 안전하다)"""
+    try:
+        issue = await asyncio.to_thread(orchestrator.github.get_issue, repo, issue_id)
+        return STOPPED_LABEL in issue["labels"] and stage_of(issue) in ("", "pending")
+    except Exception as e:
+        logger.warning("옮기기 전 단계 확인 실패 (보류로 처리)", error=str(e))
+        return False
+
+
+async def _broadcast_move(repo: str, issue_id: int, new_stage: str) -> None:
+    await manager.broadcast({"type": "issue_updated", "issue_id": issue_id, "repo": repo, "new_stage": new_stage})
+
+
 @router.post("/api/update-stage")
 async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 단계 변경 (드래그 앤 드롭). repo를 보내면 해당 저장소, 없으면 기본 저장소를 사용"""
@@ -444,16 +479,18 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
 
-    # 유효한 단계인지 확인 (보드 5칸: 대기·기획·디자인·개발·종료, qa는 개발 칸 안의 PR 감시)
-    valid_stages = ["pending", "kickoff", "design", "development", "qa", "closed"]
+    # 유효한 단계인지 확인 (보드 5칸: 대기·착수·개발·QA·종료)
+    valid_stages = ["pending", "kickoff", "development", "qa", "closed"]
     if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
 
     logger.info("단계 변경 요청", issue_id=issue_id, new_stage=new_stage, repo=repo)
 
     try:
+        # 대기에서 멈춘 이슈를 다시 대기로 보내는 것(상세 창의 다시 진행)은 보류가 아니라 다시 시작이다
+        hold = new_stage == "pending" and not await _stopped_in_pending(repo, issue_id)
         # stage/* 라벨을 한 번의 호출로 교체 (중간 실패로 라벨이 사라지는 것을 방지)
-        await asyncio.to_thread(
+        labels = await asyncio.to_thread(
             orchestrator.github.replace_label_group, repo, issue_id, "stage/", f"stage/{new_stage}"
         )
         _recent_moves[(repo, issue_id)] = (new_stage, time.time())
@@ -462,6 +499,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         await asyncio.to_thread(
             orchestrator.github.set_issue_state, repo, issue_id, "closed" if new_stage == "closed" else "open"
         )
+        # 옛 칸에서 줄 서 있던 작업은 뺀다
+        orchestrator.drop_queued(repo, issue_id)
 
         # 종료한 이슈는 에이전트 기록을 정리한다 (결과 DB·메모리가 계속 쌓이지 않도록)
         if new_stage == "closed":
@@ -482,35 +521,34 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             await asyncio.to_thread(orchestrator.github.remove_label, repo, issue_id, STOPPED_LABEL)
         except Exception as e:
             logger.warning("멈춤 표시 제거 실패 (무시)", error=str(e))
+        if not hold and HOLD_LABEL in (labels or []):
+            # 보류 라벨이 남으면 아무것도 시작하지 않으므로 떼지 못했으면 실패로 알린다 (다시 옮기면 된다)
+            await asyncio.to_thread(orchestrator.github.remove_label, repo, issue_id, HOLD_LABEL)
 
-        # 변경이 끝난 뒤에 알린다 (클라이언트 재조회 시 최신 상태가 보이도록)
-        await manager.broadcast({
-            "type": "issue_updated",
-            "issue_id": issue_id,
-            "repo": repo,
-            "new_stage": new_stage
-        })
-
-        # 개발·QA 칸으로 옮기면 "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
-        if new_stage in ("development", "qa"):
-            from task_types import MANUAL_RESTART_NOTE
+        if hold:
+            orchestrator.hold_issue(repo, issue_id)
+            # 보류: 라벨과 코멘트를 남긴다. 라벨을 붙이지 못해도 코멘트로 알아본다
+            for method, value in ((orchestrator.github.add_label, HOLD_LABEL), (orchestrator.github.add_comment, HOLD_NOTE)):
+                try:
+                    await asyncio.to_thread(method, repo, issue_id, value)
+                except Exception as e:
+                    logger.warning("보류 표시 실패", error=str(e))
+        elif new_stage in ("pending", "development", "qa"):
+            # "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
+            note = MANUAL_RESTART_NOTE if new_stage != "pending" else f"{MANUAL_RESTART_PREFIX}: 대표가 다시 진행했어요."
             try:
-                await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, MANUAL_RESTART_NOTE)
+                await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, note)
             except Exception as e:
                 # 표시가 없으면 한도를 다 쓴 PR은 다시 고쳐지지 않으므로 성공으로 알리지 않는다
                 logger.warning("다시 진행 표시 코멘트 실패", error=str(e))
+                await _broadcast_move(repo, issue_id, new_stage)
                 raise HTTPException(status_code=502, detail=f"단계는 옮겼지만 다시 진행 표시를 남기지 못해 이어 가지 않았어요. 다시 옮겨 주세요: {e}")
 
-        # 대기로 옮기면 보류: 시작하지 않고, 복구 순찰도 다시 시작하지 않도록 표시를 남긴다
-        if new_stage == "pending":
-            from task_types import HOLD_NOTE
-            try:
-                await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, HOLD_NOTE)
-            except Exception as e:
-                logger.warning("보류 표시 코멘트 실패 (복구 순찰이 다시 시작할 수 있음)", error=str(e))
-        else:
-            # 그 밖의 칸은 그 단계를 실행한다 (종료는 할 일이 없어 무시된다)
+        if not hold:
+            # 그 칸의 단계를 실행한다 (종료는 할 일이 없어 무시된다)
             common.start_agent(new_stage, issue_id, repo)
+        # 변경이 끝나고 줄을 세운 뒤에 알린다 (화면이 다시 읽을 때 최신 상태가 보이도록)
+        await _broadcast_move(repo, issue_id, new_stage)
 
         logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
 

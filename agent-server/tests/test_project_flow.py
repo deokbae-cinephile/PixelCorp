@@ -365,8 +365,8 @@ def test_only_screen_work_captures_the_design_reference(title, screen):
 
 
 @pytest.mark.asyncio
-async def test_plan_item_goes_to_kickoff_like_any_issue():
-    """ROADMAP 작업도 차례가 오면 다른 이슈처럼 착수부터 거친다"""
+async def test_plan_item_skips_kickoff_and_goes_to_development():
+    """ROADMAP 작업은 차례가 오면 기획·디자인 명세 없이 바로 개발로 간다 (2026-12-23 대표 결정)"""
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=8, repo_owner="o", repo_name="r")
     issue = {"number": 8, "title": "메인 화면: 진열", "body": "<!-- plan-item: parent=1 order=1 -->", "labels": ["stage/pending"]}
@@ -378,8 +378,8 @@ async def test_plan_item_goes_to_kickoff_like_any_issue():
          patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._execute_task(task)
     get_agent.assert_not_called()
-    relabel.assert_called_once_with("o/r", 8, "stage/", "stage/kickoff")
-    process.assert_awaited_once_with("kickoff", 8, "o/r", chained=True)
+    relabel.assert_called_once_with("o/r", 8, "stage/", "stage/development")
+    process.assert_awaited_once_with("development", 8, "o/r", chained=True)
 
 
 @pytest.mark.asyncio
@@ -563,64 +563,6 @@ def test_plan_items_take_only_mvp_phases():
 
 
 @pytest.mark.asyncio
-async def test_앞_작업이_QA에_들어가면_다음_작업의_착수를_미리_시작한다():
-    """리뷰를 기다리는 동안 모델이 놀지 않게 다음 작업의 질문·기획서를 미리 한다 (test-4: QA 동안 착수가 멈춰 있었다).
-    개발은 지금처럼 앞 작업이 끝난 뒤 시작한다"""
-    orch = Orchestrator()
-    gh = Mock(
-        get_issue=Mock(return_value=_item(10, 1, "qa")),
-        get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2), _item(12, 3)]),
-    )
-    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process, \
-         patch("websocket.manager.broadcast", new=AsyncMock()):
-        await orch.kickoff_next_plan_item("o/r", 10)
-    process.assert_awaited_once_with("kickoff", 11, "o/r")
-
-
-@pytest.mark.asyncio
-async def test_미리_착수하면_라벨도_착수로_옮겨_화면_착수_칸에_보인다():
-    """wavve-copy #10: 미리 착수한 이슈가 stage/pending 그대로라 화면 대기 칸에 보였다"""
-    orch = Orchestrator()
-    gh = Mock(
-        get_issue=Mock(return_value=_item(10, 1, "qa")),
-        get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2)]),
-    )
-    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()), \
-         patch("websocket.manager.broadcast", new=AsyncMock()) as broadcast:
-        await orch.kickoff_next_plan_item("o/r", 10)
-    gh.replace_label_group.assert_called_once_with("o/r", 11, "stage/", "stage/kickoff")
-    broadcast.assert_awaited()
-
-
-@pytest.mark.asyncio
-async def test_다음_작업이_이미_착수를_지났으면_미리_시작하지_않는다():
-    orch = Orchestrator()
-    gh = Mock(
-        get_issue=Mock(return_value=_item(10, 1, "qa")),
-        get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2, "development")]),
-    )
-    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
-        await orch.kickoff_next_plan_item("o/r", 10)
-        # 계획 작업이 아닌 이슈는 아무것도 하지 않는다
-        gh.get_issue.return_value = {"number": 3, "body": "일반 이슈", "labels": ["stage/qa"]}
-        await orch.kickoff_next_plan_item("o/r", 3)
-    process.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_착수는_앞_차례가_QA이면_차례로_보지만_개발은_아니다():
-    orch = Orchestrator()
-    earlier = {"number": 10, "state": "open", "body": "<!-- plan-item: parent=5 order=1 -->", "labels": ["stage/qa"]}
-    gh = Mock(get_issues=Mock(return_value=[earlier]), get_issue=Mock(return_value=earlier))
-    body = "<!-- plan-item: parent=5 order=2 -->"
-    with patch.object(orch, "github", gh):
-        assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is True
-        assert await orch.is_plan_item_turn("o/r", body) is False
-        earlier["labels"] = ["stage/development"]
-        assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is False
-
-
-@pytest.mark.asyncio
 async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처를_함께_올린다(tmp_path):
     """레퍼런스를 데이터로 고정한다: 서버가 뽑은 값을 지시에 넣고, 캡처·값 파일을 DESIGN.md와 같은 PR로 올린다 (2026-12-19 대표 결정)"""
     flow = pf.ProjectMixin.__new__(pf.ProjectMixin)
@@ -638,8 +580,8 @@ async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처�
     write = Mock(return_value="# 디자인 기준\n" + "내용 " * 100)
     with patch("agent_runner.enabled", return_value=True), \
          patch("design_ref.capture_reference", side_effect=fake_capture), \
-         patch("designer.write_design_doc", write), \
-         patch("designer.capture_root", return_value=tmp_path):
+         patch("design_doc.write_design_doc", write), \
+         patch("design_doc.capture_root", return_value=tmp_path):
         await flow._commit_design_doc("o/r", form)
     # 모델에게 서버가 뽑은 값을 넘긴다
     assert "rgb(27, 27, 27)" in write.call_args.kwargs.get("reference_values", "")
@@ -804,8 +746,8 @@ async def test_1단계가_끝나면_리뷰_없이_바로_2단계로_간다():
 
 
 @pytest.mark.asyncio
-async def test_디자인_기준을_쓰는_동안은_현황에_디자이너의_일로_알린다():
-    # 새 프로젝트의 디자인 기준은 디자이너의 일이다 (2026-12-22 대표 요청: 화면이 기획자의 준비로 보였다)
+async def test_디자인_기준을_쓰는_동안은_현황에_따로_알린다():
+    # 새 프로젝트의 디자인 기준 작성은 현황에 따로 보인다 (2026-12-22 대표 요청: 화면이 새 프로젝트 준비로만 보였다)
     orch = Orchestrator()
     gh = _github([h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.BASE_DOCS_DONE)])
     seen = {}

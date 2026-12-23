@@ -20,7 +20,7 @@
 | `POST /api/projects/next-stage` | 손으로 종료해 멈춘 단계 다음을 시작 |
 | `POST /api/onboarding` | 기존 저장소의 프로젝트 문서 작성만 시작 |
 | `GET /api/repos` | 계정의 저장소 목록 |
-| `GET·PUT /api/settings` | 역할별 모델·preset |
+| `GET·PUT /api/settings` | 개발자 모델·preset |
 | `GET /api/kickoff/questions` | 답을 기다리는 착수 질문 |
 | `POST /api/kickoff/answer` | 착수 질문에 답하기 |
 | `GET /api/status` | 비서·지금 하는 일용 현황 |
@@ -40,9 +40,9 @@
 ```json
 {"issues": [{"id": 1, "title": "...", "stage": "development", "repo": "owner/repo", "priority": "보통",
              "body": "...", "labels": ["priority/보통", "stage/development"], "created_at": "...", "stopped": false}],
- "repos": ["owner/repo"]}
+ "repos": ["owner/repo"], "failed_repos": []}
 ```
-`stage`는 `stage/*` 라벨(없으면 `pending`), `stopped`는 `status/stopped` 라벨 여부. 결과는 `ISSUES_CACHE_SECONDS`(20초) 동안 함께 쓰고, 목록이 바뀌는 방송이 나가면 바로 비운다.
+`stage`는 `stage/*` 라벨(없으면 `pending`), `stopped`는 `status/stopped` 라벨 여부. 종료 이슈에는 `closed_at`이 있다. `failed_repos`는 이번에 GitHub에서 읽지 못한 저장소(`owner/repo`)이고, 그 저장소의 이슈는 `issues`에 없다(화면은 지난번에 받은 카드를 남기고 알린다). 결과는 `ISSUES_CACHE_SECONDS`(20초) 동안 함께 쓰고, 목록이 바뀌는 방송이 나가면 바로 비운다.
 
 ### `POST /api/issues`
 본문 `{repo, title, description, priority?, project?}`. `priority`는 `높음|보통|낮음`(기본 보통). 등록하면 대기 줄에 선다. 처음 보는 저장소면 `project`(레파지토리 양식, 아래 `POST /api/projects`와 같음)로 AGENTS.md를 만들고 프로젝트 문서 작성을 먼저 한다.
@@ -50,10 +50,10 @@
 점검 이슈(본문 첫 줄 `<!-- inspection: 항목 -->`)는 같은 표식의 열린 이슈(또는 10분 안에 만든 이슈)가 있으면 새로 만들지 않고 그 번호를 `existing: true`로 돌려준다.
 
 ### `POST /api/update-stage`
-본문 `{issue_id, stage, repo?}`. `stage`는 `pending·kickoff·design·development·qa·closed`.
-- 그 단계를 실행한다: `kickoff` 기획자, `design` 디자이너, `development` 개발자(열린 에이전트 PR이 있으면 그 감시를 이어 감), `qa` PR 감시. `pending`은 보류, `closed`는 이슈를 닫는다(다른 단계면 다시 연다).
+본문 `{issue_id, stage, repo?}`. `stage`는 `pending·kickoff·development·qa·closed`.
+- 그 단계를 실행한다: `kickoff` 착수(개발자의 확인과 질문), `development` 개발(열린 에이전트 PR이 있으면 QA를 이어 감), `qa` PR 감시(열린 에이전트 PR이 없으면 개발로 되돌아간다). `pending`은 보류(라벨 `status/hold`, 다른 단계로 옮기기 전까지 시작하지 않는다), `closed`는 이슈를 닫는다(다른 단계면 다시 연다).
 - 기다리던 착수 질문은 거두고 멈춤 라벨을 지운다. 개발·`qa`로 옮기면 PR 수정 횟수를 새로 센다.
-- **같은 단계로 보내면** 멈춘 이슈를 그 단계부터 다시 진행한다(상세 창의 **다시 진행**).
+- **같은 단계로 보내면** 멈춘 이슈를 그 단계부터 다시 진행한다(상세 창의 **다시 진행**). 대기에서 멈춘 이슈도 보류가 아니라 다시 시작한다.
 
 ### `POST /api/update-priority`
 본문 `{issue_id, repo, priority}`. `priority/*` 라벨을 바꾸고 `priority_updated`를 방송한다.
@@ -84,32 +84,31 @@
 
 ## 설정 (`GET·PUT /api/settings`)
 
-역할은 `planner`·`designer`·`developer`.
-- `GET`: `{roles: {planner: {model, preset}, ...}, models: [...], presets: [...], defaults: {model, preset}}`. `models`는 LM Studio에 설치된 대화 모델(임베딩 모델은 뺌, 꺼져 있으면 빈 목록), `presets`는 `~/.lmstudio/config-presets/`의 preset 이름.
-- `PUT`: 본문 `{roles: {planner?: {model?, preset?}, ...}}`. 모르는 역할·빈 값은 무시한다. `agent-server/settings.json`에 저장하고 다음 실행부터 쓴다.
+역할은 `developer` 하나.
+- `GET`: `{roles: {developer: {model, preset}}, models: [...], presets: [...], defaults: {model, preset}}`. `models`는 LM Studio에 설치된 대화 모델(임베딩 모델은 뺌, 꺼져 있으면 빈 목록), `presets`는 `~/.lmstudio/config-presets/`의 preset 이름.
+- `PUT`: 본문 `{roles: {developer: {model?, preset?}}}`. 모르는 역할·빈 값은 무시한다. `agent-server/settings.json`에 저장하고 다음 실행부터 쓴다.
 
 ## 착수 질문
 
 - `GET /api/kickoff/questions`: `{questions: [{repo, issue_number, requested_at, questions: [{question, options, recommended}]}]}`. 보기는 2~4개(추천이 맨 앞), `recommended`는 추천 보기의 순번.
-- `POST /api/kickoff/answer`: 본문 `{repo, issue_number, answers: [...]}`(질문 수만큼, 순서대로). 서버가 `## 💬 대표 답변` 코멘트를 남기고 기획을 이어 간다. 400(빈 값·개수 불일치), 409(기다리는 질문 없음), 502(코멘트 실패).
+- `POST /api/kickoff/answer`: 본문 `{repo, issue_number, answers: [...]}`(질문 수만큼, 순서대로). 서버가 `## 💬 대표 답변` 코멘트를 남기고 착수를 이어 간다. 400(빈 값·개수 불일치), 409(기다리는 질문 없음), 502(코멘트 실패).
 
 ## 현황·진행 기록·점검
 
 ### `GET /api/status`
 ```json
-{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "development", "started_at": 1797203558.0, "step": null},
+{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "development", "priority": 1, "started_at": 1797203558.0, "step": null},
  "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": [], "verifying": [],
  "preparing": [], "designing": [], "delivery_since": {}, "github_remaining": 4800}
 ```
-- `current`: 지금 모델이 하는 작업(`kickoff`·`design`·`development`), 없으면 `null`.
-- `queued` 줄 선 이슈, `deliveries` PR 감시 중, `fixing` PR 수정 중, `verifying` 자동 QA 중, `preparing` 새 프로젝트 준비 중, `designing` 그중 디자인 기준 작성 중(모두 `owner/repo#번호`).
+- `current`: 지금 모델이 하는 작업(`kickoff`·`development`), 없으면 `null`. `priority`는 줄 차례 값(0이 중요도 높음), `step`은 항상 `null`(호환용).
+- `queued` 줄 선 이슈, `deliveries` PR 감시 중, `fixing` PR 수정 중, `verifying` 항상 빈 목록(호환용), `preparing` 새 프로젝트 준비 중, `designing` 그중 디자인 기준 작성 중(모두 `owner/repo#번호`).
 - `delivery_since` PR 감시 시작 시각, `github_remaining` 남은 GitHub 요청 수.
 
 ### `GET /api/issue-activity?repo=owner/repo&number=N`
-`{comments, pulls, created_at, closed_at, timeline, plan, design_spec, design_qa, next_stage_ready}`.
+`{comments, pulls, created_at, closed_at, timeline, design_qa, next_stage_ready}`.
 - `comments` 최근 5개, `pulls` 브랜치가 `agent/issue-<번호>-`인 PR.
-- `timeline`: `{total_seconds, stages: {pending, kickoff, waiting, design, development}, closed}`(초, `waiting`은 답을 기다린 시간, PR 감시는 `development`에 합침).
-- `plan` 최신 기획서, `design_spec` 최신 디자인 명세(없으면 빈 문자열).
+- `timeline`: `{total_seconds, stages: {pending, kickoff, waiting, development, qa}, closed}`(초, `waiting`은 답을 기다린 시간, `qa`는 PR을 올린 뒤부터 종료까지).
 - `design_qa`: `{score, pass_score, target, diffs, images}`. 화면 대상이 pc면 데스크톱 그림만, mobile이면 모바일 그림만. 비교한 적이 없으면 `null`.
 - `next_stage_ready`: 손으로 종료해 멈춘 계획 이슈라 다음 단계를 시작할 수 있으면 `true`.
 
@@ -120,9 +119,9 @@
 계정 저장소(프로필 저장소와 `INSPECTION_EXCLUDE` 제외)의 점검 결과. `REPO_HEALTH_CACHE_SECONDS`(300초) 동안 함께 쓴다.
 ```json
 {"checked_at": "...", "repos": [{"repo": "owner/r", "url": "...", "version": "0.1.0", "release": "v0.1.0",
-  "open_pull_count": 0, "latest_pull": null, "ci": "success", "level": "주의", "findings": [{"level": "주의", "text": "..."}]}]}
+  "open_pull_count": 0, "latest_pull": null, "ci": "success", "head_sha": "abc123...", "level": "주의", "findings": [{"level": "주의", "text": "..."}]}]}
 ```
-`level`은 심각·경고·주의·정상([WORKFLOW.md](WORKFLOW.md#점검-이슈)). 점검하지 못한 저장소는 `경고`와 사유로 표시한다.
+`head_sha`는 점검한 기본 브랜치 커밋(점검하지 못했으면 없거나 `null`). `level`은 심각·경고·주의·정상([WORKFLOW.md](WORKFLOW.md#점검-이슈)). 점검하지 못한 저장소는 `경고`와 사유로 표시한다.
 
 ## 헬스 체크
 
@@ -138,9 +137,11 @@
 
 | type | 필드 | 뜻 |
 |---|---|---|
-| `issue_created` | | 이슈 등록 |
-| `issue_updated` | `issue_id`, `repo`, `new_stage` | 단계가 바뀜 |
+| `issue_created` | `repo`, `number` | 이슈 등록 |
+| `issue_updated` | `issue_id`, `repo`, `new_stage` | 단계가 바뀜(서버가 줄을 세운 뒤 보낸다). 계획 이슈의 다음 단계를 시작했을 때는 `new_stage`가 없다 |
 | `priority_updated` | `issue_id`, `repo`, `priority` | 중요도가 바뀜 |
 | `question_updated` | `issue`, `repo`, `status` | 착수 질문을 함 / 답함 |
-| `agent_started`·`agent_finished`·`agent_failed` | `stage`, `issue`, `repo` | 에이전트 실행 |
-| `delivery_update` | `message` | PR 감시 진행 |
+| `agent_started` | `stage`, `issue`, `repo` | 에이전트 시작 |
+| `agent_finished` | `stage`, `issue`, `repo`, `status` | 에이전트 끝남. 멈춤 표시를 붙였을 때도 보낸다(`status: "stopped"`, `stage` 없음) |
+| `agent_failed` | `stage`, `issue`, `repo`, `error` | 실행 실패, PR 감시 중단 |
+| `delivery_update` | `stage`, `issue`, `repo`, `message` | PR 감시 진행 |

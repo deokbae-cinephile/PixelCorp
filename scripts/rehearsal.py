@@ -12,12 +12,12 @@
 """
 
 import argparse
+import http.client
 import json
 import re
 import shutil
 import sys
 import time
-import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,10 +26,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "agent-server"
 API = "http://127.0.0.1:8000"
 GITHUB = "https://api.github.com"
+# 서버를 다시 켜는 중이거나 응답이 늦을 때 나는 오류 (URLError·연결 끊김·시간 초과는 OSError, 깨진 JSON은 ValueError)
+NETWORK_ERRORS = (OSError, http.client.HTTPException, ValueError)
 KST = timezone(timedelta(hours=9))
 ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
 # 보고서 표의 단계 이름 (라벨 → 화면 이름)
-STAGE_NAMES = {"stage/pending": "대기", "stage/kickoff": "기획", "stage/design": "디자인", "stage/development": "개발", "stage/qa": "PR 감시"}
+STAGE_NAMES = {"stage/pending": "대기", "stage/kickoff": "착수", "stage/development": "개발", "stage/qa": "QA"}
 # 이 말로 시작하는 마지막 코멘트가 보이면 흐름이 멈춘 것으로 본다
 STOP_MARKERS = ("멈췄어요", "실행하지 못했어요", "준비하지 못했어요")
 # 리허설용 작은 프로젝트: 화면 작업 둘과 설정 작업이 나오도록 기능을 작게 준다
@@ -43,10 +45,12 @@ FORM = {
 }
 
 
-def env(name: str) -> str:
+def env(name: str, default: str = None) -> str:
     for line in (SERVER / ".env").read_text(encoding="utf-8").splitlines():
         if line.startswith(f"{name}="):
-            return line.split("=", 1)[1].strip()
+            return line.split("=", 1)[1].strip().strip("\"'")
+    if default is not None:
+        return default
     sys.exit(f"agent-server/.env에 {name}가 없습니다")
 
 
@@ -63,6 +67,22 @@ def call(url: str, token: str = "", api_key: str = "", method: str = "GET", body
         return json.loads(raw) if raw else None
 
 
+def pages(url: str, token: str) -> list:
+    """GitHub 목록을 끝까지 읽는다 (한 쪽에 100개까지만 온다)"""
+    items, page = [], 1
+    while True:
+        got = call(f"{url}{'&' if '?' in url else '?'}per_page=100&page={page}", token) or []
+        items += got
+        if len(got) < 100:
+            return items
+        page += 1
+
+
+def head(body: str) -> str:
+    """코멘트 첫 줄 (빈 코멘트면 빈 글)"""
+    return next(iter((body or "").splitlines()), "")
+
+
 def kst(iso: str) -> str:
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(KST).strftime("%H:%M:%S")
 
@@ -76,13 +96,13 @@ def snapshot(repo: str, token: str, cache: dict = None):
     """이슈(PR 제외)와 각 이슈의 코멘트를 읽는다. cache를 주면 바뀐(updated_at) 이슈의 코멘트만 다시 읽는다
     (이슈마다 매번 읽으면 GitHub 요청 한도를 바닥내 계정이 제한될 수 있다, 2026-12-22)"""
     cache = {} if cache is None else cache
-    issues = [i for i in call(f"{GITHUB}/repos/{repo}/issues?state=all&per_page=100", token) if "pull_request" not in i]
+    issues = [i for i in pages(f"{GITHUB}/repos/{repo}/issues?state=all", token) if "pull_request" not in i]
     for i in issues:
         seen = cache.get(i["number"])
         if seen and seen[0] == i["updated_at"]:
             i["comments_list"] = seen[1]
             continue
-        i["comments_list"] = call(f"{GITHUB}/repos/{repo}/issues/{i['number']}/comments?per_page=100", token) if i["comments"] else []
+        i["comments_list"] = pages(f"{GITHUB}/repos/{repo}/issues/{i['number']}/comments", token) if i["comments"] else []
         cache[i["number"]] = (i["updated_at"], i["comments_list"])
     return sorted(issues, key=lambda i: i["number"])
 
@@ -93,7 +113,7 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
     if plan:
         lines += ["## 준비 단계 (계획 이슈)", ""]
         for c in plan["comments_list"]:
-            lines.append(f"- {kst(c['created_at'])} {c['body'].splitlines()[0][:90]}")
+            lines.append(f"- {kst(c['created_at'])} {head(c['body'])[:90]}")
         if plan.get("closed_at"):
             lines.append(f"- 준비에 걸린 시간: {minutes(started, plan['closed_at'])}")
         lines.append("")
@@ -119,10 +139,10 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
                     took, state = f"{kst(start)[:5]} → {kst(i['closed_at'])[:5]} ({mins}분)", "완료"
                 elif "status/stopped" in labels:
                     # 멈춤 사유는 마지막 멈춤 코멘트의 제목 (## ⚠️ … 멈췄어요)
-                    stop = next((c["body"].splitlines()[0] for c in reversed(cs) if any(m in c["body"].splitlines()[0] for m in STOP_MARKERS)), "")
+                    stop = next((head(c["body"]) for c in reversed(cs) if any(m in head(c["body"]) for m in STOP_MARKERS)), "")
                     took, state = f"{kst(start)[:5]} → 멈춤", f"멈춤: {stop.lstrip('#⚠️ ').strip()[:40]}" if stop else "멈춤"
                 else:
-                    stage = next((STAGE_NAMES[n] for n in ("stage/qa", "stage/development", "stage/design", "stage/kickoff", "stage/pending") if n in labels), "")
+                    stage = next((STAGE_NAMES[n] for n in ("stage/qa", "stage/development", "stage/kickoff", "stage/pending") if n in labels), "")
                     took, state = f"{kst(start)[:5]} → 진행 중", f"진행 중({stage})" if stage else "진행 중"
             lines.append(f"| {ITEM_RE.search(i['body']).group(2)} | #{i['number']} | {i['title'][:40]} | {took} | {rounds} | {state} |")
     return "\n".join(lines) + "\n"
@@ -135,7 +155,7 @@ def stalled(issues: list, since: dict, now: float, grace_sec: float):
     for i in issues:
         cs = i["comments_list"]
         labels = {lb["name"] for lb in i.get("labels") or []}
-        marked = bool(cs) and any(m in cs[-1]["body"].splitlines()[0] for m in STOP_MARKERS)
+        marked = bool(cs) and any(m in head(cs[-1]["body"]) for m in STOP_MARKERS)
         if i["state"] == "open" and ("status/stopped" in labels or marked):
             current[(i["number"], cs[-1]["id"] if cs else None)] = i
     for key in list(since):
@@ -148,10 +168,10 @@ def stalled(issues: list, since: dict, now: float, grace_sec: float):
 
 
 def answer_questions(repo: str, api_key: str):
-    """이 저장소의 착수 질문에 기획자 추천 보기로 답한다 (답을 기다리느라 리허설이 서지 않게)"""
+    """이 저장소의 착수 질문에 개발자 추천 보기로 답한다 (답을 기다리느라 리허설이 서지 않게)"""
     try:
         pending = call(f"{API}/api/kickoff/questions", api_key=api_key).get("questions", [])
-    except (urllib.error.URLError, ValueError) as e:
+    except NETWORK_ERRORS as e:
         print(f"착수 질문 조회 실패(다시 시도): {e}", flush=True)
         return
     for item in pending:
@@ -162,7 +182,7 @@ def answer_questions(repo: str, api_key: str):
             call(f"{API}/api/kickoff/answer", api_key=api_key, method="POST",
                  body={"repo": repo, "issue_number": item["issue_number"], "answers": answers})
             print(f"착수 질문 자동 답변(추천): #{item['issue_number']} {answers}", flush=True)
-        except urllib.error.URLError as e:
+        except NETWORK_ERRORS as e:
             print(f"착수 답변 실패(다시 시도): {e}", flush=True)
 
 
@@ -176,9 +196,13 @@ def cleanup(repo: str, token: str):
             path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
         call(f"{GITHUB}/repos/{repo}", token, method="DELETE")
-    except urllib.error.HTTPError as e:
+    except NETWORK_ERRORS as e:
         print(f"저장소 삭제 실패: {e}")
-    shutil.rmtree(ROOT / "workspaces" / repo, ignore_errors=True)
+    # 작업 폴더와 디자인 기준용 폴더 (workspace.py·design_doc.py와 같은 위치)
+    work = Path(env("AGENT_WORKSPACE_ROOT", "") or ROOT / "workspaces")
+    design = Path(env("DESIGNER_WORKSPACE_ROOT", "") or work.parent / "workspaces-designer")
+    for folder in (work, design):
+        shutil.rmtree(folder / repo, ignore_errors=True)
 
 
 def main():
@@ -187,7 +211,7 @@ def main():
     parser.add_argument("--items", type=int, default=3)
     parser.add_argument("--timeout-min", type=int, default=180)
     parser.add_argument("--delete", action="store_true")
-    # 착수 질문에 사람이 답하게 두려면 이 옵션을 준다 (기본은 기획자 추천 보기로 자동 답변: 사람 없이 끝까지 돌리기 위함)
+    # 착수 질문에 사람이 답하게 두려면 이 옵션을 준다 (기본은 개발자 추천 보기로 자동 답변: 사람 없이 끝까지 돌리기 위함)
     parser.add_argument("--no-auto-answer", action="store_true")
     parser.add_argument("--form", default="")
     parser.add_argument("--until-stage", type=int, default=0)
@@ -215,7 +239,7 @@ def main():
             answer_questions(repo, api_key)
         try:
             issues = snapshot(repo, token, cache)
-        except urllib.error.URLError as e:
+        except NETWORK_ERRORS as e:
             print(f"조회 실패(다시 시도): {e}", flush=True)
             continue
         # 새 코멘트를 진행 기록으로 찍는다
@@ -223,10 +247,10 @@ def main():
             for c in i["comments_list"]:
                 if c["id"] not in seen:
                     seen.add(c["id"])
-                    print(f"{kst(c['created_at'])} #{i['number']} {c['body'].splitlines()[0][:90]}", flush=True)
+                    print(f"{kst(c['created_at'])} #{i['number']} {head(c['body'])[:90]}", flush=True)
         stuck = stalled(issues, stop_since, time.time(), args.stop_grace_min * 60)
         if stuck:
-            last = stuck["comments_list"][-1]["body"].splitlines()[0][:60] if stuck["comments_list"] else "status/stopped"
+            last = head(stuck["comments_list"][-1]["body"])[:60] if stuck["comments_list"] else "status/stopped"
             outcome = f"멈춤({args.stop_grace_min}분 넘게 그대로): #{stuck['number']} {last}"
             break
         if args.until_stage:

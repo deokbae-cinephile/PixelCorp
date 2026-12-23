@@ -15,7 +15,7 @@ from typing import List, Dict, Any, Optional, Union
 from urllib3.util.retry import Retry
 
 from logger import get_logger
-from task_types import DESIGN_SPEC_HEADER, PLAN_HEADER
+from redact import redact
 
 logger = get_logger("github")
 
@@ -25,6 +25,19 @@ def github_retry() -> Retry:
     재설정 시각까지 잠들어, 서버 시작과 API가 수십 분 멈췄다(2026-12-22). 한도는 _check_rate_limit이 따로 막는다.
     다시 보내도 같은 결과인 요청(GET·PUT·DELETE 등, urllib3 기본)만 재시도한다: POST를 다시 보내면 이슈·코멘트가 두 번 생길 수 있다"""
     return Retry(total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504], raise_on_status=False)
+
+
+class RateLimited(Exception):
+    """GitHub 요청 한도에 걸렸다. wait초 뒤에 풀린다 (기다릴지는 부른 쪽이 정한다)"""
+
+    def __init__(self, message: str, wait: float):
+        super().__init__(message)
+        self.wait = wait
+
+
+def _clean(body: Any) -> Any:
+    """GitHub에 올리는 글에서 토큰을 가린다 (글이 아니면 그대로)"""
+    return redact(body) if isinstance(body, str) else body
 
 
 def make_github(token: str, **kwargs) -> Github:
@@ -58,9 +71,10 @@ class GitHubClient:
         if limit > 0 and 0 <= remaining < limit * 0.1 and getattr(self, "_warned_reset", None) != reset:
             self._warned_reset = reset
             logger.warning(f"GitHub API 요청 한도가 얼마 남지 않았습니다(남은 {remaining}/{limit}회, 약 {max(0, int(reset - time.time()))}초 후 재설정)")
-        if 0 <= remaining < self.RATE_LIMIT_FLOOR:
-            wait = max(0, int(self.client.rate_limiting_resettime - time.time()))
-            raise Exception(f"GitHub API 요청 한도가 거의 소진되었습니다(남은 {remaining}회, 약 {wait}초 후 재설정)")
+        wait = int(reset - time.time())
+        # 남은 횟수는 직전 응답 값이다: 풀리는 시각이 지났으면 요청을 보내야 새 값으로 바뀐다 (막아 두면 영영 막힌다)
+        if 0 <= remaining < self.RATE_LIMIT_FLOOR and wait > 0:
+            raise RateLimited(f"GitHub API 요청 한도가 거의 소진되었습니다(남은 {remaining}회, 약 {wait}초 후 재설정)", wait)
     
     def remaining_requests(self) -> Optional[int]:
         """직전 응답 기준 남은 GitHub API 요청 수 (모르면 None, 추가 호출 없음)"""
@@ -76,9 +90,15 @@ class GitHubClient:
         """GitHub API 오류 핸들링"""
         if isinstance(e, RateLimitExceededException):
             # sleep으로 대기하면 서버 전체가 멈추므로, 재설정 시각만 알리고 즉시 실패시킨다
-            reset_time = e.headers.get('X-RateLimit-Reset') if hasattr(e, 'headers') and e.headers else None
-            wait_hint = f" (약 {max(0, int(reset_time) - int(time.time()))}초 후 재설정)" if reset_time else ""
-            raise Exception(f"Rate limit 초과로 {operation} 실패{wait_hint}")
+            # PyGithub은 헤더 이름을 소문자로 준다. 짧은 시간에 몰린 요청 제한은 retry-after로 알려 준다
+            headers = {k.lower(): v for k, v in (e.headers or {}).items()}
+            if headers.get("retry-after"):
+                wait = int(headers["retry-after"])
+            elif headers.get("x-ratelimit-reset"):
+                wait = max(0, int(headers["x-ratelimit-reset"]) - int(time.time()))
+            else:
+                wait = 60
+            raise RateLimited(f"Rate limit 초과로 {operation} 실패 (약 {wait}초 후 재설정)", wait)
         
         elif e.status == 401:
             # 토큰 만료 또는 무효
@@ -226,7 +246,7 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
-            issue = repo_obj.create_issue(title=title, body=body, labels=labels or [])
+            issue = repo_obj.create_issue(title=title, body=_clean(body), labels=labels or [])
             return {
                 "number": issue.number,
                 "title": issue.title,
@@ -258,7 +278,7 @@ class GitHubClient:
             prefix = f"agent/issue-{issue_number}-"
             pulls = []
             # 최근 PR 30개만 본다 (오래된 PR까지 훑으면 호출이 늘어난다)
-            for pr in repo_obj.get_pulls(state="all", sort="created", direction="desc")[:30]:
+            for pr in islice(repo_obj.get_pulls(state="all", sort="created", direction="desc"), 30):
                 if pr.head.ref.startswith(prefix):
                     pulls.append({"number": pr.number, "url": pr.html_url, "state": "merged" if pr.merged_at else pr.state})
             return {
@@ -268,12 +288,6 @@ class GitHubClient:
                     for c in comments
                 ],
                 "pulls": pulls,
-                # 상세 창에서 바로 보는 최신 기획서 (머리말 뺀 본문, 없으면 빈 문자열)
-                "plan": next(((c.body or "")[len(PLAN_HEADER):].strip() for c in reversed(everything)
-                              if (c.body or "").startswith(PLAN_HEADER)), ""),
-                # 디자이너가 쓴 최신 디자인 명세 (v4.0.0)
-                "design_spec": next(((c.body or "")[len(DESIGN_SPEC_HEADER):].strip() for c in reversed(everything)
-                                     if (c.body or "").startswith(DESIGN_SPEC_HEADER)), ""),
                 # 소요 시간 계산용: 이슈의 생성·종료 시각과 모든 코멘트의 시각·첫 줄
                 "created_at": issue.created_at.isoformat() if issue.created_at else None,
                 "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
@@ -288,7 +302,7 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             issue = self.client.get_repo(repo).get_issue(issue_number)
-            issue.create_comment(body)
+            issue.create_comment(_clean(body))
             return True
         except GithubException as e:
             self._handle_github_error(e, "코멘트 추가")
@@ -405,7 +419,7 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
-            pr = repo_obj.create_pull(title=title, body=body, head=head, base=base)
+            pr = repo_obj.create_pull(title=title, body=_clean(body), head=head, base=base)
             return {
                 "number": pr.number,
                 "title": pr.title,
@@ -492,6 +506,25 @@ class GitHubClient:
             self._handle_github_error(e, "열린 PR 조회")
             raise
 
+    def last_agent_pull(self, repo: str, issue_number: int) -> Optional[Dict[str, Any]]:
+        """이 이슈로 에이전트가 올린 가장 최근 PR (열림·닫힘·병합 모두). 없으면 None.
+        배포 코멘트가 없어도(병합 직후 서버가 꺼짐, 사람이 직접 병합) 실제로 병합됐는지 판단하는 데 쓴다"""
+        try:
+            self._check_rate_limit()
+            prefix = f"agent/issue-{issue_number}-"
+            pulls = self.client.get_repo(repo).get_pulls(state="all", sort="created", direction="desc")
+            for pr in islice(pulls, 100):
+                if pr.head.ref.startswith(prefix):
+                    return {
+                        "number": pr.number, "branch": pr.head.ref, "url": pr.html_url, "state": pr.state,
+                        "merged": bool(pr.merged_at), "created_at": pr.created_at.isoformat(),
+                        "merge_sha": (pr.merge_commit_sha or "") if pr.merged_at else "",
+                    }
+            return None
+        except GithubException as e:
+            self._handle_github_error(e, "에이전트 PR 조회")
+            raise
+
     def get_pr_info(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """PR 상태 요약 (감시용): 최신 커밋, 열림/병합 여부, 병합 가능 여부"""
         try:
@@ -503,7 +536,7 @@ class GitHubClient:
                 "state": pr.state,
                 "merged": pr.merged,
                 "mergeable": pr.mergeable,
-                # 병합된 PR의 병합 커밋 (자동 QA가 이 커밋의 CI를 본다)
+                # 병합된 PR의 병합 커밋 (점검 이슈의 병합 뒤 확인이 이 커밋의 CI를 본다)
                 "merge_sha": pr.merge_commit_sha if pr.merged else "",
             }
         except GithubException as e:
@@ -565,7 +598,7 @@ class GitHubClient:
 
             for run in commit.get_check_runs():
                 name = run.name or ""
-                # Dependabot 업데이트 작업은 같은 커밋에 붙지만 프로젝트 CI가 아니다 (자동 QA가 이 실패로 이슈를 되돌렸다)
+                # Dependabot 업데이트 작업은 같은 커밋에 붙지만 프로젝트 CI가 아니다 (이 실패를 CI 실패로 보면 안 된다)
                 if name.lower() == "dependabot":
                     continue
                 is_review = "coderabbit" in name.lower()
@@ -624,10 +657,13 @@ class GitHubClient:
             self._check_rate_limit()
             pr = self.client.get_repo(repo).get_pull(pr_number)
             exclude_ids = exclude_ids or set()
+            comments = [c for c in pr.get_review_comments()
+                        if ((c.user.login if c.user else "") or "").lower().startswith(reviewer) and c.id not in exclude_ids]
+            # 서버를 다시 켜면 exclude_ids가 비므로, 이미 고쳐 해결된 지적을 또 주지 않게 GitHub의 표시로 거른다
+            settled = self._settled_comments(repo, pr_number) if comments else set()
             result = []
-            for c in pr.get_review_comments():
-                login = (c.user.login if c.user else "") or ""
-                if not login.lower().startswith(reviewer) or c.id in exclude_ids:
+            for c in comments:
+                if c.id in settled:
                     continue
                 # PyGithub 2.5에는 line 속성이 없어 원본 응답에서 읽는다 (없으면 옛 위치)
                 raw = getattr(c, "raw_data", None) or {}
@@ -637,6 +673,22 @@ class GitHubClient:
         except GithubException as e:
             self._handle_github_error(e, "리뷰 코멘트 조회")
             raise
+
+    _THREADS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+        reviewThreads(first: 100) { nodes { isResolved isOutdated comments(first: 50) { nodes { databaseId } } } } } } }"""
+
+    def _settled_comments(self, repo: str, pr_number: int) -> set:
+        """해결됐거나(resolved) 그 뒤 코드가 바뀐(outdated) 리뷰 스레드의 코멘트 id.
+        REST는 해결 여부를 주지 않아 GraphQL로 읽는다. 읽지 못하면 모두 남은 것으로 본다"""
+        owner, name = repo.split("/", 1)
+        try:
+            _, data = self.client.requester.graphql_query(self._THREADS_QUERY, {"owner": owner, "name": name, "number": pr_number})
+            threads = data["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+            return {c["databaseId"] for t in threads if t["isResolved"] or t["isOutdated"] for c in t["comments"]["nodes"]}
+        except Exception as e:
+            logger.warning(f"해결된 리뷰 지적을 가리지 못했습니다 (모두 남은 것으로 봄): {e}")
+            return set()
 
     def review_arrived(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> bool:
         """since(ISO 시각) 뒤에 이 리뷰어가 리뷰를 마쳤는지: 리뷰를 제출했거나, PR 머리 커밋의 리뷰어 검사 실행이 성공으로 끝났는지로 본다.
@@ -744,12 +796,30 @@ class GitHubClient:
                 return {"merged": True, "message": "이미 병합됨", "sha": pr.merge_commit_sha or ""}
             if pr.mergeable is False:
                 return {"merged": False, "message": "충돌 등으로 병합할 수 없습니다"}
-            kwargs = {"merge_method": "squash", "delete_branch": True}
+            kwargs = {"merge_method": "squash"}
             if title:
                 kwargs["commit_title"] = title
-            result = pr.merge(**kwargs)
-            # 병합 커밋을 돌려준다 (자동 QA가 확인 시점의 최신 커밋이 아니라 이 커밋을 본다)
-            return {"merged": bool(result.merged), "message": result.message, "sha": result.sha or ""}
+            try:
+                result = pr.merge(**kwargs)
+                done = {"merged": bool(result.merged), "message": result.message, "sha": result.sha or ""}
+            except Exception as e:
+                # 병합은 됐는데 응답만 못 받았을 수 있다: 실패로 보기 전에 PR을 다시 읽는다
+                fresh = self.client.get_repo(repo).get_pull(pr_number)
+                if fresh.merged:
+                    done = {"merged": True, "message": "병합됨", "sha": fresh.merge_commit_sha or ""}
+                elif isinstance(e, GithubException) and e.status in (405, 409):
+                    # 병합할 수 없는 상태(보호 규칙·충돌·새 커밋)는 오류가 아니라 거절이다
+                    reason = e.data.get("message") if isinstance(e.data, dict) else ""
+                    return {"merged": False, "message": reason or "GitHub가 병합을 거절했습니다"}
+                else:
+                    raise
+            if done["merged"]:
+                try:
+                    pr.delete_branch()
+                except Exception as e:
+                    # 저장소 설정이 이미 지웠거나 다른 PR이 쓰는 브랜치다. 병합은 끝났으므로 실패로 보지 않는다
+                    logger.info(f"병합한 브랜치를 지우지 못했습니다 (무시, PR #{pr_number}): {e}")
+            return done
         except GithubException as e:
             self._handle_github_error(e, "PR 병합")
             raise
@@ -788,6 +858,7 @@ class GitHubClient:
 
             return {
                 "repo": repo,
+                "head_sha": sha,
                 "url": r.html_url,
                 "default_branch": branch,
                 "pushed_at": r.pushed_at.isoformat() if r.pushed_at else None,

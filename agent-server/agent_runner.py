@@ -20,14 +20,15 @@ from typing import Dict, List, Optional, Set
 
 import local_check
 import policy
-from llm.client import MODEL_LOCK, ensure_preset, free_other_models, reload_if_stale, required_preset
+from llm.client import MODEL_LOCK, free_other_models, reload_if_stale
 from logger import get_logger
+from redact import redact
 
 logger = get_logger("agent_runner")
 
 IMAGE = os.getenv("AGENT_IMAGE", "pixelcorp-agent:2.5.1-jdk21")
-# 브라우저가 든 이미지를 쓰는 역할 (designer: 준비 단계의 디자인 기준 작성, screen: 레퍼런스를 보며 하는 화면 작업 개발)
-BROWSER_ROLES = ("designer", "screen")
+# 브라우저가 든 이미지를 쓰는 실행 방식 (design-doc: 준비 단계의 디자인 기준 작성, screen: 레퍼런스를 보며 하는 화면 작업 개발)
+BROWSER_ROLES = ("design-doc", "screen")
 # 개발하는 역할 (헤맴 바로잡기와 끼어들기 대상)
 DEVELOPER_ROLES = ("developer", "screen")
 # 브라우저 이미지: Playwright MCP가 들어 있어 화면 작업·디자인 기준 작성에서 레퍼런스를 직접 열고 캡처해서 본다 (환경변수 이름은 호환을 위해 그대로)
@@ -63,7 +64,8 @@ def _compaction_buffer() -> str:
 # 한 번 답의 출력 한도(생각 포함). qwen이 본문 없이 생각만 한도까지 이어 가는 일이 있어(리허설 #11, 16384토큰에 약 5분)
 # 짧게 둔다. 한도에 닿으면 OpenCode가 "작게 나눠 하라"며 이어서 진행한다
 OUTPUT_TOKENS = int(os.getenv("AGENT_OUTPUT_TOKENS", "8192"))
-# 실행 기록 보관 위치
+# 실행 기록 보관 기간(일)과 위치
+RUN_LOG_DAYS = 30
 RUN_LOGS = Path(os.getenv("AGENT_RUN_LOGS", str(Path(__file__).resolve().parent / "logs" / "agent-runs")))
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -92,6 +94,22 @@ def cancel(key: str) -> bool:
     _CANCELLED.add(key)
     logger.info(f"실행 취소를 요청했습니다({key})")
     return True
+
+
+def begin(key: str) -> None:
+    """한 작업(개발·PR 수정)의 시작. end까지는 실행기가 돌지 않는 틈(푸시 전 검사·캡처)에 온 취소도 기억한다"""
+    _CANCELLED.discard(key)
+    _RUNNING.add(key)
+
+
+def end(key: str) -> None:
+    """작업이 끝났다: 취소 표시를 지운다"""
+    _RUNNING.discard(key)
+    _CANCELLED.discard(key)
+
+
+def is_cancelled(key: str) -> bool:
+    return bool(key) and key in _CANCELLED
 
 
 # 컨테이너가 끝났는지 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 끝나면 바로 넘어간다
@@ -149,10 +167,10 @@ def opencode_config(model: str, role: str = "developer") -> dict:
     # 역할과 관계없이 같은 모델이라 같은 문맥 한도를 알린다 (AGENT_CONTEXT_TOKENS는 LM Studio 문맥 길이보다 작게)
     cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": CONTEXT_TOKENS, "input": CONTEXT_TOKENS, "output": OUTPUT_TOKENS}}}
     # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) OpenCode가 보내는 요청마다 preset을 싣는다
-    # 역할 설정의 preset (화면 구현은 개발자, DESIGN.md 작성은 디자이너 설정을 쓴다)
+    # 개발자 설정의 preset (화면 구현·DESIGN.md 작성도 개발자 설정을 쓴다)
     import settings
     # LM Studio에 없는 preset은 싣지 않는다 (싣으면 모든 요청이 거절된다)
-    if preset := settings.request_preset({"designer": "designer"}.get(role, "developer")):
+    if preset := settings.request_preset("developer"):
         cfg["providers"]["lmstudio"]["settings"]["extraBody"] = {"preset": preset}
     if role in BROWSER_ROLES:
         cfg["mcp"] = {"servers": {"playwright": {
@@ -162,26 +180,27 @@ def opencode_config(model: str, role: str = "developer") -> dict:
     return cfg
 
 
-# 디자이너가 결과 없이 끝났을 때 같은 대화를 이어 보내는 재촉 (리허설에서 캡처만 하고 빈 답변으로 끝난 적이 있다)
+# 디자인 기준 작성이 결과 없이 끝났을 때 같은 대화를 이어 보내는 재촉 (리허설에서 캡처만 하고 빈 답변으로 끝난 적이 있다)
 NUDGE = ("아직 결과가 없습니다. 캡처를 찍었다면 /task/shots/ 아래 이미지를 Read로 열어 보고, "
          "지시한 결과를 한국어로 /task/result.md에 저장한 뒤 마지막 답변으로도 그대로 출력하세요.")
 
 
 def run_script(pm: str, role: str = "developer") -> str:
     """컨테이너 안에서 돌릴 순서: 기준 커밋(에이전트가 git diff로 자기 변경을 보게) → 의존성 설치 → OpenCode.
-    디자인 기준 작성(designer)은 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
+    디자인 기준 작성(design-doc)은 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
     nudge = [
         '[ -f /task/result.md ] || [ -n "$(git status --porcelain docs/DESIGN.md)" ] || '
         f'opencode run --continue "{NUDGE}" >>/task/out.log 2>&1',
-    ] if role == "designer" else []
+    ] if role == "design-doc" else []
     return "\n".join([
         "cd /app",
-        "git init -q && git add -A && git commit -qm base",
+        "git init -q && git add -A -f && git commit -qm base",
         # 모델이 /task를 상대 경로(task/shots, task/result.md)로 쓰는 일이 잦아 /app/task를 /task로 잇는다. git에서 빼 저장소로 가져오지 않는다
-        "ln -sfn /task /app/task && echo task >> .git/info/exclude",
+        # 맨 위의 링크만 무시한다(/task). 저장소에 진짜 task 폴더가 있으면 링크를 걸지 않는다
+        "[ -e /app/task ] || { ln -sfn /task /app/task && echo /task >> .git/info/exclude; }",
         "corepack enable >/dev/null 2>&1 || true",
         # 디자인 기준 작성은 코드를 고치지 않아 설치하지 않는다 (test-4: 패키지 344개를 받느라 시간을 썼다)
-        *([] if role == "designer" else [f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log"]),
+        *([] if role == "design-doc" else [f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log"]),
         # OpenCode를 띄워 두고, 서버가 /task/steer에 바로잡는 지시를 남기면 지금 실행을 멈추고 같은 대화를 그 지시로 이어 간다
         # (사람이 OpenCode를 보다가 헤매면 끊고 방향을 잡아 주는 것과 같다)
         'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1 &',
@@ -222,69 +241,86 @@ def final_answer(log: str) -> str:
     return _THOUGHT.sub("", "\n".join(tail)).strip()
 
 
+def _base_dir(staged: Path) -> Path:
+    """사본의 기준 git 폴더. 컨테이너에 연결하지 않는 사본 옆에 둔다"""
+    return staged.parent / f"{staged.name}.git"
+
+
+def _base_git(staged: Path, *args: str) -> str:
+    # 맥의 전역 설정(서명·훅·무시 목록)이 끼어들지 않게 한다. 사본 안의 .git은 쓰지 않는다: 모델이 적은 설정(fsmonitor 등)이 맥에서 실행될 수 있다
+    return subprocess.run(["git", f"--git-dir={_base_dir(staged)}", f"--work-tree={staged}", "-c", "safe.directory=*", "-c", "core.hooksPath=/dev/null",
+                           "-c", "core.excludesFile=/dev/null",
+                           "-c", "commit.gpgsign=false", "-c", "user.name=base", "-c", "user.email=base@localhost", *args],
+                          cwd=staged, capture_output=True, text=True, check=True).stdout
+
+
+def make_base(staged: Path) -> None:
+    """실행 전 사본의 상태를 기록한다 (끝난 뒤 무엇이 바뀌었는지 비교할 기준). 무시 규칙에 걸리지만 추적 중인 파일도 넣는다"""
+    _base_git(staged, "init", "-q")
+    _base_git(staged, "add", "-A", "-f")
+    _base_git(staged, "commit", "-q", "--allow-empty", "-m", "base")
+    # 컨테이너가 /task로 거는 링크는 변경으로 보지 않는다 (맨 위만)
+    if not (staged / "task").exists():
+        (_base_dir(staged) / "info").mkdir(parents=True, exist_ok=True)
+        (_base_dir(staged) / "info" / "exclude").write_text("/task\n", encoding="utf-8")
+
+
 def _changes(staged: Path) -> List[tuple]:
-    """사본에서 바뀐 파일 목록 [(상태, 경로, 옛 경로)] (git이 무시하는 node_modules 등은 빠진다)"""
-    # 사본의 .git은 컨테이너가 만들어 소유자가 다를 수 있어 safe.directory로 허용한다
-    out = subprocess.run(["git", "-c", "safe.directory=*", "status", "--porcelain", "-z", "--untracked-files=all"],
-                         cwd=staged, capture_output=True, text=True, check=True).stdout
-    entries, items = out.split("\0"), []
-    i = 0
-    while i < len(entries):
-        entry = entries[i]
-        if len(entry) > 3:
-            code, path = entry[:2], entry[3:]
-            if code.startswith("R"):
-                # 이름이 바뀐 파일은 다음 항목이 옛 경로다
-                items.append(("R", path, entries[i + 1]))
-                i += 1
-            else:
-                items.append(("D" if "D" in code else "M", path, ""))
-        i += 1
-    return items
+    """기준과 비교해 바뀐 파일 목록 [(상태 D 또는 M, 경로)] (git이 무시하는 새 파일(node_modules 등)은 빠진다)"""
+    if not _base_dir(staged).is_dir():
+        # 기준 없이 git을 부르면 사본을 품은 바깥 저장소의 상태를 읽는다
+        raise RuntimeError("실행 사본의 기준이 없어 바뀐 파일을 알 수 없습니다")
+    out = _base_git(staged, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    return [("D" if "D" in entry[:2] else "M", entry[3:]) for entry in out.split("\0") if len(entry) > 3]
 
 
 def apply_back(staged: Path, repo_path: Path) -> List[str]:
     """사본의 변경을 작업 폴더에 반영한다 (바뀐·새 파일은 복사, 지운 파일은 삭제). 반영한 경로 목록.
-    보호 경로(.env, 서버 실행 설정 등)와 저장소 밖 경로는 에이전트가 바꿔도 가져오지 않는다"""
+    보호 경로(.env, 서버 실행 설정 등)·저장소 밖 경로·심볼릭 링크는 에이전트가 바꿔도 가져오지 않는다"""
     changed = []
-    for status, path, old in _changes(staged):
-        if any(policy.is_protected_path(p) or policy.is_outside_repo(p) for p in (path, old) if p):
-            logger.warning(f"보호 경로라 가져오지 않습니다: {old or path}")
+    for status, path in _changes(staged):
+        if policy.is_protected_path(path) or policy.is_outside_repo(path):
+            logger.warning(f"보호 경로라 가져오지 않습니다: {path}")
             continue
-        if status in ("D", "R"):
-            target = repo_path / (old or path)
-            if target.is_file():
-                target.unlink()
-            changed.append(old or path)
-        if status in ("M", "R"):
-            src, dst = staged / path, repo_path / path
-            if src.is_file():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
-                changed.append(path)
+        src, dst = staged / path, repo_path / path
+        # 링크를 따라가면 맥의 다른 파일을 읽거나 저장소 밖에 쓰게 된다
+        if src.is_symlink() or not local_check.inside(src, staged) or not local_check.inside(dst.parent, repo_path):
+            logger.warning(f"심볼릭 링크라 가져오지 않습니다: {path}")
+            continue
+        if status == "D":
+            if dst.is_file():
+                dst.unlink()
+            changed.append(path)
+        elif src.is_file() and local_check.inside(dst, repo_path):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            changed.append(path)
     return sorted(set(changed))
 
 
 def run(repo_path: Path, task: str, model: str, role: str = "developer", time_limit: Optional[int] = None,
         key: str = "") -> RunResult:
     """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다
-    (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, designer=디자인 기준 작성. 모델은 모두 qwen).
+    (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, design-doc=디자인 기준 작성. 모델은 모두 qwen).
     모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다.
     time_limit: 이 실행의 제한 시간(초). 없으면 AGENT_TIMEOUT_SECONDS (QA 수정은 짧게 준다).
-    key: 저장소#번호. 주면 cancel(key)로 중간에 멈출 수 있다"""
-    if key:
-        _RUNNING.add(key)
+    key: 저장소#번호. 주면 cancel(key)로 중간에 멈출 수 있다. begin(key)로 시작한 작업이면 표시는 end(key)가 지운다"""
+    if is_cancelled(key):
+        return RunResult(False, CANCELLED_SUMMARY)
+    owned = bool(key) and key not in _RUNNING
+    if owned:
+        begin(key)
     try:
         # preset은 역할 설정 값을 요청마다 싣는다(opencode_config). LM Studio 기본 preset 확인은 하지 않는다 (v4.0.0)
         with MODEL_LOCK:
             # 잠금을 기다리는 사이 취소됐으면 시작하지 않는다
-            if key in _CANCELLED:
+            if is_cancelled(key):
                 return RunResult(False, CANCELLED_SUMMARY)
             # 오래 켜 둔 모델은 느려져 실행 전에 다시 올린다 (MODEL_RELOAD_HOURS)
             reload_if_stale(model)
             free_other_models(model)
             result = _run_once(repo_path, task, model, role, time_limit=time_limit, key=key)
-            if not result.ok and _LOAD_FAILED in result.summary and key not in _CANCELLED:
+            if not result.ok and _LOAD_FAILED in result.summary and not is_cancelled(key):
                 logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
                 time.sleep(LOAD_RETRY_SECONDS)
                 free_other_models(model)
@@ -292,8 +328,8 @@ def run(repo_path: Path, task: str, model: str, role: str = "developer", time_li
         return result
     finally:
         # 끝난 실행의 표시는 지운다 (같은 이슈를 다시 개발로 옮겼을 때 바로 멈추지 않게)
-        _RUNNING.discard(key)
-        _CANCELLED.discard(key)
+        if owned:
+            end(key)
 
 
 # 헤맴 감지 기준
@@ -351,7 +387,9 @@ def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = Non
     limit = time_limit or TIMEOUT_SECONDS
     # 마무리 지시는 제한 시간의 4분의 3에서 보낸다 (기본 40분이면 30분, PR 수정 20분이면 15분)
     wrap_up = min(WRAP_UP_SECONDS, limit * 0.75)
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # docker가 컨테이너를 띄우지 못한 까닭이 여기에 남는다 (컨테이너 안 기록은 out.log)
+    with open(cfg / "docker.log", "wb") as docker_log:
+        proc = subprocess.Popen(cmd, stdout=docker_log, stderr=subprocess.STDOUT)
     start = last_write = last_steer = time.time()
     writes, steers, used = 0, 0, {}
     while True:
@@ -360,9 +398,12 @@ def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = Non
             return "done"
         except subprocess.TimeoutExpired:
             pass
-        if key and key in _CANCELLED:
+        if is_cancelled(key):
             # 컨테이너를 멈추면 docker run도 끝난다 (--rm이라 컨테이너는 지워진다)
-            subprocess.run(["docker", "stop", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=60)
+            try:
+                subprocess.run(["docker", "stop", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=60)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                logger.warning(f"컨테이너를 멈추지 못했습니다({key}): {e}")
             proc.kill()
             logger.info(f"취소 표시를 보고 실행기를 멈췄습니다({key})")
             return "cancelled"
@@ -403,6 +444,17 @@ def _cleanup_stale(folder: Path) -> None:
             pass
 
 
+def _prune_logs() -> None:
+    """RUN_LOG_DAYS일이 지난 실행 기록을 지운다"""
+    limit = time.time() - RUN_LOG_DAYS * 86400
+    for path in RUN_LOGS.glob("*.log"):
+        try:
+            if path.stat().st_mtime < limit:
+                path.unlink()
+        except OSError:
+            pass
+
+
 def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Optional[int] = None,
               key: str = "") -> RunResult:
     _cleanup_stale(repo_path.parent)
@@ -411,6 +463,7 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
     cfg.mkdir()
     container = f"pixelcorp-agent-{uuid.uuid4().hex[:12]}"
     try:
+        make_base(staged)
         (cfg / "task.txt").write_text(task, encoding="utf-8")
         (cfg / "opencode.json").write_text(json.dumps(opencode_config(model, role), ensure_ascii=False), encoding="utf-8")
         (cfg / "run.sh").write_text(run_script(local_check.package_manager(repo_path), role), encoding="utf-8")
@@ -423,7 +476,8 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
             cmd += ["-v", volume]
         cmd += [DESIGNER_IMAGE if role in BROWSER_ROLES else IMAGE, "sh", "/task/run.sh"]
         outcome = _watch(cmd, cfg, role, time_limit, key=key)
-        if outcome == "cancelled":
+        # 컨테이너가 끝나는 순간에 온 취소도 결과를 가져오지 않는다
+        if outcome == "cancelled" or is_cancelled(key):
             # 종료로 옮긴 이슈의 변경은 작업 폴더로 가져오지 않는다 (apply_back 건너뜀)
             return RunResult(False, CANCELLED_SUMMARY)
         timed_out = outcome == "timeout"
@@ -434,8 +488,15 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
         exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "없음")
         # 실행 기록은 임시 폴더와 함께 지워지므로 따로 남긴다 (실패 원인을 나중에 볼 수 있게)
         RUN_LOGS.mkdir(parents=True, exist_ok=True)
+        _prune_logs()
+        docker = (cfg / "docker.log").read_text(encoding="utf-8", errors="replace")[-3000:] if (cfg / "docker.log").exists() else ""
         install = (cfg / "install.log").read_text(encoding="utf-8", errors="replace")[-3000:] if (cfg / "install.log").exists() else ""
-        (RUN_LOGS / f"{container}-{role}.log").write_text(f"종료 코드: {exit_code}\n\n## 설치\n{install}\n\n## OpenCode\n{log}", encoding="utf-8")
+        (RUN_LOGS / f"{container}-{role}.log").write_text(
+            redact(f"종료 코드: {exit_code}\n\n## Docker\n{docker}\n\n## 설치\n{install}\n\n## OpenCode\n{log}"), encoding="utf-8")
+        if outcome == "done" and exit_code == "없음" and not (staged / ".git").exists():
+            # 스크립트 첫 줄(git init)도 돌지 않았다: 컨테이너가 뜨지 못했다
+            logger.warning(f"실행기 컨테이너를 시작하지 못했습니다({role}): {docker.strip()[-300:]}")
+            return RunResult(False, f"실행기 컨테이너를 시작하지 못했습니다.\n{docker.strip()[-1000:]}")
         changed = apply_back(staged, repo_path)
         result = (cfg / "result.md").read_text(encoding="utf-8", errors="replace").strip() if (cfg / "result.md").exists() else ""
         # result.md를 안 썼으면 마지막 답변을 결과로 받는다 (모델이 지시를 다 따르지 않아도 결과를 잃지 않게)
@@ -449,4 +510,5 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
         return RunResult(ok, summary, changed, result, timed_out)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
+        shutil.rmtree(_base_dir(staged), ignore_errors=True)
         shutil.rmtree(cfg, ignore_errors=True)

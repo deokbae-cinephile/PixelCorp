@@ -1,7 +1,7 @@
 """
-역할별 모델·preset 설정 (v4.0.0). 대시보드 설정 창(GET/PUT /api/settings)에서 고른 값을 settings.json에 저장하고,
+개발자 모델·preset 설정 (v2.0.0부터 에이전트는 개발자 하나). 대시보드 설정 창(GET/PUT /api/settings)에서 고른 값을 settings.json에 저장하고,
 에이전트를 만들 때마다 읽는다(서버를 다시 켜지 않아도 다음 작업부터 바뀐다).
-고른 값이 없으면 환경변수(역할 모델 → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL, LLM_REQUIRED_PRESET)를 쓴다.
+고른 값이 없으면 환경변수(DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL, LLM_REQUIRED_PRESET)를 쓴다.
 """
 
 import json
@@ -10,8 +10,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List
 
-ROLES = ("planner", "designer", "developer")
-ROLE_ENV = {"planner": "PLANNER_MODEL", "designer": "DESIGNER_MODEL", "developer": "DEVELOPMENT_MODEL"}
+ROLES = ("developer",)
 DEFAULT_MODEL = "qwen4-35b-a3b-mlx"
 DEFAULT_PRESET = "Qwen4 35B A3B"
 # 이름 하나의 최대 길이 (외부 입력)
@@ -23,16 +22,18 @@ def _path() -> Path:
 
 
 def _load() -> Dict[str, Dict[str, str]]:
+    """저장한 값. 손으로 고쳐 형식이 어긋난 값과 지금 없는 역할은 버린다"""
     try:
         data = json.loads(_path().read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+    roles = {r: data[r] for r in ROLES if isinstance(data, dict) and isinstance(data.get(r), dict)}
+    return {r: {k: v for k, v in values.items() if isinstance(v, str)} for r, values in roles.items()}
 
 
 def env_model(role: str) -> str:
-    """환경변수로 정한 모델 (역할 모델을 따로 정하지 않으면 개발자와 같은 모델)"""
-    return (os.getenv(ROLE_ENV.get(role, "")) or os.getenv("DEVELOPMENT_MODEL") or os.getenv("AGENT_MODEL")
+    """환경변수로 정한 모델"""
+    return (os.getenv("DEVELOPMENT_MODEL") or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL") or DEFAULT_MODEL)
 
 
@@ -69,7 +70,10 @@ def save(changes: object) -> None:
                 if isinstance(value, str) and value.strip() and len(value) <= MAX_NAME:
                     current[key] = value.strip()
             data[role] = current
-    _path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 쓰는 도중에 다른 작업이 읽어 기본 모델로 시작하지 않게, 다 쓴 파일로 한 번에 바꾼다
+    temp = _path().with_name(f"{_path().name}.tmp")
+    temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, _path())
 
 
 def presets() -> List[str]:
@@ -81,7 +85,7 @@ def presets() -> List[str]:
     for path in sorted(folder.glob("*.preset.json")):
         try:
             name = json.loads(path.read_text(encoding="utf-8")).get("name")
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
             name = None
         names.append(str(name or path.name[: -len(".preset.json")]))
     return sorted(set(names))

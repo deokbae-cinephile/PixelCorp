@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyWsMessage, needsIssueReload } from '../services/wsMessages';
+import { applyWsMessage, isAboutIssue, needsIssueReload } from '../services/wsMessages';
 import type { ApiIssue } from '../services/api';
 
 const issues: ApiIssue[] = [
@@ -13,10 +13,10 @@ describe('applyWsMessage', () => {
     expect(next.map(i => i.stage)).toEqual(['kickoff', 'qa']);
   });
 
-  it('옛 단계는 지금 칸으로(옛 기획 및 디자인 → 기획, 배포 → 개발 안의 PR 감시), 디자인은 그대로, 모르는 단계는 대기로 보인다', () => {
+  it('옛 단계는 지금 칸으로(옛 기획 및 디자인 → 착수, 디자인 → 개발, 배포 → QA), 모르는 단계는 대기로 보인다', () => {
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'planning' })[0].stage).toBe('kickoff');
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'deploy' })[0].stage).toBe('qa');
-    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' })[0].stage).toBe('design');
+    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' })[0].stage).toBe('development');
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'mystery' })[0].stage).toBe('pending');
   });
 
@@ -34,7 +34,7 @@ describe('applyWsMessage', () => {
 
 describe('needsIssueReload', () => {
   it('이슈가 생기거나 단계가 바뀔 수 있는 알림에서만 목록을 다시 읽는다', () => {
-    for (const type of ['issue_created', 'issue_updated', 'stage_changed', 'agent_finished']) {
+    for (const type of ['issue_created', 'issue_updated', 'agent_finished']) {
       expect(needsIssueReload({ type })).toBe(true);
     }
     for (const type of ['delivery_update', 'agent_started', 'priority_updated', 'pong']) {
@@ -45,3 +45,12 @@ describe('needsIssueReload', () => {
   });
 });
 
+
+describe('isAboutIssue', () => {
+  it('저장소와 번호가 모두 같은 알림만 그 이슈의 것으로 본다 (번호는 issue 또는 issue_id로 온다)', () => {
+    expect(isAboutIssue({ type: 'delivery_update', issue: 1, repo: 'o/a' }, 'o/a', 1)).toBe(true);
+    expect(isAboutIssue({ type: 'issue_updated', issue_id: 1, repo: 'o/a' }, 'o/a', 1)).toBe(true);
+    expect(isAboutIssue({ type: 'delivery_update', issue: 1, repo: 'o/b' }, 'o/a', 1)).toBe(false);
+    expect(isAboutIssue(null, 'o/a', 1)).toBe(false);
+  });
+});

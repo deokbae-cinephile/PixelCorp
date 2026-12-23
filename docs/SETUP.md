@@ -44,7 +44,7 @@ AI 모델은 인터넷이 아니라 **내 맥에서** 돌아가요. 그 모델�
 
 (선택) **추론 preset**: LM Studio에서 preset을 새로 만들어 이름을 `Qwen4 35B A3B`로 저장하면, 검증한 값으로 돌아요. 권장 값은 temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰이에요. 만들지 않아도 돌아가요(모델 기본 설정으로).
 
-✅ **이렇게 되면 성공**: 터미널에서 `lms ls`를 입력하면 받은 모델 이름이 보여요. 이 이름을 4단계에서 써요.
+✅ **이렇게 되면 성공**: 터미널에서 `~/.lmstudio/bin/lms ls`를 입력하면 받은 모델 이름이 보여요. 이 이름을 4단계에서 써요.
 
 ## 3. GitHub 준비 (약 5분)
 
@@ -117,6 +117,8 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 | `❌ 모델 …: LM Studio에 없음` | 함께 나온 목록의 이름으로 `.env`의 `DEVELOPMENT_MODEL`을 고치고 `pixelcorp restart` |
 | `ℹ️ preset …: LM Studio에 없음` | 문제 아니에요(모델 기본 설정으로 돌아요). 검증한 값으로 돌리려면 2단계의 preset을 만들어요 |
 | `⚠️ LM Studio 서버가 꺼져 있어…` | `pixelcorp on`. 그래도 안 되면 LM Studio 앱을 한 번 실행 |
+| 모델을 바꿨는데 `status`에 옛 이름이 보임 | 설정 창에서 고른 모델이 `.env`보다 먼저예요. 설정 창에서 바꿔요 |
+| 이미지를 만들지 못했어요 | Docker 디스크가 찼는지 `docker system df`로 확인하고, 쓰지 않는 이미지를 지운 뒤 다시 실행 |
 | 화면이 안 열려요 | `pixelcorp on` 후 `pixelcorp status` |
 | 카드에 빨간 **멈춤** | 카드의 **상세보기**에서 이유를 읽고 해결한 뒤 **다시 진행** |
 | 리뷰를 기다리다 멈춤 | 3단계의 CodeRabbit이 그 저장소에도 설치됐는지 확인 후 **다시 진행** |
@@ -127,8 +129,8 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 
 ### 모델 바꾸기
 
-- **모두 바꾸기**: LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
-- **역할마다 다르게**: 대시보드 왼쪽 아래 비서 밑의 **설정**(톱니바퀴)에서 기획자·디자이너·개발자의 모델과 preset을 목록에서 골라요. 다음 작업부터 적용되고, 여기서 저장한 값이 `.env`보다 먼저예요.
+- **`.env`로 바꾸기**(설정 창에서 고른 적이 없을 때): LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
+- **화면에서 바꾸기**: 대시보드 왼쪽 아래 비서 밑의 **설정**(톱니바퀴)에서 개발자의 모델과 preset을 목록에서 골라요. 다음 작업부터 적용되고, 여기서 저장한 값이 `.env`보다 먼저예요.
 - **문맥 길이**: LM Studio에서 그 모델의 문맥 길이를 넉넉하게(권장 131072) 잡아요. 부족하면 `.env`의 `AGENT_CONTEXT_TOKENS`를 모델 문맥보다 작게 적어요.
 
 ### 이름 바꾸기 (회사명·서비스명)
@@ -157,7 +159,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # 없을 때만
 brew install python node caddy git docker colima && colima start --memory 8 --disk 60
-# LM Studio 설치 → 모델 받기 → lms ls로 이름 확인
+# LM Studio 설치 → 모델 받기 → ~/.lmstudio/bin/lms ls로 이름 확인
 # GitHub 토큰(repo, workflow) 만들기, CodeRabbit 앱 설치
 git clone https://github.com/deokbae-cinephile/PixelCorp.git && cd PixelCorp
 ./scripts/setup.sh
@@ -176,17 +178,16 @@ pixelcorp on && pixelcorp open
 |---|---|---|
 | `GITHUB_TOKEN` | GitHub 토큰(`repo`, `workflow`) | 필수 |
 | `PIXELCORP_API_KEY` | `/api/*` 인증 키(Caddy가 붙임) | `setup.sh`가 만듦 |
-| `DEVELOPMENT_MODEL` | 기본 모델 이름(세 역할 공통) | `qwen4-35b-a3b-mlx` |
+| `DEVELOPMENT_MODEL` | 개발자 모델 이름 | `qwen4-35b-a3b-mlx` |
 
 **모델**
 
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
-| `PLANNER_MODEL`, `DESIGNER_MODEL` | 기획자·디자이너만 다른 모델(설정 창에서 고르면 그 값이 먼저) | `DEVELOPMENT_MODEL` |
 | `LLM_REQUIRED_PRESET` | 설정 창에서 preset을 고르지 않은 역할이 요청에 실을 preset(LM Studio에 없는 이름이면 싣지 않음) | 빈 값(그러면 `Qwen4 35B A3B`) |
 | `LLM_BASE_URL`, `LLM_API_KEY` | LM Studio 주소와 키 | `http://localhost:1234/v1`, `lm-studio` |
-| `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델 미리 올려 두기와 그때의 문맥 길이 | `0`, `131072` |
-| `MODEL_RELOAD_HOURS` | 개발 실행 전 모델을 다시 올리는 간격(시간, 다시 올릴 때 문맥은 `MODEL_CONTEXT_LENGTH`). `0`이면 끔 | `3` |
+| `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델 미리 올려 두기와 모델을 올릴 때의 문맥 길이 | `0`, `131072` |
+| `MODEL_RELOAD_HOURS` | 착수·개발 전 모델을 다시 올리는 간격(시간, 문맥은 `MODEL_CONTEXT_LENGTH`). 모델을 바꾸면 간격과 상관없이 다시 올림. `0`이면 둘 다 끔 | `3` |
 | `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` | 한 번 답의 최대 토큰과 온도(preset을 쓰면 온도는 안 보냄) | `32768`, `0.7` |
 | `LLM_TIMEOUT_SECONDS`, `LLM_THINK_LIMIT_SECONDS` | LLM 호출 제한 시간, 생각만 하다 넘기면 다시 묻는 시간 | `1200`, `150` |
 
@@ -210,14 +211,15 @@ pixelcorp on && pixelcorp open
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
 | `APP_NAME` | 화면·알림에 보이는 회사명·서비스명([이름 바꾸기](#이름-바꾸기-회사명서비스명)) | 프로젝트 폴더 이름 |
-| `GITHUB_REPO`, `GITHUB_REPOS` | 항상 보일 저장소(`owner/repo`, 여러 개면 쉼표). 이슈를 등록한 저장소는 자동으로 기억 | 빈 값 |
+| `GITHUB_REPOS` | 항상 보일 저장소(`owner/repo`, 여러 개면 쉼표. 옛 이름 `GITHUB_REPO`는 이 값이 없을 때만 봄). 이슈를 등록한 저장소는 자동으로 기억 | 빈 값 |
 | `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL` | 에이전트 커밋 작성자 | 토큰 계정과 그 noreply 주소 |
 | `AGENTS_MD_MAX_CHARS` | 대상 저장소 `AGENTS.md`를 프롬프트에 넣을 최대 글자 수 | `12000` |
 | `ONBOARDING_AUTO` | 처음 보는 저장소의 첫 이슈 때 프로젝트 문서 작성부터(0이면 바로) | `1` |
 | `DELIVERY_POLL_SECONDS`, `DELIVERY_CI_TIMEOUT_SECONDS`, `DELIVERY_CI_GRACE_SECONDS` | PR 감시 간격, CI 대기 한도, 검사가 나타나길 기다리는 시간 | `30`, `1200`, `90` |
 | `DELIVERY_REVIEW_TIMEOUT_SECONDS`, `DELIVERY_REVIEW_PROGRESS_TIMEOUT_SECONDS` | 리뷰 대기 한도, 리뷰가 진행 중일 때의 한도 | `900`, `3600` |
 | `DELIVERY_MAX_FIX_ROUNDS` | PR 감시 중 수정 최대 횟수 | `3` |
-| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES`, `DESIGN_SELF_CHECK_ROUNDS` | 디자인 QA 최소 점수, 미달 시 수정 횟수, PR 전 사전 비교 수정 횟수 | `90`, `2`, `2` |
+| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES` | 디자인 QA 최소 점수, 미달 시 수정 횟수 | `90`, `2` |
+| `DESIGN_SELF_CHECK_ROUNDS` | PR 전 사전 비교가 미달일 때 고치는 횟수 | `2` |
 | `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 첫 순찰 | `600`, `20` |
 | `INSPECTION_AUTO_SECONDS`, `INSPECTION_EXCLUDE` | 자동 점검 간격(0이면 끔), 점검에서 뺄 저장소(쉼표로 여러 개) | `1800`, 프로젝트 폴더 이름 |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `20` |

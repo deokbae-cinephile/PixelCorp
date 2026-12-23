@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type ApiIssue, type IssueActivity, type IssuePriority } from '../services/api';
+import { isAboutIssue } from '../services/wsMessages';
 import { displayRepo, formatDuration, formatKst, issueRef, stripBackticks, stripMarkers, summaryLine } from '../services/format';
 
 // PR 상태 표기
@@ -14,8 +15,8 @@ const DESIGN_SHOTS = [
 ] as const;
 // 화면 대상별로 보여 줄 캡처: PC Only면 PC만, Mobile Only면 모바일만 (v4.0.0)
 const TARGET_VIEWS: Record<string, string[]> = { pc: ['desktop'], mobile: ['mobile'], responsive: ['desktop', 'mobile'] };
-// 소요 시간에 보여 줄 구간 이름 (보여 주는 순서대로). 답 대기는 기획자의 질문에 대표가 답할 때까지 기다린 시간이다
-const DURATION_LABELS: Array<[string, string]> = [['pending', '대기'], ['kickoff', '기획'], ['waiting', '답 대기'], ['design', '디자인'], ['development', '개발']];
+// 소요 시간에 보여 줄 구간 이름 (보여 주는 순서대로). 답 대기는 개발자의 착수 질문에 대표가 답할 때까지 기다린 시간이다
+const DURATION_LABELS: Array<[string, string]> = [['pending', '대기'], ['kickoff', '착수'], ['waiting', '답 대기'], ['development', '개발'], ['qa', 'QA']];
 
 interface IssueDetailModalProps {
   issue: ApiIssue | null;
@@ -40,18 +41,37 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
   // 다음 단계 시작 요청 상태 (이슈 키와 함께 둔다: 다른 이슈 창에 이어지지 않게)
   const [nextStage, setNextStage] = useState<{ key: string; state: 'busy' | 'done' } | null>(null);
 
+  const stage = issue?.stage;
+  const isStopped = issue?.stopped;
+  // 창을 연 채로 단계·멈춤이 바뀌거나 이 이슈의 실시간 알림이 오면 다시 읽는다 (옛 기록과 새 단계가 함께 보이지 않게)
   useEffect(() => {
     if (!repo || !number) return;
-    let cancelled = false;
     const k = `${repo}#${number}`;
-    api.getIssueActivity(repo, number).then(
-      data => !cancelled && setLoaded({ key: k, data }),
-      () => !cancelled && setLoaded({ key: k, data: null })
-    );
-    return () => {
-      cancelled = true;
+    // 읽기가 겹치면 마지막 응답만 쓴다. 창을 닫거나 다른 이슈를 열면 모두 버린다
+    let latest = 0;
+    const load = () => {
+      const seq = ++latest;
+      api.getIssueActivity(repo, number).then(
+        data => {
+          if (seq !== latest) return;
+          setLoaded({ key: k, data });
+          // 다음 단계를 시작할 수 있는지는 새로 읽은 값이 정한다 (한 번 시작한 표시가 남아 다음에 멈췄을 때 버튼을 가리지 않게)
+          setNextStage(prev => (prev?.state === 'busy' ? prev : null));
+        },
+        // 다시 읽기에 실패하면 앞서 읽은 기록을 그대로 둔다
+        () => seq === latest && setLoaded(prev => (prev?.key === k && prev.data ? prev : { key: k, data: null }))
+      );
     };
-  }, [repo, number]);
+    load();
+    const onMessage = (event: Event) => {
+      if (event instanceof CustomEvent && (isAboutIssue(event.detail, repo, number) || event.detail?.type === 'refresh')) load();
+    };
+    window.addEventListener('ws-message', onMessage);
+    return () => {
+      latest = -1;
+      window.removeEventListener('ws-message', onMessage);
+    };
+  }, [repo, number, stage, isStopped]);
 
   // undefined=읽는 중, null=실패
   const activity = loaded && loaded.key === key ? loaded.data : undefined;
@@ -74,7 +94,10 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
     const ok = await onStartNextStage(issue);
     // 실패하면 다시 누를 수 있게 되돌린다 (사유는 토스트로 보인다)
     setNextStage(ok ? { key, state: 'done' } : null);
+    if (ok) focusFirst();
   };
+  // 누른 버튼이 사라져도 초점이 창 밖으로 빠지지 않게 창의 첫 버튼으로 옮긴다
+  const focusFirst = () => dialogRef.current?.querySelector('button')?.focus();
 
   return (
     <div
@@ -110,7 +133,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
         <div className="p-4 space-y-4">
           <div>
             <span className="block text-sm text-crt-dim mb-1">제목</span>
-            <p className="text-crt-fg">{issue.title}</p>
+            <p className="text-crt-fg">{stripBackticks(issue.title)}</p>
           </div>
 
           <div>
@@ -132,7 +155,10 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
                 {onResume && (
                   <button
                     type="button"
-                    onClick={() => onResume(issue)}
+                    onClick={() => {
+                      onResume(issue);
+                      focusFirst();
+                    }}
                     className="mt-2 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 px-4 py-1 hover:bg-crt-fg/30"
                   >
                     다시 진행
@@ -193,36 +219,6 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
             </div>
           </div>
 
-          {/* 기획서: 기획자가 쓴 최신 기획서를 GitHub에 가지 않고 바로 본다 (외부 입력이라 글자 그대로, 길면 안에서 스크롤) */}
-          {activity?.plan && (
-            <div>
-              <span id="issue-detail-plan" className="block text-sm text-crt-dim mb-1">기획서</span>
-              <div
-                role="region"
-                aria-labelledby="issue-detail-plan"
-                tabIndex={0}
-                className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-64 overflow-y-auto"
-              >
-                {stripBackticks(activity.plan)}
-              </div>
-            </div>
-          )}
-
-          {/* 디자인 명세: 디자이너가 쓴 화면 명세 (화면 작업만, 글자 그대로, 길면 안에서 스크롤) */}
-          {activity?.design_spec && (
-            <div>
-              <span id="issue-detail-spec" className="block text-sm text-crt-dim mb-1">디자인 명세</span>
-              <div
-                role="region"
-                aria-labelledby="issue-detail-spec"
-                tabIndex={0}
-                className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-64 overflow-y-auto"
-              >
-                {stripBackticks(activity.design_spec)}
-              </div>
-            </div>
-          )}
-
           {/* 디자인 QA: 레퍼런스 첫 화면과 완성 화면을 같은 크기로 찍어 나란히 보이고 점수·차이를 적는다 (화면 작업 PR만) */}
           {activity?.design_qa && (
             <div>
@@ -234,8 +230,8 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
                 </p>
                 {activity.design_qa.diffs.length > 0 && (
                   <ul className="list-disc pl-5 space-y-1 text-crt-fg break-words">
-                    {activity.design_qa.diffs.map(d => (
-                      <li key={d}>{stripBackticks(d)}</li>
+                    {activity.design_qa.diffs.map((d, n) => (
+                      <li key={`${n}:${d}`}>{stripBackticks(d)}</li>
                     ))}
                   </ul>
                 )}
@@ -275,9 +271,9 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
                 </ul>
               )}
               {activity && activity.comments.length === 0 && <p className="text-crt-dim">코멘트가 없습니다.</p>}
-              {activity?.comments.map(c => (
+              {activity?.comments.map((c, n) => (
                 // 첫 줄(제목)만 간략히 보이고, 자세한 내용은 GitHub 코멘트로 연다
-                <div key={c.created_at + c.user} className="px-3 py-2 border border-crt-line break-words">
+                <div key={c.url ?? `${n}:${c.created_at}`} className="px-3 py-2 border border-crt-line break-words">
                   <span className="block text-xs text-crt-dim mb-1">{c.user} · {formatKst(c.created_at)}</span>
                   {summaryLine(c.body)}
                   {c.url && (

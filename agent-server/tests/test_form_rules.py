@@ -56,12 +56,3 @@ def test_화면이_없는_저장소의_작업은_제목과_상관없이_화면_�
         assert project_flow.screen_task(title, "- **화면 대상**: 반응형 웹")
 
 
-@pytest.mark.asyncio
-async def test_백엔드_저장소의_기획은_디자인을_건너뛰고_개발로_넘긴다():
-    from unittest.mock import AsyncMock
-    from agents.planner import PlannerAgent
-    agent = PlannerAgent.__new__(PlannerAgent)
-    agent.gh = AsyncMock()
-    result = await agent._hand_over("o/r", 3, "기획", "회원: 로그인 API", BACKEND_RULES)
-    assert "개발" in result["message"]
-    agent.gh.assert_any_await("replace_label_group", "o/r", 3, "stage/", "stage/development")

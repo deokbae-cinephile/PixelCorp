@@ -6,6 +6,7 @@ PixelCorp Agent Base Interface
 from abc import ABC, abstractmethod
 from typing import Dict, Any
 import os
+import re
 import asyncio
 from functools import lru_cache
 from pathlib import Path
@@ -39,27 +40,31 @@ def load_skill(name: str, section: str = "지침") -> str:
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
 
-    # 모델 환경변수 이름. 기획자는 PLANNER_MODEL, 디자이너는 DESIGNER_MODEL, 개발자는 DEVELOPMENT_MODEL (설정 창 값이 먼저)
-    MODEL_ENV = "DEVELOPMENT_MODEL"
-    # 설정 창의 역할 이름 (planner·designer·developer): 모델·preset을 여기서 고른다 (v4.0.0)
+    # 설정 창의 역할 이름: v2.0.0부터 에이전트는 개발자 하나다
     ROLE = "developer"
 
     def __init__(self, llm_client, github_client):
-        import settings
         self.llm = llm_client
         self.github = github_client
-        self.model = settings.model_for(self.ROLE)
-        # LM Studio에 없는 preset은 싣지 않는다 (싣으면 요청이 거절된다)
-        self.preset = settings.request_preset(self.ROLE)
+
+    # 모델·preset은 쓸 때마다 설정을 읽는다: PR 감시가 몇 시간 이어지는 동안 설정 창에서 바꿔도 다음 요청부터 반영된다
+    @property
+    def model(self) -> str:
+        import settings
+        return settings.model_for(self.ROLE)
+
+    @property
+    def preset(self) -> str:
+        """LM Studio에 없는 preset은 싣지 않는다 (싣으면 요청이 거절된다)"""
+        import settings
+        return settings.request_preset(self.ROLE)
 
     @staticmethod
-    def resolve_model(env_name: str = "") -> str:
-        """모델 우선순위: 그 에이전트의 설정(env_name) → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL → 기본값.
-        기획자 모델(PLANNER_MODEL)을 따로 정하지 않으면 개발자와 같은 모델을 쓴다"""
+    def resolve_model() -> str:
+        """환경변수의 모델: DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL → 기본값"""
         import settings
         return (
-            (os.getenv(env_name) if env_name else None)
-            or os.getenv("DEVELOPMENT_MODEL")
+            os.getenv("DEVELOPMENT_MODEL")
             or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL")
             # 기본값은 설정 창과 같은 곳(settings.DEFAULT_MODEL)에서 가져온다 (두 곳이 달라 설치되지 않은 모델을 부를 수 있었다)
@@ -68,7 +73,7 @@ class BaseAgent(ABC):
     
     async def project_rules(self, repo: str) -> str:
         """대상 저장소의 AGENTS.md를 읽어 온다. 없거나 읽지 못하면 빈 문자열(규칙 없이 진행).
-        모델 문맥이 넘치지 않도록 AGENTS_MD_MAX_CHARS(기본 12000자)까지만 쓴다"""
+        모델 문맥이 넘치지 않도록 AGENTS_MD_MAX_CHARS(기본 12000자)까지만 쓰되, 끝에 쌓이는 대표 결정은 남긴다"""
         try:
             text = await asyncio.to_thread(self.github.get_agents_md, repo)
         except Exception as e:
@@ -78,7 +83,11 @@ class BaseAgent(ABC):
             return ""
         limit = int(os.getenv("AGENTS_MD_MAX_CHARS", "12000"))
         if len(text) > limit:
-            text = text[:limit] + f"\n\n(… AGENTS.md가 길어 앞 {limit}자만 전달했습니다)"
+            m = re.search(r"^## 대표 결정 사항\s*$.*?(?=^## |\Z)", text, re.M | re.S)
+            # 결정이 아주 길면 최근 것(뒤쪽)을 남긴다
+            decisions = m.group(0).strip()[-(limit // 2):] if m and m.end() > limit else ""
+            head = limit - len(decisions)
+            text = text[:head] + f"\n\n(… AGENTS.md가 길어 앞 {head}자만 전달했습니다)" + (f"\n\n{decisions}" if decisions else "")
         return text
 
     @staticmethod
@@ -110,28 +119,3 @@ class BaseAgent(ABC):
             raise ValueError("Agent output validation failed")
         
         return result
-    
-    # 앞 단계 결과를 다음 프롬프트에 넣는 최대 글자 수 (개발 단계의 문서 한도와 같게, 모델 문맥을 넘지 않게)
-    PREVIOUS_LIMIT = 8000
-
-    def _build_prompt(self, system: str, user: str, previous_results: Dict[str, Any] = None) -> list:
-        """프롬프트 구성 (이전 단계 결과 포함)"""
-        context = ""
-        if previous_results:
-            # 이전 단계의 결과를 컨텍스트로 추가
-            context += "\n\n[이전 단계 결과]\n"
-            for stage, result in previous_results.items():
-                if stage != "design":  # design 단계는 별도로 처리
-                    context += f"\n[{stage} 단계 결과]\n"
-                    if isinstance(result, dict):
-                        # 기획 결과는 data.design_document에 설계 문서 전문이 있다 (dict 문자열을 앞만 잘라 넘기면 문서가 끊긴다)
-                        data = result.get('data') if isinstance(result.get('data'), dict) else {}
-                        content = result.get('review', '') or result.get('code', '') or data.get('design_document', '') or str(result)
-                        context += f"{content[:self.PREVIOUS_LIMIT]}\n"
-                    else:
-                        context += f"{str(result)[:self.PREVIOUS_LIMIT]}\n"
-        
-        return [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user + context}
-        ]

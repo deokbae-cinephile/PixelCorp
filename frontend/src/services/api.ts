@@ -22,7 +22,7 @@ const repoInfoSchema = z.object({
 const issueSchema = z.object({
   id: z.number(),
   title: z.string(),
-  // 옛 단계 라벨(기획 및 디자인·배포)은 지금 단계로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
+  // 옛 단계 라벨(기획 및 디자인·디자인·배포)은 지금 단계로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
   stage: z.string().transform(normalizeStage),
   repo: z.string(),
   labels: z.array(z.string()),
@@ -38,6 +38,9 @@ const issueSchema = z.object({
   stopped: z.boolean().optional()
 });
 
+// failed_repos: 서버가 GitHub에서 읽지 못한 저장소 (예전 서버 응답에는 없다)
+const issueListSchema = z.object({ issues: z.array(z.unknown()), failed_repos: z.array(z.string()).optional() });
+
 const createdIssueSchema = z.object({
   number: z.number(),
   title: z.string(),
@@ -46,7 +49,7 @@ const createdIssueSchema = z.object({
   existing: z.boolean().optional()
 });
 
-// 착수 질문: 기획자가 대표에게 한 객관식 질문 (보기 2~4개와 기획자 추천 하나)
+// 착수 질문: 개발자가 대표에게 한 객관식 질문 (보기 2~4개와 개발자 추천 하나)
 const kickoffQuestionSchema = z.object({
   question: z.string(),
   options: z.array(z.string()).min(2),
@@ -63,18 +66,18 @@ const pendingQuestionSchema = z.object({
 const serverStatusSchema = z.object({
   llm: z.string(),
   current: z
-    // step: 옛 기획·디자인 단계의 문서 구분. v2.0.0부터 서버는 늘 null을 보낸다 (응답 형식 호환)
+    // step: 옛 단계의 문서 구분. 서버는 늘 null을 보낸다 (응답 형식 호환)
     .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number(), step: z.string().nullish() })
     .nullable(),
   queued: z.array(z.string()),
   deliveries: z.array(z.string()),
   // 모델이 PR을 고치는 중인 이슈(저장소#번호, 봇 PR은 bot: 머리말). 예전 서버 응답에는 없을 수 있다
   fixing: z.array(z.string()).optional(),
-  // 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈
+  // 옛 서버의 병합 뒤 확인 목록. 지금은 쓰지 않고 응답 형식 호환으로만 받는다
   verifying: z.array(z.string()).optional(),
   // 새 프로젝트를 준비 중인 계획 이슈 (v3.2.0)
   preparing: z.array(z.string()).optional(),
-  // 그중 디자이너가 디자인 기준(DESIGN.md)을 쓰는 중인 계획 이슈 (예전 서버 응답에는 없을 수 있다)
+  // 그중 개발자가 디자인 기준(DESIGN.md)을 쓰는 중인 계획 이슈 (예전 서버 응답에는 없을 수 있다)
   designing: z.array(z.string()).optional(),
   // PR 감시 시작 시각(유닉스 초)과 남은 GitHub 요청 수 (예전 서버 응답에는 없을 수 있다)
   delivery_since: z.record(z.string(), z.number()).optional(),
@@ -88,10 +91,6 @@ const issueActivitySchema = z.object({
   timeline: z
     .object({ total_seconds: z.number(), stages: z.record(z.string(), z.number()), closed: z.boolean() })
     .optional(),
-  // 최신 기획서 본문 (없으면 빈 문자열)
-  plan: z.string().optional(),
-  // 디자이너가 쓴 최신 디자인 명세 (없으면 빈 문자열, v4.0.0)
-  design_spec: z.string().optional(),
   // 디자인 QA: 레퍼런스와 같은 크기로 찍어 비교한 점수·차이와 캡처 주소 (화면 작업 PR만, 없으면 null)
   design_qa: z
     .object({
@@ -162,10 +161,10 @@ export interface ProjectForm {
   component_docs?: string;
 }
 
-// 설정: 기획자·디자이너·개발자의 모델과 preset (LM Studio 목록에서 고른다)
+// 설정: 개발자의 모델과 preset (LM Studio 목록에서 고른다. 에이전트는 개발자 하나)
 const rolePickSchema = z.object({ model: z.string(), preset: z.string() });
 const settingsSchema = z.object({
-  roles: z.object({ planner: rolePickSchema, designer: rolePickSchema, developer: rolePickSchema }),
+  roles: z.object({ developer: rolePickSchema }),
   models: z.array(z.string()),
   presets: z.array(z.string()),
   defaults: z.object({ model: z.string(), preset: z.string() })
@@ -173,6 +172,11 @@ const settingsSchema = z.object({
 export type AgentSettings = z.infer<typeof settingsSchema>;
 export type AgentRole = keyof AgentSettings['roles'];
 export type ApiIssue = z.infer<typeof issueSchema>;
+/** 이슈 목록과, 이번에 다 읽지 못한 저장소 */
+export interface IssueList {
+  issues: ApiIssue[];
+  failedRepos: string[];
+}
 export type CreatedIssue = z.infer<typeof createdIssueSchema>;
 export type KickoffQuestion = z.infer<typeof kickoffQuestionSchema>;
 export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
@@ -214,7 +218,8 @@ async function request<S extends z.ZodType>(path: string, schema: S, options?: R
   if (!response.ok) {
     // 서버가 보낸 detail 사유가 있으면 함께 보여 준다
     const detail = await response.json().then((b: { detail?: unknown }) => (typeof b.detail === 'string' ? b.detail : '')).catch(() => '');
-    throw new Error(`API 요청 실패: ${response.status} ${detail || response.statusText}`);
+    // 화면이 서버 사유만 골라 보일 수 있게 cause에도 담는다
+    throw new Error(`API 요청 실패: ${response.status} ${detail || response.statusText}`, { cause: detail });
   }
 
   const parsed = schema.safeParse(await response.json());
@@ -235,10 +240,25 @@ export const api = {
     return data.repos;
   },
 
-  /** 이슈 목록 조회 (대시보드용) */
-  async getIssues(): Promise<ApiIssue[]> {
-    const data = await request('/issues', z.object({ issues: z.array(issueSchema) }));
-    return data.issues;
+  /** 이슈 목록 조회 (대시보드용). 이슈 하나의 형식이 틀려도 나머지는 보이도록 하나씩 검증한다 */
+  async getIssues(): Promise<IssueList> {
+    const data = await request('/issues', issueListSchema);
+    const issues: ApiIssue[] = [];
+    const failed = new Set(data.failed_repos);
+    for (const raw of data.issues) {
+      const parsed = issueSchema.safeParse(raw);
+      if (parsed.success) {
+        issues.push(parsed.data);
+        continue;
+      }
+      console.error('형식이 맞지 않는 이슈를 건너뜁니다:', parsed.error.issues[0]?.message);
+      // 어느 저장소의 것인지 알면 다 읽지 못한 저장소로 알린다
+      const repo = z.object({ repo: z.string() }).safeParse(raw);
+      if (repo.success) failed.add(repo.data.repo);
+    }
+    // 하나도 맞지 않으면 응답 자체가 약속과 다른 것이다
+    if (data.issues.length > 0 && issues.length === 0) throw new Error('API 응답 형식 오류: /issues');
+    return { issues, failedRepos: [...failed] };
   },
 
   /** 이슈 진행 기록 (상세 창) */
@@ -247,9 +267,9 @@ export const api = {
     return request(`/issue-activity?${query}`, issueActivitySchema);
   },
 
-  /** 저장소 점검 (refresh=true면 서버 캐시를 무시하고 새로 점검) */
-  async getRepoHealth(refresh = false): Promise<RepoHealth> {
-    return request(`/repo-health${refresh ? '?refresh=true' : ''}`, repoHealthSchema);
+  /** 저장소 점검 결과 */
+  async getRepoHealth(): Promise<RepoHealth> {
+    return request('/repo-health', repoHealthSchema);
   },
 
   /** 비서용 서버 현황 조회 */

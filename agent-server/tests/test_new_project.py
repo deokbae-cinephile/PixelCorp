@@ -63,7 +63,7 @@ async def test_finish_onboarding_creates_next_then_starts_first_issue():
     from orchestrator import Orchestrator
 
     orch = Orchestrator()
-    orch.github = Mock()
+    orch.github = Mock(get_issue=Mock(return_value={"body": "", "labels": []}))
     orch.create_onboarding_issue = AsyncMock()
     orch.process_stage = AsyncMock()
 
@@ -172,15 +172,14 @@ def test_env_example_is_allowed_but_real_env_is_protected():
 def test_every_agent_reads_its_skill_file():
     """에이전트 지침은 skills/<이름>/SKILL.md의 지침 절에서 오고, 사람용 개요·머리말은 모델에게 보내지 않는다"""
     from agents.base import load_skill
-    from agents.planner import PlannerAgent
+    from agents.kickoff_agent import KickoffAgent
 
-    # v3.0.0: 에이전트는 기획자와 개발자 둘. 기획자 지침은 하는 일(질문·기획서·규칙 문답)마다 절이 따로 있다
-    texts = [load_skill("development")] + [load_skill("planner", section) for section in ("질문 지침", "기획서 지침", "규칙 문답 지침")]
+    # v2.0.0: 에이전트는 개발자 하나. 개발자 지침은 하는 일(개발·착수 질문·규칙 문답)마다 절이 따로 있다
+    texts = [load_skill("development", section) for section in ("지침", "착수 질문 지침", "규칙 문답 지침")]
     for text in texts:
         assert text.strip() and "## 개요" not in text and "description:" not in text
     # 질문은 객관식(JSON)으로만 하고, 물을 것이 없으면 NONE이라고 답하게 한다
-    assert "NONE" in PlannerAgent.ASK and "options" in PlannerAgent.ASK and "NONE" in PlannerAgent.RULES_ASK
-    assert "완료 기준" in PlannerAgent.PLAN
+    assert "NONE" in KickoffAgent.ASK and "options" in KickoffAgent.ASK and "NONE" in KickoffAgent.RULES_ASK
     assert "===FILE:" in load_skill("development")
 
 

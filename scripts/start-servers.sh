@@ -11,6 +11,21 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 # agent-server/.env에서 값 하나를 읽는다 (없으면 빈 값)
 env_value() { grep "^$1=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'"; }
+# 개발자 모델 이름: 설정 창에서 고른 값(settings.json)이 먼저고, 없으면 .env의 순서대로 (서버의 settings.model_for와 같은 순서)
+current_model() {
+  local file name value
+  file=$(env_value SETTINGS_FILE); [ -n "$file" ] || file="$PROJECT_DIR/agent-server/settings.json"
+  value=$(python3 -c 'import json, sys
+try:
+    model = json.load(open(sys.argv[1], encoding="utf-8"))["developer"]["model"]
+    print(model if isinstance(model, str) else "")
+except Exception:
+    pass' "$file" 2>/dev/null) || value=""
+  for name in DEVELOPMENT_MODEL AGENT_MODEL DEFAULT_MODEL; do
+    [ -n "$value" ] || value=$(env_value "$name")
+  done
+  printf '%s' "$value"
+}
 LOG_DIR="$PROJECT_DIR/logs"
 mkdir -p "$LOG_DIR"
 # 일부러 끈 표시: 있으면 watchdog.sh가 서버를 켜지 않는다 (일시정지 중 2분 만에 다시 켜져 작업이 돈 사고, 2026-12-23)
@@ -45,6 +60,10 @@ try:
 except Exception:
     sys.exit(1)
 cur, queued, fixing = d.get("current"), d.get("queued") or [], d.get("fixing") or []
+watching = d.get("deliveries") or []
+if watching:
+    # 막지는 않는다: 다시 켜면 복구 순찰이 이어 붙인다
+    print("  ℹ️  PR 감시·병합 뒤 처리 중(다시 켜면 이어 가요):", ", ".join(map(str, watching)))
 if not cur and not queued and not fixing:
     sys.exit(1)
 if cur:
@@ -112,7 +131,6 @@ case "${1:-start}" in
     START_FAILED=""
     # 127.0.0.1로만 연다: 외부(같은 Wi-Fi 등)는 직접 못 들어오고 같은 맥의 Caddy만 연결한다
     nohup venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 >> "$LOG_DIR/backend.log" 2>&1 &
-    echo $! > "$LOG_DIR/backend.pid"
 
     # 2. 프론트엔드 빌드 (정적 파일 서빙용)
     # 앱 이름(폴더 이름 또는 APP_NAME)이 바뀌었으면 그림과 실행 앱부터 새로 만든다 (그대로면 바로 넘어간다)
@@ -138,7 +156,6 @@ case "${1:-start}" in
     export PIXELCORP_DIST="$PROJECT_DIR/frontend/dist"
     echo "  → Caddy 시작 (포트 8080)..."
     caddy start --config "$PROJECT_DIR/scripts/Caddyfile" >> "$LOG_DIR/caddy.log" 2>&1 &
-    echo $! > "$LOG_DIR/caddy.pid"
 
     # 4. Tailscale Serve (포트 8080을 tailnet 안에서만 노출, 인터넷 공개 Funnel은 쓰지 않음)
     # Funnel은 주소만 알면 누구나 API를 쓸 수 있어 끈다 (2026-12-13 결정)
@@ -164,7 +181,8 @@ case "${1:-start}" in
     echo "✅ 모든 서버가 시작되었습니다."
     echo "  → http://127.0.0.1:8080/ (이 맥에서)"
     _ts_url=$(tailscale serve status 2>/dev/null | grep -o 'https://[^ ]*' | head -1)
-    [ -n "$_ts_url" ] && echo "  → $_ts_url/ (Tailscale에 로그인한 다른 기기에서)"
+    # 주소가 없을 때 [ ] && 로 쓰면 시작에 성공하고도 1로 끝난다
+    if [ -n "$_ts_url" ]; then echo "  → $_ts_url/ (Tailscale에 로그인한 다른 기기에서)"; fi
     ;;
 
   restart)
@@ -180,17 +198,12 @@ case "${1:-start}" in
     # 끄는 도중 watchdog이 응답 없음을 보고 다시 켜지 않게 먼저 남긴다
     touch "$STOPPED_MARK"
 
-    # PID 파일의 프로세스와, PID 파일에 없는 백엔드(포트 8000의 uvicorn main:app)를 끈다.
+    # 백엔드(포트 8000의 uvicorn main:app)를 명령줄로 찾아 끈다. 저장해 둔 번호로 끄면 재부팅 뒤 같은 번호를 쓰는 다른 프로그램을 끌 수 있다.
     # 종료 중에 걸린 서버(예: GitHub 한도 대기)가 남아 새 서버와 겹치지 않게, 10초 안에 안 꺼지면 강제로 끈다 (2026-12-22)
-    pids=""
-    for pidfile in "$LOG_DIR"/*.pid; do
-      if [ -f "$pidfile" ]; then
-        pids="$pids $(cat "$pidfile")"
-        rm -f "$pidfile"
-      fi
-    done
+    # 옛 버전이 남긴 번호 파일은 쓰지 않고 지운다
+    rm -f "$LOG_DIR/backend.pid" "$LOG_DIR/caddy.pid"
     # 포트 8000을 쓰는 다른 개발 서버는 건드리지 않게 이 서버(uvicorn main:app)만 고른다
-    pids="$pids $(pgrep -f "uvicorn main:app --host 127.0.0.1 --port 8000" | tr '\n' ' ')"
+    pids="$(pgrep -f "uvicorn main:app --host 127.0.0.1 --port 8000" | tr '\n' ' ')"
     for pid in $pids; do
       kill "$pid" 2>/dev/null || true
     done
@@ -239,9 +252,10 @@ case "${1:-start}" in
     # Docker와 개발 실행 이미지: 없으면 개발·디자인 기준 작성이 멈춘다 (서버의 시작 전 점검과 같은 항목)
     if docker info >/dev/null 2>&1; then
       echo "  ✅ Docker: 연결됨"
-      images=$(docker image ls --format '{{.Repository}}' 2>/dev/null)
-      for image in pixelcorp-agent pixelcorp-designer; do
-        if echo "$images" | grep -qx "$image"; then
+      # 태그까지 본다: 옛 버전 이미지만 있으면 개발이 멈춘다 (기본값은 agent_runner.py와 같다)
+      agent_image=$(env_value AGENT_IMAGE); designer_image=$(env_value DESIGNER_IMAGE)
+      for image in "${agent_image:-pixelcorp-agent:2.5.1-jdk21}" "${designer_image:-pixelcorp-designer:2.5.1-jdk21}"; do
+        if docker image inspect "$image" >/dev/null 2>&1; then
           echo "  ✅ 실행 이미지 $image: 있음"
         else
           echo "  ❌ 실행 이미지 $image: 없음 (개발이 멈춤)"
@@ -252,7 +266,7 @@ case "${1:-start}" in
     fi
 
     # 모델: 설정한 이름이 LM Studio가 아는 모델인지 (이름이 틀리면 에이전트가 시작하자마자 실패한다)
-    _model=$(env_value DEVELOPMENT_MODEL); [ -n "$_model" ] || _model=$(env_value DEFAULT_MODEL)
+    _model=$(current_model)
     _models=$(curl -s --max-time 5 http://127.0.0.1:1234/v1/models 2>/dev/null | python3 -c 'import json,sys
 try:
     print("\n".join(m["id"] for m in json.load(sys.stdin)["data"]))
@@ -268,7 +282,7 @@ except Exception:
       echo "  ❌ 모델 $_model: LM Studio에 없음. 쓸 수 있는 이름: $(printf '%s' "$_models" | tr '\n' ' ')"
     fi
 
-    # preset: 역할마다 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
+    # preset: 개발자가 쓸 preset이 LM Studio에 있는지 (없으면 서버가 싣지 않고 모델 기본 설정으로 보낸다)
     # 확인하지 못해도(가상환경 없음 등) 나머지 상태 확인은 이어 간다 (set -e로 멈추지 않게)
     if ! _missing=$(cd "$PROJECT_DIR/agent-server" && venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv()
 import settings
@@ -278,7 +292,7 @@ print(" ".join(sorted({settings.preset_for(r) for r in settings.ROLES if setting
       _missing=""
     fi
     if [ -n "$_missing" ]; then
-      echo "  ℹ️  preset $_missing: LM Studio에 없음 (모델 기본 설정으로 동작, 만드는 법은 docs/SETUP.md 1절)"
+      echo "  ℹ️  preset $_missing: LM Studio에 없음 (모델 기본 설정으로 동작, 만드는 법은 docs/SETUP.md 2절)"
     fi
 
     # Tailscale(선택): Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다

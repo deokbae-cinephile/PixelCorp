@@ -173,8 +173,8 @@ async def test_failed_task_does_not_stay_queued():
     assert orch.status()["queued"] == []
 
 
-def test_진행_기록에_최신_기획서_전문을_넣는다():
-    """상세 창에서 기획서를 바로 본다 (wavve-copy 뒤 대표 요청: GitHub에 가지 않고 확인)"""
+def test_진행_기록에는_기획서를_넣지_않는다():
+    """v2.0.0: 기획서는 없앴다 (옛 이슈에 남은 기획서도 상세 창에 내려주지 않는다)"""
     from datetime import datetime
     gh = GitHubClient()
     old = Mock(body="## 📋 기획서\n\n옛 기획", created_at=datetime(2026, 12, 14))
@@ -186,7 +186,8 @@ def test_진행_기록에_최신_기획서_전문을_넣는다():
     repo.get_issue.return_value.get_comments.return_value = [old, new, other]
     repo.get_pulls.return_value = []
     gh.client = Mock(get_repo=Mock(return_value=repo))
-    assert gh.issue_activity("o/r", 1)["plan"] == "### 목표\n검색 화면"
+    activity = gh.issue_activity("o/r", 1)
+    assert "plan" not in activity and "design_spec" not in activity
 
 
 def test_진행_기록에_디자인_QA_결과와_캡처_주소를_넣고_캡처를_내려준다(monkeypatch, tmp_path):

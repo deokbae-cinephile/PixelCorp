@@ -5,7 +5,8 @@ export interface WebSocketStatus {
   reconnectAttempts: number;
   maxReconnectAttempts: number;
   nextRetryDelay: number | null; // 다음 재시도까지 남은 시간 (ms), 연결됨이면 null
-  isReconnecting: boolean;      // 재연결 시도 중인지 여부
+  isReconnecting: boolean;      // 끊긴 뒤 다시 연결하는 중인지 (기다리는 동안과 시도하는 순간 모두)
+  gaveUp: boolean;              // 정해진 횟수를 모두 실패해 더 시도하지 않는지
 }
 
 export interface UseWebSocketReturn extends WebSocketStatus {
@@ -33,7 +34,8 @@ export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): U
     reconnectAttempts: 0,
     maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
     nextRetryDelay: null,
-    isReconnecting: false
+    isReconnecting: false,
+    gaveUp: false
   });
 
   const ws = useRef<WebSocket | null>(null);
@@ -66,7 +68,7 @@ export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): U
       clearInterval(countdownInterval.current);
       countdownInterval.current = null;
     }
-    setStatus(prev => ({ ...prev, nextRetryDelay: null, isReconnecting: false }));
+    setStatus(prev => ({ ...prev, nextRetryDelay: null }));
   }, []);
 
   const stopHeartbeat = useCallback(() => {
@@ -81,7 +83,7 @@ export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): U
     if (intentionalClose.current || reconnectTimeout.current) return;
     if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
       console.error('[ws] 최대 재연결 시도 횟수 초과');
-      setStatus(prev => ({ ...prev, isReconnecting: false, nextRetryDelay: null }));
+      setStatus(prev => ({ ...prev, isReconnecting: false, nextRetryDelay: null, gaveUp: true }));
       return;
     }
 
@@ -110,6 +112,7 @@ export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): U
     if (ws.current && (ws.current.readyState === WebSocket.OPEN || ws.current.readyState === WebSocket.CONNECTING)) return;
 
     intentionalClose.current = false;
+    setStatus(prev => (prev.gaveUp ? { ...prev, gaveUp: false } : prev));
     const socket = new WebSocket(wsUrl);
     ws.current = socket;
 
@@ -119,7 +122,8 @@ export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): U
         reconnectAttempts: 0,
         maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
         nextRetryDelay: null,
-        isReconnecting: false
+        isReconnecting: false,
+        gaveUp: false
       });
       reconnectAttempts.current = 0;
       stopCountdown();

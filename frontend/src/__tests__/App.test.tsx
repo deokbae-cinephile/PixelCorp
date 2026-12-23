@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { api, issueCache, type ApiIssue, type IssueList } from '../services/api';
 
 // 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
 vi.mock('../services/api', () => ({
@@ -10,7 +11,7 @@ vi.mock('../services/api', () => ({
   // 보관한 이슈 목록이 없는 첫 방문 상태로 둔다
   issueCache: { read: () => null, write: vi.fn() },
   api: {
-    getIssues: vi.fn().mockResolvedValue([]),
+    getIssues: vi.fn().mockResolvedValue({ issues: [], failedRepos: [] }),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
     getRepoHealth: vi.fn().mockResolvedValue({
       checked_at: '2026-12-15T01:00:00Z',
@@ -24,8 +25,9 @@ vi.mock('../services/api', () => ({
     }),
     getRepos: vi.fn().mockResolvedValue([]),
     getKickoffQuestions: vi.fn().mockResolvedValue([]),
+    getIssueActivity: vi.fn().mockResolvedValue({ comments: [], pulls: [] }),
     getSettings: vi.fn().mockResolvedValue({
-      roles: { planner: { model: 'q', preset: 'p' }, designer: { model: 'q', preset: 'p' }, developer: { model: 'q', preset: 'p' } },
+      roles: { developer: { model: 'q', preset: 'p' } },
       models: ['q'], presets: ['p'], defaults: { model: 'q', preset: 'p' }
     }),
     createIssue: vi.fn(),
@@ -37,7 +39,7 @@ describe('App', () => {
   it('헤더에 로고가 표시된다', () => {
     render(<App />);
     // 로고는 앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)을 그대로 보인다
-    expect(screen.getByText(__APP_NAME__)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: __APP_NAME__ })).toBeInTheDocument();
     expect(__APP_NAME__).not.toBe('');
   });
 
@@ -47,14 +49,13 @@ describe('App', () => {
   });
 
   it('처음 불러오는 동안에는 헤더 아래 전체에 불러오는 중 화면만 보인다 (현황판이 0건처럼 보이지 않게)', async () => {
-    const { api } = await import('../services/api');
-    let finish: (v: never[]) => void = () => {};
+    let finish: (v: IssueList) => void = () => {};
     vi.mocked(api.getIssues).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     render(<App />);
     // 읽는 중임을 화면 읽기 프로그램에도 알린다
     expect(screen.getByText('대시보드를 불러오는 중...').closest('[role="status"]')).not.toBeNull();
     expect(screen.queryByLabelText('현황판')).not.toBeInTheDocument();
-    await act(async () => finish([]));
+    await act(async () => finish({ issues: [], failedRepos: [] }));
     expect(await screen.findByLabelText('현황판')).toBeInTheDocument();
   });
 
@@ -95,7 +96,6 @@ describe('App', () => {
 
 describe('App 당겨서 새로고침', () => {
   it('맨 위에서 아래로 당겼다 놓으면 이슈 목록을 다시 읽는다', async () => {
-    const { api } = await import('../services/api');
     render(<App />);
     await vi.waitFor(() => expect(api.getIssues).toHaveBeenCalled());
     const before = vi.mocked(api.getIssues).mock.calls.length;
@@ -132,5 +132,76 @@ describe('App 당겨서 새로고침', () => {
     expect(screen.getByText('당겨서 새로고침')).toBe(indicator);
     expect(content.style.transform).toBe('translate3d(0px, 30px, 0px)');
     await touch('touchend', 70);
+  });
+});
+
+const issue = (id: number, stage: string, repo = 'o/movie'): ApiIssue => ({ id, title: `작업 ${id}`, stage, repo, labels: [], priority: '보통' });
+// 현황판의 칸 이름은 "착수 1, …"처럼 개수를 담는다
+const countOf = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name} \\d+,`) }).getAttribute('aria-label')?.match(/\d+/)?.[0];
+const wsMessage = (detail: unknown) => act(() => { window.dispatchEvent(new CustomEvent('ws-message', { detail })); });
+
+describe('App 이슈 목록을 읽지 못했을 때', () => {
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('보여 줄 목록이 없으면 빈 보드 대신 실패를 알리고, 다시 시도하면 보드를 보인다', async () => {
+    vi.mocked(api.getIssues).mockRejectedValueOnce(new Error('500'));
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('이슈 목록을 불러오지 못했습니다');
+    expect(screen.queryByText('이슈가 없습니다')).not.toBeInTheDocument();
+    vi.mocked(api.getIssues).mockResolvedValueOnce({ issues: [issue(1, 'qa')], failedRepos: [] });
+    await userEvent.setup().click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByRole('button', { name: /^QA 1,/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('보관한 목록이 있으면 그대로 보이면서 실패를 알린다', async () => {
+    vi.spyOn(issueCache, 'read').mockReturnValue([issue(1, 'development')]);
+    vi.mocked(api.getIssues).mockRejectedValueOnce(new Error('500'));
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('이슈 목록을 불러오지 못했습니다');
+    expect(countOf('개발')).toBe('1');
+  });
+
+  it('일부 저장소만 읽지 못하면 그 저장소의 보관한 카드를 남기고 알린다', async () => {
+    vi.spyOn(issueCache, 'read').mockReturnValue([issue(1, 'development'), issue(2, 'pending', 'o/shop')]);
+    vi.mocked(api.getIssues).mockResolvedValueOnce({ issues: [issue(1, 'qa')], failedRepos: ['o/shop'] });
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('shop의 이슈를 다 읽지 못해');
+    expect(countOf('QA')).toBe('1');
+    expect(countOf('대기')).toBe('1');
+    // 다음에 열 때도 그 카드가 남아 있게 합친 목록을 보관한다
+    expect(vi.mocked(issueCache.write).mock.lastCall?.[0].map(i => i.id)).toEqual([1, 2]);
+  });
+});
+
+describe('App 실시간 갱신', () => {
+  it('늦게 온 옛 목록이 새 목록을 덮지 않는다', async () => {
+    const waiting: Array<(v: IssueList) => void> = [];
+    vi.mocked(api.getIssues).mockResolvedValueOnce({ issues: [issue(1, 'kickoff')], failedRepos: [] });
+    render(<App />);
+    expect(await screen.findByRole('button', { name: /^착수 1,/ })).toBeInTheDocument();
+    vi.mocked(api.getIssues).mockImplementation(() => new Promise(resolve => waiting.push(resolve)));
+    wsMessage({ type: 'agent_finished', issue: 1, repo: 'o/movie' });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    wsMessage({ type: 'issue_updated', issue_id: 1, repo: 'o/movie', new_stage: 'qa' });
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    await act(async () => waiting[1]({ issues: [issue(1, 'qa')], failedRepos: [] }));
+    await act(async () => waiting[0]({ issues: [issue(1, 'kickoff')], failedRepos: [] }));
+    expect(countOf('QA')).toBe('1');
+    expect(countOf('착수')).toBe('0');
+    vi.mocked(api.getIssues).mockResolvedValue({ issues: [], failedRepos: [] });
+  });
+
+  it('탭으로 돌아오면 이슈 목록과 착수 질문을 다시 읽는다', async () => {
+    render(<App />);
+    await screen.findByLabelText('현황판');
+    vi.mocked(api.getIssues).mockClear();
+    vi.mocked(api.getKickoffQuestions).mockClear();
+    vi.mocked(api.getKickoffQuestions).mockResolvedValue([{ repo: 'o/movie', issue_number: 2, questions: [{ question: '색은?', options: ['a', 'b'], recommended: 0 }] }]);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(api.getIssues).toHaveBeenCalled();
+    expect(within(await screen.findByRole('region', { name: '착수 질문' })).getByRole('radio', { name: /^a/ })).toBeInTheDocument();
+    vi.mocked(api.getKickoffQuestions).mockResolvedValue([]);
   });
 });

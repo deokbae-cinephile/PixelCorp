@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { KickoffPanel } from '../components/KickoffPanel';
 import { api, type PendingQuestion } from '../services/api';
@@ -34,7 +34,7 @@ describe('KickoffPanel (착수 질문)', () => {
     expect(screen.queryByRole('region', { name: '착수 질문' })).not.toBeInTheDocument();
   });
 
-  it('질문마다 보기를 라디오로 보여 주고 기획자 추천을 미리 골라 둔다', async () => {
+  it('질문마다 보기를 라디오로 보여 주고 개발자 추천을 미리 골라 둔다', async () => {
     render(<KickoffPanel onOpenIssue={vi.fn()} />);
     const first = await screen.findByRole('group', { name: '1. 목록을 어떻게 나눌까요?' });
     expect(within(first).getByRole('radio', { name: /더 보기 버튼/ })).toBeChecked();
@@ -94,5 +94,47 @@ describe('KickoffPanel (착수 질문)', () => {
     render(<KickoffPanel onOpenIssue={onOpenIssue} />);
     await userEvent.click(await screen.findByRole('button', { name: '이슈 CineHouse#12' }));
     expect(onOpenIssue).toHaveBeenCalledWith('deokbae-cinephile/CineHouse', 12);
+  });
+});
+
+describe('KickoffPanel 다시 읽기와 안내', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getKickoffQuestions).mockResolvedValue([item]);
+  });
+
+  it('다른 화면에서 이미 답한 질문이면 목록을 다시 읽어 거두고 그렇다고 알린다', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    vi.mocked(api.answerKickoff).mockRejectedValueOnce(new Error('409'));
+    render(<KickoffPanel onOpenIssue={vi.fn()} />);
+    const send = await screen.findByRole('button', { name: '답변 보내기' });
+    vi.mocked(api.getKickoffQuestions).mockResolvedValue([]);
+    await userEvent.click(send);
+    expect(await screen.findByRole('status')).toHaveTextContent('CineHouse#12의 질문은 이미 답했거나 거둔 질문입니다');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('답을 보내지 못했고 질문이 남아 있으면 다시 시도하라고 알린다', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    vi.mocked(api.answerKickoff).mockRejectedValueOnce(new Error('502'));
+    render(<KickoffPanel onOpenIssue={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: '답변 보내기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('답을 보내지 못했습니다');
+    expect(screen.getByRole('button', { name: '답변 보내기' })).toBeEnabled();
+  });
+
+  it('답한 뒤 안내는 잠깐만 보이고, 기다리는 질문이 없으면 패널이 사라진다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<KickoffPanel onOpenIssue={vi.fn()} />);
+      const send = await screen.findByRole('button', { name: '답변 보내기' });
+      vi.mocked(api.getKickoffQuestions).mockResolvedValue([]);
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(send);
+      expect(await screen.findByRole('status')).toHaveTextContent('답했습니다');
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(screen.queryByRole('region', { name: '착수 질문' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -31,8 +31,6 @@ async function mockApi(page: Page) {
       case '/api/settings':
         return json({
           roles: {
-            planner: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' },
-            designer: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' },
             developer: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' }
           },
           models: ['qwen4-35b-a3b-mlx', 'gemma-4-26b'],
@@ -63,10 +61,10 @@ test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진�
   // 제목은 앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)
   await expect(page).toHaveTitle(appName());
   const board = page.getByRole('region', { name: '대시보드' });
-  for (const name of ['대기', '기획', '디자인', '개발', '종료']) {
+  for (const name of ['대기', '착수', '개발', 'QA', '종료']) {
     await expect(board.getByText(name, { exact: true }).first()).toBeVisible();
   }
-  await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).click();
+  await page.getByRole('button', { name: '이슈 movie#1 상세보기' }).click();
   const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
   await expect(dialog.getByRole('link', { name: 'PR #9' })).toBeVisible();
   // 소요 시간: 진행 중이면 지금까지의 경과를 단계별로 보인다
@@ -77,7 +75,7 @@ test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진�
 });
 
 test('착수 질문에 보기를 골라 답하면 패널이 사라진다', async ({ page }) => {
-  // 기획자가 질문 하나를 보낸 상태. 답을 보내면 목록이 비워진다
+  // 개발자가 질문 하나를 보낸 상태. 답을 보내면 목록이 비워진다
   let answered: unknown = null;
   const question = { question: '목록을 어떻게 나눌까요?', options: ['페이지 번호', '더 보기 버튼'], recommended: 0 };
   await page.route('**/api/kickoff/questions', route =>
@@ -91,7 +89,7 @@ test('착수 질문에 보기를 골라 답하면 패널이 사라진다', async
 
   const panel = page.getByRole('region', { name: '착수 질문' });
   const group = panel.getByRole('group', { name: '1. 목록을 어떻게 나눌까요?' });
-  // 기획자 추천이 미리 골라져 있다
+  // 개발자 추천이 미리 골라져 있다
   await expect(group.getByRole('radio', { name: /페이지 번호/ })).toBeChecked();
   await group.getByRole('radio', { name: /더 보기 버튼/ }).check();
   await panel.getByRole('button', { name: '답변 보내기' }).click();
@@ -121,7 +119,7 @@ test('비서를 누르면 알림이 열리고 Escape로 닫힌다', async ({ pag
 
 test('탭 없이 한 화면이고, 현황판의 단계를 누르면 보드의 그 칸으로 이동한다', async ({ page }) => {
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await page.getByRole('button', { name: /^종료 1건/ }).click();
+  await page.getByRole('button', { name: /^종료 1,/ }).click();
   await expect(page.locator('#stage-closed')).toBeFocused();
 });
 
@@ -135,14 +133,14 @@ test('비서의 점검 알림에서 바로 이슈를 등록한다', async ({ pag
   await expect(panel.getByText('등록됨 movie#3')).toBeVisible();
 });
 
-test('비서 아래 설정에서 역할별 모델과 preset을 고른다', async ({ page }) => {
+test('비서 아래 설정에서 개발자의 모델과 preset을 고른다', async ({ page }) => {
   await page.getByRole('button', { name: '설정' }).click();
   const dialog = page.getByRole('dialog', { name: '설정' });
-  await expect(dialog.getByRole('group', { name: '디자이너' })).toBeVisible();
-  await dialog.getByLabel('Preset').nth(1).selectOption('Gemma 4');
+  await expect(dialog.getByRole('group', { name: '개발자' })).toBeVisible();
+  await dialog.getByLabel('Preset').selectOption('Gemma 4');
   const request = page.waitForRequest(r => r.url().endsWith('/api/settings') && r.method() === 'PUT');
   await dialog.getByRole('button', { name: '저장' }).click();
-  expect((await request).postDataJSON().roles.designer.preset).toBe('Gemma 4');
+  expect((await request).postDataJSON().roles.developer.preset).toBe('Gemma 4');
 });
 
 
@@ -170,7 +168,7 @@ test.describe('모바일', () => {
   });
 
   test('뒤로가기 버튼을 누르면 열린 상세 창만 닫히고 페이지는 그대로다', async ({ page }) => {
-    await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).tap();
+    await page.getByRole('button', { name: '이슈 movie#1 상세보기' }).tap();
     const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
     await expect(dialog).toBeVisible();
 

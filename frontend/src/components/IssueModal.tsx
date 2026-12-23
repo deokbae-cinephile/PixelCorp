@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type IssuePriority, type ProjectForm, type RepoInfo } from '../services/api';
 import { NewProjectFields } from './NewProjectFields';
-import { ProjectRegisterForm } from './ProjectRegisterForm';
+import { ProjectRegisterForm, type ProjectDraft } from './ProjectRegisterForm';
 import { EMPTY_PROJECT, missingChoices } from '../services/projectForm';
 
 interface IssueModalProps {
@@ -15,12 +15,16 @@ const KINDS = [
   { id: 'issue', label: '이슈' },
   { id: 'project', label: '레파지토리' }
 ] as const;
+const EMPTY_DRAFT: ProjectDraft = { name: '', isPrivate: false, project: EMPTY_PROJECT, extraStack: '' };
 type Kind = (typeof KINDS)[number]['id'];
 
 export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [kind, setKind] = useState<Kind>('issue');
   const tabRefs = useRef<Record<Kind, HTMLButtonElement | null>>({ issue: null, project: null });
-  const [repos, setRepos] = useState<RepoInfo[]>([]);
+  // null이면 아직 읽는 중
+  const [loadedRepos, setRepos] = useState<RepoInfo[] | null>(null);
+  const repos = loadedRepos ?? [];
+  const [projectDraft, setProjectDraft] = useState(EMPTY_DRAFT);
   const [repo, setRepo] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -48,6 +52,11 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       console.error('저장소 목록 로딩 실패:', err);
       setRepoError('저장소 목록을 불러오지 못했습니다. 닫았다가 다시 열어 주세요.');
     });
+  }, [isOpen]);
+
+  // 닫을 때 지난 등록 실패 안내를 지운다 (다시 열었을 때 남아 있지 않게. 적던 값은 남긴다)
+  useEffect(() => {
+    if (isOpen) return () => setError(null);
   }, [isOpen]);
 
   // 포커스 이동·가두기·Escape·복귀는 공용 훅이 맡는다
@@ -178,7 +187,15 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
         {kind === 'project' ? (
           <div role="tabpanel" id="register-panel-project" aria-labelledby="register-tab-project">
-            <ProjectRegisterForm onCancel={onClose} onCreated={() => onClose()} />
+            <ProjectRegisterForm
+              draft={projectDraft}
+              onDraftChange={setProjectDraft}
+              onCancel={onClose}
+              onCreated={() => {
+                setProjectDraft(EMPTY_DRAFT);
+                onClose();
+              }}
+            />
           </div>
         ) : (
         <div role="tabpanel" id="register-panel-issue" aria-labelledby="register-tab-issue">
@@ -197,7 +214,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
                 required
                 aria-describedby={repoError ? 'issue-repo-error' : undefined}
               >
-                {repos.length === 0 && <option value="">{repoError ? '불러오기 실패' : '저장소를 불러오는 중...'}</option>}
+                {repos.length === 0 && <option value="">{repoError ? '불러오기 실패' : loadedRepos ? '저장소가 없습니다' : '저장소를 불러오는 중...'}</option>}
                 {repos.map((r) => (
                   <option key={r.full_name} value={r.full_name}>
                     {r.name}

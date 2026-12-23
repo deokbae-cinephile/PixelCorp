@@ -18,9 +18,11 @@ PROTECTED_PATHS: List[str] = [
     "**/.env",
     "**/.env.*",
     "secrets/**",
+    "**/secrets/**",
     "credentials/**",
-    "**/*.pem",
-    "**/*.key",
+    # fnmatch의 *는 /도 포함해 맨 위와 하위 폴더를 모두 막는다
+    "*.pem",
+    "*.key",
     ".github/workflows/shell.yml",
     # 서버 실행·노출 설정 (127.0.0.1 바인딩, tailnet 전용)은 에이전트가 바꾸지 못하게 한다
     "scripts/start-servers.sh",
@@ -30,6 +32,8 @@ PROTECTED_PATHS: List[str] = [
     # 서버가 잠금 파일을 맞출 때 패키지 매니저가 읽어 실행할 수 있는 설정 (모델이 서버에서 코드를 돌리지 못하게)
     ".pnpmfile.*",
     "**/.pnpmfile.*",
+    ".npmrc",
+    "**/.npmrc",
     ".yarnrc",
     ".yarnrc.yml",
     "**/.yarnrc",

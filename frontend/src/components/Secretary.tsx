@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, type ApiIssue, type RepoHealth, type ServerStatus } from '../services/api';
-import { secretaryAlerts, type AlertFinding, type AlertTarget } from '../services/secretary';
+import { idleIssues, idleKey, secretaryAlerts, type AlertFinding, type AlertTarget } from '../services/secretary';
 import { findingIssueDraft, findingKey, LEVEL_PRIORITY } from '../services/inspection';
 import { issueRef } from '../services/format';
 import secretaryImage from '../assets/secretary.png';
@@ -8,6 +8,8 @@ import { useBackToClose } from '../hooks/useBackToClose';
 
 // 서버 현황을 다시 읽는 주기 (실시간 알림이 오면 그때도 바로 읽는다)
 const STATUS_POLL_MS = 30_000;
+// 이만큼 지난 다음 조회에서도 처리 중인 작업이 없어야 병목으로 본다 (알림이 몰려 바로 이어서 읽은 것은 두 번으로 세지 않는다)
+const IDLE_CONFIRM_MS = 10_000;
 
 interface SecretaryProps {
   issues: ApiIssue[];
@@ -28,8 +30,15 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
   const [status, setStatus] = useState<ServerStatus | null>(null);
   // 저장소 점검 결과 (서버가 5분 동안 함께 쓰므로 30초마다 읽어도 GitHub 호출은 늘지 않는다)
   const [health, setHealth] = useState<RepoHealth | null>(null);
-  // 기획자의 착수 질문에 답을 기다리는 이슈 (긴급 알림으로 보인다)
+  // 개발자의 착수 질문에 답을 기다리는 이슈 (긴급 알림으로 보인다)
   const [waiting, setWaiting] = useState<Array<{ repo: string; id: number }>>([]);
+  // 처리 중인 작업이 없는 것으로 처음 보인 시각 (idleKey → ms). 다시 처리 중이 되거나 칸을 옮기면 지운다
+  const [idleSince, setIdleSince] = useState<Record<string, number>>({});
+  // 조회가 끝났을 때의 이슈 목록 (조회 함수는 처음 한 번만 만들어지므로 ref로 읽는다)
+  const issuesRef = useRef(issues);
+  useEffect(() => {
+    issuesRef.current = issues;
+  }, [issues]);
   const [statusFailed, setStatusFailed] = useState(false);
   const [open, setOpen] = useState(false);
   // 알림 목록도 팝업이라 뒤로가기(모바일 뒤로가기 버튼 포함)로 닫는다
@@ -44,27 +53,25 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      try {
-        const data = await api.getStatus();
-        if (cancelled) return;
+      // 현황과 질문은 함께 읽는다: 따로 읽으면 답을 기다리는 이슈가 잠깐 멈춘 것으로 보인다. 질문을 못 읽어도 나머지는 알린다
+      const [data, questions] = await Promise.all([api.getStatus().catch(() => null), api.getKickoffQuestions().catch(() => null)]);
+      if (cancelled) return;
+      const at = Date.now();
+      const asked = questions?.map(q => ({ repo: q.repo, id: q.issue_number }));
+      if (asked) setWaiting(asked);
+      setStatusFailed(data === null);
+      setNow(at);
+      if (data) {
         setStatus(data);
-        setStatusFailed(false);
-      } catch {
-        if (!cancelled) setStatusFailed(true);
+        const idle = idleIssues(issuesRef.current, data, asked ?? []).map(idleKey);
+        setIdleSince(prev => Object.fromEntries(idle.map(key => [key, prev[key] ?? at])));
       }
-      if (!cancelled) setNow(Date.now());
       // 점검 실패는 비서의 다른 알림을 막지 않도록 조용히 넘긴다
       try {
         const h = await api.getRepoHealth();
         if (!cancelled) setHealth(h);
       } catch {
         // 점검 결과 없이 나머지 알림만 보인다
-      }
-      try {
-        const questions = await api.getKickoffQuestions();
-        if (!cancelled) setWaiting(questions.map(q => ({ repo: q.repo, id: q.issue_number })));
-      } catch {
-        // 질문 목록 없이 나머지 알림만 보인다
       }
     };
     void load();
@@ -100,7 +107,8 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
-  const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now, health, waiting });
+  const confirmedIdle = new Set(Object.keys(idleSince).filter(key => now - idleSince[key] >= IDLE_CONFIRM_MS));
+  const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now, health, waiting, confirmedIdle });
 
   // 알림을 누르면 패널을 닫고 해당 위치로 이동한다
   const go = (target: AlertTarget) => {
@@ -221,7 +229,7 @@ export function Secretary({ issues, wsDown, onNavigate, onOpenSettings }: Secret
         )}
       </button>
 
-      {/* 비서 바로 아래 설정 버튼 (기획자·디자이너·개발자의 모델·preset) */}
+      {/* 비서 바로 아래 설정 버튼 (개발자의 모델·preset) */}
       <button
         type="button"
         onClick={onOpenSettings}

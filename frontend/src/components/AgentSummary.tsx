@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ApiIssue } from '../services/api';
 import { stageAnchor } from '../services/format';
-import { BOARD_STAGES, STAGE_NAMES, boardStage } from '../services/stages';
+import { BOARD_STAGES, STAGE_NAMES } from '../services/stages';
 
 interface AgentSummaryProps {
   issues: ApiIssue[];
@@ -9,14 +9,12 @@ interface AgentSummaryProps {
   onSelect: (anchor: string) => void;
 }
 
-/** 단계별 이슈 수를 보여 주는 현황판: 대기 · 기획 · 디자인 · 개발 · 종료 다섯 칸 (모바일에서도 한 줄) */
+/** 단계별 이슈 수를 보여 주는 현황판: 대기 · 착수 · 개발 · QA · 종료 다섯 칸 (모바일에서도 한 줄) */
 export function AgentSummary({ issues, onSelect }: AgentSummaryProps) {
   const counts = useMemo(() => {
     const result: Record<string, number> = Object.fromEntries(BOARD_STAGES.map(s => [s, 0]));
-    // PR 감시 중(qa)인 이슈는 개발 칸에 센다
     for (const issue of issues) {
-      const stage = boardStage(issue.stage);
-      if (stage in result) result[stage] += 1;
+      if (issue.stage in result) result[issue.stage] += 1;
     }
     return result;
   }, [issues]);
@@ -31,10 +29,11 @@ export function AgentSummary({ issues, onSelect }: AgentSummaryProps) {
               type="button"
               key={stage}
               onClick={() => onSelect(stageAnchor(stage))}
-              aria-label={`${STAGE_NAMES[stage]} ${counts[stage]}건, 보드의 ${STAGE_NAMES[stage]} 칸으로 이동`}
+              // 보이는 글자(대기 1, 사이 빈칸 포함)를 그대로 담는다: "1건"처럼 붙이면 음성 명령이 이름을 찾지 못한다 (WCAG 2.5.3)
+              aria-label={`${STAGE_NAMES[stage]} ${counts[stage]}, 보드의 ${STAGE_NAMES[stage]} 칸으로 이동`}
               className="min-h-[44px] min-w-0 border-2 border-crt-line px-1 py-2 sm:p-3 text-center hover:bg-crt-line/20"
             >
-              <span className="block text-xs sm:text-sm text-crt-dim mb-0.5 sm:mb-1 whitespace-nowrap">{STAGE_NAMES[stage]}</span>
+              <span className="block text-xs sm:text-sm text-crt-dim mb-0.5 sm:mb-1 whitespace-nowrap">{STAGE_NAMES[stage]}</span>{' '}
               <span className="block text-base sm:text-lg font-bold text-crt-fg">{counts[stage] === 0 ? '-' : counts[stage]}</span>
             </button>
           ))}
@@ -43,5 +42,3 @@ export function AgentSummary({ issues, onSelect }: AgentSummaryProps) {
     </section>
   );
 }
-
-export default AgentSummary;

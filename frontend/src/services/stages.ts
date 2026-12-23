@@ -1,25 +1,21 @@
-// 이슈 단계(stage/* 라벨)의 화면 이름 (v4.0.0: 대기 → 기획 → 디자인 → 개발 → 종료).
-// 라벨 kickoff는 기획, qa는 개발 안의 PR 감시라 화면에서는 개발로 부른다(라벨 이름은 기존 저장소 호환을 위해 그대로)
+// 이슈 단계(stage/* 라벨)의 화면 이름 (대기 → 착수 → 개발 → QA → 종료).
+// 착수는 개발자가 이슈를 보고 대표에게 묻는 단계, QA는 PR을 올린 뒤 CI·리뷰·디자인 QA를 보고 고치는 단계다
 export const STAGE_NAMES: Record<string, string> = {
   pending: '대기',
-  kickoff: '기획',
-  design: '디자인',
+  kickoff: '착수',
   development: '개발',
-  qa: '개발',
+  qa: 'QA',
   closed: '종료'
 };
 
-// 보드·현황판의 칸 순서 (PR 감시 중인 qa 이슈는 개발 칸에 놓는다)
-export const BOARD_STAGES = ['pending', 'kickoff', 'design', 'development', 'closed'] as const;
-
-/** 이 단계의 이슈가 놓이는 칸 (qa → development) */
-export const boardStage = (stage: string): string => (stage === 'qa' ? 'development' : stage);
+// 보드·현황판의 칸 순서
+export const BOARD_STAGES = ['pending', 'kickoff', 'development', 'qa', 'closed'] as const;
 
 // 에이전트·서버가 처리하는 단계 (이 칸에 있는데 실행·대기·PR 감시 어디에도 없으면 멈춘 것)
-export const AGENT_STAGES = new Set(['kickoff', 'design', 'development', 'qa']);
+export const AGENT_STAGES = new Set(['kickoff', 'development', 'qa']);
 
-// 없앤 단계 라벨이 남은 이슈를 보일 칸 (옛 기획 및 디자인 → 착수, 옛 배포 → QA. 서버가 처리할 때 라벨도 옮긴다)
-const LEGACY_STAGES: Record<string, string> = { planning: 'kickoff', deploy: 'qa' };
+// 없앤 단계 라벨이 남은 이슈를 보일 칸 (옛 기획 및 디자인 → 착수, 옛 디자인 → 개발, 옛 배포 → QA. 서버가 처리할 때 라벨도 옮긴다)
+const LEGACY_STAGES: Record<string, string> = { planning: 'kickoff', design: 'development', deploy: 'qa' };
 
 /** 화면에서 쓸 단계 id (소문자, 옛 단계는 지금 단계로, 모르는 값은 대기) */
 export function normalizeStage(stage?: string | null): string {

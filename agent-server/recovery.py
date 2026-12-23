@@ -3,19 +3,23 @@
 """
 
 import asyncio
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import onboarding
 import project_flow
 import mac_notify
 from logger import get_logger
 from task_types import (
-    has_header,
-    AUTO_QA_STARTED, DEPLOYED_HEADER, HOLD_NOTE, LEGACY_STAGES, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
-    RECOVERY_INTERVAL_SECONDS, RECOVERY_START_DELAY_SECONDS, STOPPED_LABEL, Stage, Task,
+    HOLD_LABEL, MAX_RECOVERY_ATTEMPTS, MERGED_HEADER, PRIORITY_ORDER, QNA_SKIPPED_HEADER, RECOVERY_GIVE_UP_HEADER,
+    RECOVERY_INTERVAL_SECONDS, RECOVERY_START_DELAY_SECONDS, STAGE_NAMES, STOPPED_LABEL, Stage, Task, has_header, stage_of,
 )
 
 logger = get_logger("orchestrator")
+
+
+def _priority(issue: Dict[str, Any]) -> int:
+    label = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("priority/")), "보통")
+    return PRIORITY_ORDER.get(label, PRIORITY_ORDER["보통"])
 
 
 class RecoveryMixin:
@@ -47,13 +51,14 @@ class RecoveryMixin:
 
         - QA: 열린 에이전트 PR이 있으면 PR 감시를 다시 붙이고, 병합까지 끝났으면 병합 뒤 처리로, 둘 다 아니면 개발로 되돌린다
         - 개발: 열린 에이전트 PR이 이미 있으면 stage/qa로 옮겨 감시를 붙이고, 없으면 개발을 다시 시작
-        - 기획: 대표의 답을 기다리는 이슈는 건드리지 않고, 그 밖에는 기획을 다시 시작
-        - 대기: 기획으로 보낸다. 대표가 직접 옮겨 보류한 이슈, 온보딩이 끝나길 기다리는 첫 이슈, 차례가 안 온 작업은 건드리지 않는다
+        - 착수: 대표의 답을 기다리는 이슈는 건드리지 않고, 그 밖에는 착수를 다시 시작
+        - 대기: 착수(ROADMAP 작업은 개발)로 보낸다. 대표가 직접 옮겨 보류한 이슈, 온보딩이 끝나길 기다리는 첫 이슈, 차례가 안 온 작업은 건드리지 않는다
+        - 종료 라벨인데 열려 있는 이슈: 닫고 다음 차례를 시작한다
         - 옛 라벨(기획 및 디자인·배포): 지금 단계로 옮긴다
+        PR 감시를 먼저 모두 붙이고 나머지를 중요도 높음·번호순으로 줄 세운다 (뒤 이슈의 개발이 앞 PR의 감시보다 먼저 시작되지 않게).
         - 멈춤 라벨이 붙은 이슈는 대표가 카드를 옮길 때까지 다시 시작하지 않는다
         LLM이 필요한 단계는 LM Studio가 응답할 때만 다시 시작하고, 같은 단계는 MAX_RECOVERY_ATTEMPTS번까지만 자동으로 다시 한다.
         """
-        from approval import get_approval_queue
         from health import check_llm_connection
 
         llm_ok = (await asyncio.to_thread(check_llm_connection)).get("status") == "healthy"
@@ -69,54 +74,29 @@ class RecoveryMixin:
             waiting = {onboarding.parent_of(i.get("body")) for i in issues if onboarding.step_of(i.get("body"))}
             # ROADMAP 작업 이슈는 앞 차례가 끝날 때까지 기다린다 (한 번에 하나씩)
             waiting |= project_flow.waiting_items(issues)
+            rest = []
             for issue in issues:
-                number = issue["number"]
-                labels = issue.get("labels", [])
-                stage = next((l.split("/", 1)[1] for l in labels if l.startswith("stage/")), "pending")
-                # 옛 라벨은 지금 단계로 보고 판단한다 (라벨 자체는 process_stage가 옮긴다)
-                now = LEGACY_STAGES.get(stage, stage)
-                if stage == "closed" or self._is_active(repo, number):
+                try:
+                    done = await self._recover_pull(repo, issue, waiting)
+                except Exception as e:
+                    # 이슈 하나를 읽지 못해도 나머지는 이어 간다
+                    logger.warning(f"복구 순찰: 이슈 확인 실패 ({repo}#{issue.get('number')}, 다음 주기에 다시): {e}")
                     continue
-                # 멈춘 이슈는 대표가 카드를 옮길 때까지 그대로 둔다
-                if STOPPED_LABEL in labels:
-                    continue
-                if now == "kickoff":
-                    # 대표의 답을 기다리는 이슈는 다시 시작하지 않는다
-                    asked = get_approval_queue().get_approval_status(number, "kickoff", repo)
-                    if asked and asked.get("status") == "pending":
+                if done is None:
+                    rest.append(issue)
+                elif done:
+                    restarted.append(done)
+            for issue in sorted(rest, key=lambda i: (_priority(i), i["number"])):
+                number, now = issue["number"], stage_of(issue) or "pending"
+                try:
+                    if not llm_ok or await self._held(repo, issue, number):
                         continue
-                # 차례가 안 온 작업은 건너뛴다 (앞 작업이 끝나야 시작)
-                if now in ("pending", "kickoff", "design", "development") and number in waiting:
-                    continue
-                if now in ("development", "qa"):
-                    pr = await asyncio.to_thread(self.github.open_agent_pull, repo, number)
-                    if pr:
-                        # PR 감시는 LLM 없이도 CI를 기다릴 수 있으므로 바로 다시 붙인다 (QA 칸이 아니면 QA로 옮긴다)
-                        if self._take_attempt(repo, number, "delivery"):
-                            if stage != "qa":
-                                await asyncio.to_thread(self.github.replace_label_group, repo, number, "stage/", "stage/qa")
-                                await self._broadcast_stage(number, repo, "qa")
-                            self._resume_delivery(repo, number, pr)
-                            restarted.append(f"{repo}#{number}:delivery")
-                        continue
-                    comments = await asyncio.to_thread(self.github.get_comments, repo, issue["number"])
-                    last = comments[-1].get("body", "") if comments else ""
-                    if has_header(last, DEPLOYED_HEADER) or last.startswith(AUTO_QA_STARTED):
-                        # 병합·배포는 끝났는데 종료하기 전에(또는 자동 QA를 기다리다) 끊겼다: 개발을 다시 하지 않고 병합 뒤 처리로.
-                        # 자동 QA는 최대 20분 걸리므로 순찰을 붙잡지 않게 따로 돌리고, 도는 동안은 작업 중으로 표시한다
-                        self._start_after_merge(repo, number, issue.get("body"))
-                        restarted.append(f"{repo}#{number}:after-merge")
-                        continue
-                if now == "pending":
-                    # 대표가 직접 대기로 옮긴 이슈는 보류: 다시 시작하지 않는다
-                    comments = await asyncio.to_thread(self.github.get_comments, repo, number)
-                    if comments and (comments[-1].get("body") or "").startswith(HOLD_NOTE):
-                        continue
-                if now not in ("pending", "kickoff", "design", "development", "qa") or not llm_ok:
-                    continue
-                if self._take_attempt(repo, number, now):
-                    await self.process_stage(stage, number, repo)
-                    restarted.append(f"{repo}#{number}:{now}")
+                    if self._take_attempt(repo, number, now):
+                        # 옛 라벨은 process_stage가 옮긴다
+                        await self.process_stage(project_flow._stage_label(issue) or "pending", number, repo)
+                        restarted.append(f"{repo}#{number}:{now}")
+                except Exception as e:
+                    logger.warning(f"복구 순찰: 다시 시작 실패 ({repo}#{number}, 다음 주기에 다시): {e}")
             # 계획 이슈는 작업을 등록하면 닫히므로 위 열린 이슈 순찰에 없다: 끊긴 단계 전환은 따로 본다
             try:
                 restarted += await self.recover_stages(repo)
@@ -125,6 +105,62 @@ class RecoveryMixin:
         if restarted:
             logger.info(f"복구 순찰: {len(restarted)}건 다시 시작 {restarted}")
         return restarted
+
+    async def _recover_pull(self, repo: str, issue: Dict[str, Any], waiting: set) -> Optional[str]:
+        """모델 없이 이어 갈 수 있는 이슈(PR 감시, 병합 뒤 처리, 덜 닫힌 종료)를 처리한다.
+        다시 시작했으면 "저장소#번호:단계", 건드릴 것이 없으면 빈 문자열, 단계를 다시 실행해야 하면 None"""
+        from approval import get_approval_queue
+
+        number, labels = issue["number"], issue.get("labels", [])
+        now = stage_of(issue) or "pending"
+        if self._is_active(repo, number):
+            return ""
+        if now == "closed":
+            return f"{repo}#{number}:closed" if await self._finish_closing(repo, number) else ""
+        # 멈추거나 보류한 이슈는 대표가 카드를 옮길 때까지 그대로 둔다
+        if STOPPED_LABEL in labels or HOLD_LABEL in labels:
+            return ""
+        # 대표의 답을 기다리는 이슈와 차례가 안 온 작업은 그대로 둔다
+        if now == "kickoff" and (get_approval_queue().get_approval_status(number, "kickoff", repo) or {}).get("status") == "pending":
+            return ""
+        if now in ("pending", "kickoff", "development") and number in waiting:
+            return ""
+        if now not in ("development", "qa"):
+            return None if now in ("pending", "kickoff") else ""
+        pr = await asyncio.to_thread(self.github.open_agent_pull, repo, number)
+        if not pr:
+            # 병합은 됐는데 종료하기 전에 끊겼으면 개발을 다시 하지 않고 병합 뒤 처리(종료)로
+            return f"{repo}#{number}:after-merge" if await self._resume_after_merge(repo, number, now == "development") else None
+        # PR 감시는 LLM 없이도 CI를 기다릴 수 있으므로 바로 다시 붙인다 (QA 칸이 아니면 QA로 옮긴다)
+        if not self._take_attempt(repo, number, "delivery"):
+            return ""
+        relabel = "stage/qa" not in labels
+        if relabel:
+            await asyncio.to_thread(self.github.replace_label_group, repo, number, "stage/", "stage/qa")
+        self._resume_delivery(repo, number, pr)
+        if relabel:
+            await self._broadcast_stage(number, repo, "qa")
+        return f"{repo}#{number}:delivery"
+
+    async def _finish_closing(self, repo: str, number: int) -> bool:
+        """종료 라벨까지 붙고 이슈 닫기에서 끊긴 이슈: 닫고 다음 차례를 시작한다 (열려 있으면 ROADMAP의 다음 작업이 영영 기다린다)"""
+        issue = await asyncio.to_thread(self.github.get_issue, repo, number)
+        # 목록에는 방금 닫은 이슈가 잠깐 남아 있을 수 있다
+        if issue.get("state") == "closed" or stage_of(issue) != "closed":
+            return False
+        body = issue.get("body")
+        await asyncio.to_thread(self.github.set_issue_state, repo, number, "closed")
+        self.clear_records(repo, number)
+        await self._broadcast_stage(number, repo, "closed")
+        comments = [c.get("body") or "" for c in await asyncio.to_thread(self.github.get_comments, repo, number)]
+        if onboarding.step_of(body):
+            pull = await asyncio.to_thread(self.github.last_agent_pull, repo, number)
+            # 문서가 병합됐거나 기록할 문답이 없던 경우만 다음 문서로 간다 (대표가 손으로 종료한 것이 아님)
+            if (pull or {}).get("merged") or any(c.startswith(QNA_SKIPPED_HEADER) for c in comments):
+                await self.finish_onboarding_step(repo, body)
+        else:
+            await self.start_next_plan_item(repo, body, merged=any(has_header(c, MERGED_HEADER) for c in comments))
+        return True
 
     def _take_attempt(self, repo: str, issue_number: int, stage: str) -> bool:
         """복구 순찰이 이 이슈·단계를 한 번 더 다시 시작해도 되는지 (한도 안이면 횟수를 세고 True)
@@ -145,19 +181,23 @@ class RecoveryMixin:
 
     async def _warn_give_up(self, repo: str, issue_number: int, stage: str):
         """마지막 자동 재시도가 끝난 뒤에도 그 단계에 머물러 있으면 한 번만 알린다"""
+        name = STAGE_NAMES.get(stage, stage)
         await asyncio.sleep(5)
         while self._is_active(repo, issue_number):
             await asyncio.sleep(30)
         try:
-            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            if f"stage/{stage}" not in issue.get("labels", []):
+            if not await self._card_in(repo, issue_number, stage):
+                return
+            from approval import get_approval_queue
+            # 다시 시도한 착수가 질문을 남겼으면 끝나지 않은 것이 아니라 답을 기다리는 중이다
+            if stage == "kickoff" and (get_approval_queue().get_approval_status(issue_number, stage, repo) or {}).get("status") == "pending":
                 return
             await asyncio.to_thread(
                 self.github.add_comment, repo, issue_number,
-                f"{RECOVERY_GIVE_UP_HEADER}\n\n{stage} 단계를 자동으로 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요. "
+                f"{RECOVERY_GIVE_UP_HEADER}\n\n{name} 단계를 자동으로 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요. "
                 "위 실패 코멘트를 확인해 주세요. 원인을 해결한 뒤 상세보기의 **다시 진행** 버튼을 누르면 다시 시작해요."
             )
-            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]}#{issue_number}", f"{stage} 단계를 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요.",
+            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]}#{issue_number}", f"{name} 단계를 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요.",
                               key=f"stop:{repo}#{issue_number}")
             await self._mark_stopped(repo, issue_number)
         except Exception as e:
@@ -176,7 +216,7 @@ class RecoveryMixin:
                 return
         except Exception:
             return
-        import designer
+        import design_doc
         import inspection_fix
         import repos
         from workspace import WorkspaceManager
@@ -184,7 +224,7 @@ class RecoveryMixin:
         owner, name = repo.split("/", 1)
         repos.forget_repo(repo)
         inspection_fix.forget_repo(repo)
-        for manager in (WorkspaceManager(), designer._workspace):
+        for manager in (WorkspaceManager(), design_doc._workspace):
             try:
                 manager.cleanup(owner, name)
             except Exception as e:
