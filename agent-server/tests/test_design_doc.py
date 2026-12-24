@@ -105,7 +105,7 @@ def test_서버가_뽑은_값이_있으면_다시_뽑거나_파일로_만들게_
     task = design_doc.design_doc_task(["https://example.com"], "- 배경: #000000")
     assert "reference.json`은 서버가 저장하니 만들지" in task
     assert "다시 뽑지 않" in task
-    assert "browser_evaluate 한두 번으로" not in task
+    assert "거기에 없는 값(간격, 글꼴 굵기·크기, 모바일 값)만" in task
     # 값이 없으면(서버가 찍지 못함) 모델이 직접 뽑는다
     plain = design_doc.design_doc_task(["https://example.com"])
-    assert "browser_evaluate 한두 번으로" in plain and "다시 뽑지 않" not in plain
+    assert "한꺼번에 뽑고" in plain and "다시 뽑지 않" not in plain

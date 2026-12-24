@@ -92,7 +92,7 @@ def design_doc_task(refs: List[str], reference_values: str = "", target: str = "
         # 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 필요한 만큼만 보게 한다 (2026-12-18 대표 결정)
         "브라우저는 꼭 필요한 만큼만 씁니다: 스크린샷은 주소마다 "
         + {"pc": "데스크톱 1장", "mobile": "모바일 1장"}.get(target, "데스크톱·모바일 1장씩") + "(레이아웃 판단용 축소 화면 1장은 따로), "
-        + ("위에 적힌 색·글꼴·헤더·영역 값은 다시 뽑지 않고(빠진 간격 값만 browser_evaluate 한 번), " if reference_values
+        + ("위에 적힌 값은 다시 뽑지 않고, 거기에 없는 값(간격, 글꼴 굵기·크기, 모바일 값)만 browser_evaluate 한두 번으로 뽑고, " if reference_values
            else "색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, ")
         + "클릭으로 다른 화면에 가지 않습니다(같은 페이지를 끝까지 스크롤하는 것은 합니다).",
         # 기준이 "Inter Bold 혹은 Display font"처럼 일반론에 머물러 화면이 레퍼런스와 달라졌다 → 값으로 적게 한다
