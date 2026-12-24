@@ -215,3 +215,9 @@ def test_캡처_스크립트는_링크가_아닌_비활성_메뉴도_세고_간�
     js = design_ref.CAPTURE_JS
     assert "[role=link]" in js and "[aria-disabled]" in js and "nav li" in js and "ul li" in js
     assert "nav_gap" in js
+
+
+def test_헤더만_만드는_작업은_첫_화면_전체로_채점하지_않는다():
+    """'공통 레이아웃: 헤더·…' 작업에 아직 없는 배너·목록까지 채점해 90점에 닿을 수 없었다 (2026-12-23)"""
+    assert not design_ref.is_home_task("공통 레이아웃: 헤더·푸터·내비게이션")
+    assert design_ref.is_home_task("메인: 헤더·배너")

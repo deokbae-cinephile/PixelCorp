@@ -65,7 +65,9 @@ def design_doc_task(refs: List[str], reference_values: str = "", target: str = "
     fixed = (
         "## 서버가 레퍼런스에서 직접 뽑은 값 (그대로 쓰세요)\n"
         "아래 값은 `docs/design/reference.json`에도 저장되며 이후 작업이 바꾸지 못합니다. DESIGN.md의 색·글꼴·헤더·영역 배치는 이 값을 그대로 적고, "
-        "다른 색으로 바꾸거나 새 색을 브랜드 색으로 정하지 마세요.\n" + reference_values
+        "다른 색으로 바꾸거나 새 색을 브랜드 색으로 정하지 마세요.\n"
+        # 모델이 reference.json을 다시 만들어 작성이 30분을 넘겼다
+        f"`reference.json`은 서버가 저장하니 만들지 마세요. 파일은 `{DESIGN_PATH}` 하나만 씁니다.\n" + reference_values
     ) if reference_values else ""
     return "\n\n".join(part for part in [
         _KOREAN,
@@ -89,8 +91,10 @@ def design_doc_task(refs: List[str], reference_values: str = "", target: str = "
         + {"pc": "데스크톱 기준으로", "mobile": "모바일(폭 390px) 기준으로"}.get(target, "데스크톱·모바일 각각") + " 적으세요.",
         # 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 필요한 만큼만 보게 한다 (2026-12-18 대표 결정)
         "브라우저는 꼭 필요한 만큼만 씁니다: 스크린샷은 주소마다 "
-        + {"pc": "데스크톱 1장", "mobile": "모바일 1장"}.get(target, "데스크톱·모바일 1장씩") + "(레이아웃 판단용 축소 화면 1장은 따로), 색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, "
-        "클릭으로 다른 화면에 가지 않습니다(같은 페이지를 끝까지 스크롤하는 것은 합니다).",
+        + {"pc": "데스크톱 1장", "mobile": "모바일 1장"}.get(target, "데스크톱·모바일 1장씩") + "(레이아웃 판단용 축소 화면 1장은 따로), "
+        + ("위에 적힌 색·글꼴·헤더·영역 값은 다시 뽑지 않고(빠진 간격 값만 browser_evaluate 한 번), " if reference_values
+           else "색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, ")
+        + "클릭으로 다른 화면에 가지 않습니다(같은 페이지를 끝까지 스크롤하는 것은 합니다).",
         # 기준이 "Inter Bold 혹은 Display font"처럼 일반론에 머물러 화면이 레퍼런스와 달라졌다 → 값으로 적게 한다
         f"분석한 것을 바탕으로 `{DESIGN_PATH}`를 작성하세요(파일 쓰기 도구로 저장). 절: 분위기, 레이아웃 구조(영역 배치와 비율, 데스크톱·모바일. "
         "영역 배치 표는 첫 화면부터 푸터까지 영역을 하나씩 적고 '5~n'처럼 뭉뚱그리지 않습니다. 같은 모양이 반복되면 행마다 제목·높이·이미지 수를 적거나 '× 개수'로 적습니다), "
