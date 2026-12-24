@@ -28,6 +28,19 @@ async function mockApi(page: Page) {
         // 이슈 등록(POST)은 만든 번호를 돌려준다
         if (route.request().method() === 'POST') return json({ status: 'success', issue: { number: 3, title: '', body: '' } });
         return json({ issues: ISSUES, repos: ['acme/movie'] });
+      case '/api/settings':
+        return json({
+          roles: { developer: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' } },
+          models: ['qwen4-35b-a3b-mlx', 'gemma-4-26b'],
+          presets: ['Qwen4 35B A3B', 'Gemma 4'],
+          defaults: { model: 'qwen4-35b-a3b-mlx', preset: 'Qwen4 35B A3B' }
+        });
+      case '/api/alerts':
+        return json({
+          push_key: 'k',
+          alerts: [{ id: 'finding:acme/movie:CI', kind: '점검', text: 'movie 경고: main 브랜치에 CI 검사가 없습니다', anchor: null,
+            finding: { repo: 'acme/movie', level: '경고', text: 'main 브랜치에 CI 검사가 없습니다', checked_at: '' } }]
+        });
       default:
         return json({});
     }
@@ -81,7 +94,7 @@ test('착수 질문에 보기를 골라 답하면 패널이 사라진다', async
 });
 
 test('처음 보는 저장소를 고르면 레파지토리 설정 양식이 나온다', async ({ page }) => {
-  await page.getByRole('button', { name: '이슈 등록' }).click();
+  await page.getByRole('button', { name: '이슈 등록', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '등록' });
   await expect(dialog.getByRole('group', { name: '레파지토리 설정' })).toBeVisible();
   // 스타일 칸은 프론트엔드 프레임워크를 고른 뒤에 나타난다 (v4.1.4)
@@ -102,6 +115,38 @@ test('칸을 접으면 카드가 숨고, 현황판에서 누르면 다시 펼쳐
   await expect(card).toBeHidden();
   await page.getByRole('button', { name: /^개발 1,/ }).click();
   await expect(card).toBeVisible();
+});
+
+test('현황판 위 점검 알림에서 바로 이슈를 등록한다', async ({ page }) => {
+  const panel = page.getByRole('region', { name: '알림' });
+  const request = page.waitForRequest(r => r.url().endsWith('/api/issues') && r.method() === 'POST');
+  await panel.getByRole('button', { name: 'main 브랜치에 CI 검사가 없습니다: 이슈 등록' }).click();
+  expect((await request).postDataJSON()).toMatchObject({ repo: 'acme/movie', priority: '보통' });
+  await expect(panel.getByText('등록됨 movie#3')).toBeVisible();
+});
+
+test('로고를 눌러 개발자의 모델과 preset을 고른다', async ({ page }) => {
+  await page.getByRole('banner').getByRole('button', { name: /설정$/ }).click();
+  const dialog = page.getByRole('dialog', { name: '설정' });
+  await dialog.getByLabel('Preset').selectOption('Gemma 4');
+  const request = page.waitForRequest(r => r.url().endsWith('/api/settings') && r.method() === 'PUT');
+  await dialog.getByRole('button', { name: '저장' }).click();
+  expect((await request).postDataJSON().roles.developer.preset).toBe('Gemma 4');
+});
+
+test('푸시 알림을 누르고 들어오면 그 알림에 초점이 간다', async ({ page }) => {
+  await page.goto('/?alert=' + encodeURIComponent('finding:acme/movie:CI'));
+  await expect(page.locator('[id="alert-finding:acme/movie:CI"]')).toBeFocused();
+});
+
+test('접은 칸은 새로 열어도 접혀 있다', async ({ page }) => {
+  const card = page.getByRole('button', { name: '이슈 movie#1 상세보기' });
+  await page.getByRole('heading', { level: 2, name: '개발' }).click();
+  await expect(card).toBeHidden();
+  // 접은 상태가 저장된 뒤에 새로 연다 (toggle 이벤트는 한 박자 늦게 온다)
+  await page.waitForFunction(() => localStorage.getItem('pixelcorp:open:stage:development') === '0');
+  await page.reload();
+  await expect(card).toBeHidden();
 });
 
 test.describe('모바일', () => {
@@ -138,7 +183,7 @@ test.describe('모바일', () => {
   });
 
   test('X로 닫은 뒤 다시 열어도 뒤로가기 한 번에 닫힌다', async ({ page }) => {
-    const open = page.getByRole('button', { name: '이슈 등록' });
+    const open = page.getByRole('button', { name: '이슈 등록', exact: true });
     await open.tap();
     const dialog = page.getByRole('dialog', { name: '등록' });
     await dialog.getByRole('button', { name: '닫기' }).tap();

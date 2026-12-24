@@ -26,7 +26,7 @@
 ```
 
 - macOS 한 대에서 돈다. `pixelcorp on`이 Docker(Colima)·LM Studio 서버·백엔드·화면 빌드·Caddy·Tailscale Serve를 켠다([DEVELOPMENT.md](DEVELOPMENT.md)).
-- GitHub 웹훅은 쓰지 않는다. 에이전트는 이슈를 등록하거나 카드를 옮길 때 실행되고, 이후 단계는 오케스트레이터가 이어서 실행한다.
+- GitHub 웹훅은 쓰지 않는다. 에이전트는 이슈를 등록하거나 단계를 바꿀 때 실행되고, 이후 단계는 오케스트레이터가 이어서 실행한다.
 
 ## 서버 (`agent-server/`)
 
@@ -34,9 +34,9 @@
 main.py              앱 생성·시작/종료, 라우터 연결
 common.py            공용 설정(저장소 목록·버전·상수)
 app_name.py          앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)
-settings.py          개발자 모델·preset(.env 값, LM Studio preset 목록 읽기)
+settings.py          개발자 모델·preset(settings.json, LM Studio 목록 읽기)
 routers/             issues(이슈·목록 캐시·진행 기록·새 프로젝트), kickoff(착수 질문·답변),
-                     inspection(저장소 점검·자동 점검), system(헬스·/api/status·/ws)
+                     inspection(저장소 점검·자동 점검), alerts(알림·푸시 구독), settings(모델·preset), system(헬스·/api/status·/ws)
 orchestrator.py      작업 큐, 단계→에이전트, 연쇄 실행, PR 감시 시작, 멈춤 표시, 현황
   recovery.py        복구 순찰          after_merge.py  병합 뒤 종료·점검 이슈 처리
   project_flow.py    새 프로젝트 자동 진행·단계 이어 가기
@@ -44,6 +44,8 @@ task_types.py        Stage·Task·작업 큐(높음만 맨 앞, 나머지 등록
 kickoff.py           착수 질문·답변 형식(순수 함수)
 durations.py         소요 시간 계산
 delivery.py          PR 감시: 리뷰 요청, CI·리뷰 대기, 수정 요청, 병합·릴리스
+alerts.py            대시보드 알림 규칙(화면과 푸시가 같은 목록)
+push.py              웹 푸시(VAPID 키·구독 저장, pywebpush)
 design_ref.py        디자인 고정·사전 비교·디자인 QA(브라우저 이미지 안 Playwright, 모델 없음)
 design_doc.py        새 프로젝트의 디자인 기준(DESIGN.md) 작성(개발자 모델, 전용 클론 workspaces-designer/)
 scaffold.py          개발 뼈대(공식 생성 도구·Spring Initializr + CI + dependabot.yml + .coderabbit.yaml)
@@ -72,20 +74,22 @@ tests/               pytest
 ## 화면 (`frontend/src/`)
 
 ```
-App.tsx                   고정 헤더·현황판, 당겨서 새로고침, WebSocket 연결(탭당 1개), 이슈 등록·맨 위로 버튼
+App.tsx                   고정 헤더·현황판, 당겨서 새로고침, WebSocket 연결(탭당 1개), 로고(설정 창)·이슈 등록·맨 위로 버튼
 components/
   AgentSummary            현황판(대기·착수·개발·QA·종료 5칸)
   NowWorking              지금 하는 일 한 줄
   KickoffPanel            착수 질문 패널
-  StageBoard              5칸 보드, 끌어 옮기기(@dnd-kit/react), 종료 칸 저장소별 접기
+  StageBoard              5칸 보드(접기 상태 기억), 종료 칸 저장소별 접기
   IssueDetailModal        상세 창(내용·소요 시간·디자인 QA·진행 기록·중요도)
   IssueModal              등록 창(이슈 / 레파지토리 탭)
   ProjectRegisterForm     레파지토리 탭 → POST /api/projects
   NewProjectFields        레파지토리 양식(앞 선택에 따라 칸이 차례로 보임)
+  AlertPanel              알림(점검 이슈 등록·푸시 켜기)
+  SettingsModal           개발자 모델·preset
   PullToRefresh           당겨서 새로고침(당기는 상태를 안에만 둔다)
   ConnectionStatus, error/ErrorBoundary
-hooks/                    useWebSocket, useModalFocus, useBackToClose, usePullToRefresh
-services/                 api(Zod 검증·목록 보관), nowWorking(문구 규칙),
+hooks/                    useWebSocket, useModalFocus, useBackToClose, usePullToRefresh, useStoredOpen
+services/                 api(Zod 검증·목록 보관), nowWorking(문구 규칙), inspection(점검 이슈 양식), push(푸시 구독),
                           projectForm(양식 규칙), stages(단계 이름), wsMessages, format, scroll
 styles/global.css         전역 스타일(CRT 테마)
 __tests__/                Vitest + Testing Library + axe
@@ -112,4 +116,4 @@ __tests__/                Vitest + Testing Library + axe
 
 - 로그: `logs/backend.log`, `logs/caddy.log`, `logs/watchdog.log`, `agent-server/logs/agent_server.log`
 - 헬스 체크: `GET /`(살아 있는지), `GET /health`(GitHub·LM Studio 포함), `/health/llm`, `/health/github`
-- 알림: 이슈 코멘트, 대시보드(착수 질문 패널·멈춤 배지), 맥 알림
+- 알림: 이슈 코멘트, 대시보드(착수 질문 패널·멈춤 배지·알림), 웹 푸시, 맥 알림

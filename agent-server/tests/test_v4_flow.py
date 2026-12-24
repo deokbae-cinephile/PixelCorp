@@ -1,4 +1,4 @@
-"""개발자 preset, 레파지토리 양식(유형·화면 대상·호환 도구), 유형별 뼈대 명령, 화면 대상별 캡처"""
+"""개발자 모델·preset 설정, 레파지토리 양식(유형·화면 대상·호환 도구), 유형별 뼈대 명령, 화면 대상별 캡처"""
 import json
 from unittest.mock import Mock
 
@@ -10,6 +10,17 @@ import settings
 from project_setup import ProjectForm, auto_tools, render_agents_md
 
 
+def test_개발자_설정만_저장하고_모르는_값은_버린다(monkeypatch, tmp_path):
+    """v2.0.0: 에이전트는 개발자 하나라 옛 기획자·디자이너 설정은 저장하지 않는다"""
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen4-35b-a3b-mlx")
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
+    settings.save({"developer": {"model": "gemma-4", "preset": "Gemma"}, "planner": {"model": "x"}, "designer": {"model": "a" * 300}})
+    assert settings.roles() == {"developer": {"model": "gemma-4", "preset": "Gemma"}}
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert "planner" not in saved and "designer" not in saved
+
+
 def test_preset_목록은_LM_Studio_폴더에서_바로_읽는다(monkeypatch, tmp_path):
     (tmp_path / "Qwen4 35B A3B.preset.json").write_text(json.dumps({"name": "Qwen4 35B A3B"}), encoding="utf-8")
     (tmp_path / "새 preset.preset.json").write_text("{}", encoding="utf-8")
@@ -17,8 +28,30 @@ def test_preset_목록은_LM_Studio_폴더에서_바로_읽는다(monkeypatch, t
     assert settings.presets() == ["Qwen4 35B A3B", "새 preset"]
 
 
+def test_모델_목록에서_임베딩_모델은_뺀다(monkeypatch):
+    """임베딩 모델은 대화를 못 하므로 설정 창에서 고를 수 없게 한다"""
+    import io
+    import urllib.request
+    body = json.dumps({"data": [{"id": "qwen4-35b-a3b-mlx"}, {"id": "text-embedding-nomic-embed-text-v1.5"}]}).encode()
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=3: io.BytesIO(body))
+    assert settings.models("http://lm") == ["qwen4-35b-a3b-mlx"]
+
+
+def test_lms_목록에서도_임베딩_모델은_뺀다(monkeypatch):
+    import subprocess
+    import urllib.request
+
+    def fail(url, timeout=3):
+        raise OSError("꺼짐")
+    items = [{"modelKey": "gemma-4", "type": "llm"}, {"modelKey": "nomic-embed", "type": "embedding"}]
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Mock(stdout=json.dumps(items)))
+    assert settings.models("http://lm") == ["gemma-4"]
+
+
 def test_LM_Studio에_없는_preset은_요청에_싣지_않는다(monkeypatch, tmp_path):
     """없는 preset을 실으면 LM Studio가 모든 요청을 거절한다(Cannot find preset) → 다른 맥에 옮기면 아무 작업도 돌지 않았다"""
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path / "presets"))
     monkeypatch.delenv("LLM_REQUIRED_PRESET", raising=False)
     assert settings.request_preset("developer") == ""
@@ -30,10 +63,28 @@ def test_LM_Studio에_없는_preset은_요청에_싣지_않는다(monkeypatch, t
 def test_에이전트와_OpenCode는_있는_preset만_싣는다(monkeypatch, tmp_path):
     import agent_runner
     from agents.kickoff_agent import KickoffAgent
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path / "없음"))
     assert KickoffAgent(Mock(), Mock()).preset == ""
     cfg = agent_runner.opencode_config("qwen", "developer")
     assert "extraBody" not in cfg["providers"]["lmstudio"].get("settings", {})
+
+
+def test_설정_API는_역할과_목록을_돌려준다(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from main import app
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(settings, "models", lambda base: ["qwen4-35b-a3b-mlx", "gemma-4"])
+    monkeypatch.setattr(settings, "presets", lambda: ["Qwen4 35B A3B"])
+    import auth
+    app.dependency_overrides[auth.verify_api_key] = lambda: "test"
+    try:
+        client = TestClient(app)
+        got = client.put("/api/settings", json={"roles": {"developer": {"model": "gemma-4"}}}).json()
+    finally:
+        app.dependency_overrides.clear()
+    assert list(got["roles"]) == ["developer"] and got["roles"]["developer"]["model"] == "gemma-4" and got["models"] == ["qwen4-35b-a3b-mlx", "gemma-4"]
+    assert got["defaults"] == {"model": settings.DEFAULT_MODEL, "preset": settings.DEFAULT_PRESET}
 
 
 # --- 레파지토리 양식 ---

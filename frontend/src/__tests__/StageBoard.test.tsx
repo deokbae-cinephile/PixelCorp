@@ -35,7 +35,10 @@ function Harness({ initial }: { initial: ApiIssue[] }) {
 }
 
 describe('StageBoard', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
 
   it('5개의 단계별 컬럼이 표시된다 (대기·착수·개발·QA·종료)', () => {
     render(<Harness initial={[]} />);
@@ -82,7 +85,6 @@ describe('StageBoard', () => {
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
     await user.click(screen.getByRole('button', { name: '낮음' }));
-    // dnd-kit도 안내용 status 영역을 만들므로 메시지 글자로 찾는다
     expect(await screen.findByText('중요도 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
     // 되돌려졌는지 상세 창을 다시 열어 확인
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세보기' }));
@@ -213,11 +215,19 @@ describe('StageBoard', () => {
     expect(screen.getAllByText('멈춤')).toHaveLength(1);
   });
 
-  it('끌기 손잡이의 안내를 한국어로 읽어 준다', async () => {
+  it('카드는 끌어 옮기지 않는다', () => {
     render(<Harness initial={[baseIssues[0]]} />);
-    const handle = await screen.findByRole('button', { name: /낮은 일/ });
-    await waitFor(() => expect(handle).toHaveAccessibleDescription(/스페이스를 누르면 카드를 잡습니다/));
-    expect(handle).toHaveAttribute('aria-roledescription', '끌어 옮기는 카드');
+    expect(screen.queryByRole('button', { name: /낮은 일/ })).not.toBeInTheDocument();
+  });
+
+  it('칸을 접은 상태를 기억해 다음에도 접혀 있다', async () => {
+    const user = userEvent.setup();
+    const first = render(<Harness initial={[]} />);
+    await user.click(screen.getByRole('heading', { level: 2, name: '착수' }));
+    await waitFor(() => expect(localStorage.getItem('pixelcorp:open:stage:kickoff')).toBe('0'));
+    first.unmount();
+    render(<Harness initial={[]} />);
+    expect(screen.getByRole('heading', { level: 2, name: '착수' }).closest('details')).not.toHaveAttribute('open');
   });
 
   it('칸 이름은 제목이라 화면 읽기 프로그램으로 칸 사이를 건너갈 수 있다', () => {

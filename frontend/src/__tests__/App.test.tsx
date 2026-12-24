@@ -13,6 +13,11 @@ vi.mock('../services/api', () => ({
     getIssues: vi.fn().mockResolvedValue({ issues: [], failedRepos: [] }),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
     getRepos: vi.fn().mockResolvedValue([]),
+    getAlerts: vi.fn().mockResolvedValue({ alerts: [], pushKey: 'k' }),
+    getSettings: vi.fn().mockResolvedValue({
+      roles: { developer: { model: 'q', preset: 'p' } },
+      models: ['q'], presets: ['p'], defaults: { model: 'q', preset: 'p' }
+    }),
     getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getIssueActivity: vi.fn().mockResolvedValue({ comments: [], pulls: [] }),
     createIssue: vi.fn(),
@@ -21,10 +26,11 @@ vi.mock('../services/api', () => ({
 }));
 
 describe('App', () => {
+  beforeEach(() => localStorage.clear());
   it('헤더에 로고가 표시된다', () => {
     render(<App />);
     // 로고는 앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)을 그대로 보인다
-    expect(screen.getByRole('heading', { level: 1, name: __APP_NAME__ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: new RegExp(`^${__APP_NAME__}\\s*설정$`) })).toBeInTheDocument();
     expect(__APP_NAME__).not.toBe('');
   });
 
@@ -69,22 +75,31 @@ describe('App', () => {
     expect(screen.getByRole('banner')).toHaveClass('sticky', 'top-0');
   });
 
-  it('탭·비서·설정 없이 한 화면에 현황판과 보드를 보인다', async () => {
+  it('탭 없이 한 화면이고, 로고를 누르면 설정 창이 열린다', async () => {
+    const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByRole('region', { name: '현황판' })).toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^비서/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '설정' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${__APP_NAME__}\\s*설정$`) }));
+    expect(await screen.findByRole('dialog', { name: '설정' })).toBeInTheDocument();
   });
 
-  it('이슈 등록 버튼은 좌측 하단, 맨 위로 버튼은 우측 하단에 고정한다', () => {
+  it('알림은 현황판 위에 보인다', async () => {
+    render(<App />);
+    const board = await screen.findByRole('region', { name: '현황판' });
+    const alerts = screen.getByRole('region', { name: '알림' });
+    expect(alerts.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('이슈 등록 버튼은 우측 하단(40px), 맨 위로 버튼은 그 위에 둔다', () => {
     render(<App />);
     act(() => {
       Object.defineProperty(window, 'scrollY', { value: 500, configurable: true });
       window.dispatchEvent(new Event('scroll'));
     });
-    expect(screen.getByRole('button', { name: '이슈 등록' })).toHaveClass('fixed', 'left-4');
-    expect(screen.getByRole('button', { name: '맨 위로' })).toHaveClass('fixed', 'right-4');
+    expect(screen.getByRole('button', { name: '이슈 등록' })).toHaveClass('right-4', 'w-10', 'h-10');
+    expect(screen.getByRole('button', { name: '맨 위로' })).toHaveClass('right-4', 'w-10', 'h-10');
+    expect(screen.getByRole('button', { name: '맨 위로' }).style.bottom).toContain('2.5rem');
     act(() => {
       Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
     });

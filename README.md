@@ -18,7 +18,7 @@
 - **개발자(AI)**: 꼭 필요한 것만 묻고, 코드를 만들어 PR을 올리고, CI 실패와 리뷰 지적을 고쳐요
 - **서버**: 순서를 정하고, QA를 통과한 PR을 병합하고 릴리스해요
 
-**이슈가 지나가는 길** (5단계 칸반 보드, 카드를 끌어 옮기면 그 단계가 실행돼요)
+**이슈가 지나가는 길** (5단계 칸반 보드)
 1. **대기**: 등록순으로 줄을 서요. 중요도 높음만 맨 앞에 서요
 2. **착수**: 개발자가 이슈를 확인하고 필요하면 물어요(이슈마다 한 번, 10문항까지)
 3. **개발**: Docker 안에서 코드를 고치고 검사를 통과시켜 PR을 올려요
@@ -32,7 +32,7 @@
 **사람이 없어도 도는 것**: 10분마다 끊긴 작업을 다시 잇는 복구 순찰, 30분마다 저장소 상태(CI·보안 경고·릴리스)를 점검해 이슈로 올리는 자동 점검, 지금 봐야 할 것을 알려 주는 맥 알림이 있어요. 자세한 규칙은 [WORKFLOW.md](docs/WORKFLOW.md)에 있어요.
 
 ## 기술 스택
-- **프론트엔드:** React 19, Vite, TypeScript, Tailwind CSS, `@dnd-kit/react`, Zod
+- **프론트엔드:** React 19, Vite, TypeScript, Tailwind CSS, Zod
 - **에이전트 서버:** Python 3.11+, FastAPI, PyGithub, SQLite
 - **LLM:** LM Studio(OpenAI 호환 API, 로컬 모델), OpenCode(Docker 안에서 실행)
 - **테스트:** Vitest, Testing Library, axe, Playwright, pytest

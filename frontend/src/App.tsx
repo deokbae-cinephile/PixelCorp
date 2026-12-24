@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { PullToRefresh } from './components/PullToRefresh';
+import { AlertPanel } from './components/AlertPanel';
+import { SettingsModal } from './components/SettingsModal';
 import { StageBoard } from './components/StageBoard';
 import { IssueModal } from './components/IssueModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
@@ -30,6 +32,7 @@ function App() {
   };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // 지난번에 받은 목록이 있으면 먼저 보여 주고, 새 목록이 오면 바꾼다
   const [issues, setIssues] = useState<ApiIssue[]>(() => issueCache.read() ?? []);
   // 보여 줄 목록이 있는지: 없으면 첫 조회가 끝날 때까지 로딩을, 실패하면 빈 보드 대신 안내만 보인다
@@ -176,7 +179,17 @@ function App() {
         {/* 헤더: 로고·연결 상태. 스크롤해도 맨 위에 고정 */}
         <header className="sticky top-0 z-30 bg-crt-bg border-b-2 border-crt-line">
           <div className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-            <h1 className="font-teko text-3xl font-bold tracking-wide glow">{__APP_NAME__}</h1>
+            {/* 로고를 누르면 설정 창 (개발자의 모델·preset) */}
+            <h1 className="font-teko text-3xl font-bold tracking-wide glow">
+              <button type="button" onClick={() => setIsSettingsOpen(true)} aria-haspopup="dialog" className="flex items-center gap-2 min-h-[40px]">
+                {__APP_NAME__}
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5 text-crt-dim" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+                </svg>
+                <span className="sr-only">설정</span>
+              </button>
+            </h1>
             <ConnectionStatus {...ws} />
           </div>
         </header>
@@ -197,6 +210,8 @@ function App() {
         ) : (
         <main className="flex-1 pb-36">
           {loadNotice}
+          {/* 현황판 위: 이상·긴급·병목·점검 알림 */}
+          <AlertPanel wsDown={ws.gaveUp} onNavigate={navigate} />
           {/* 현황판: 대기 · 착수 · 개발 · QA · 종료 이슈 수, 누르면 그 칸으로 이동 */}
           <AgentSummary issues={issues} onSelect={navigate} />
           {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
@@ -215,24 +230,24 @@ function App() {
         )}
         </PullToRefresh>
 
-        {/* 맨 위로 버튼 (우측 하단) */}
+        {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기(40px) */}
         {showScrollTop && (
           <button
             type="button"
             onClick={scrollToTop}
-            className="fixed right-4 sm:right-6 lg:right-8 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
-            style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
+            className="fixed right-4 sm:right-6 lg:right-8 w-10 h-10 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-xl font-bold"
+            style={{ bottom: 'calc(1rem + 2.5rem + 0.5rem + env(safe-area-inset-bottom, 0px))' }}
             aria-label="맨 위로"
           >
             ↑
           </button>
         )}
 
-        {/* 이슈 등록 버튼 (좌측 하단): 형광 투명색 바탕, safe area 대응 */}
+        {/* 이슈 등록 버튼 (우측 하단): 형광 투명색 바탕, safe area 대응 */}
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="fixed left-4 sm:left-6 lg:left-8 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
+          className="fixed right-4 sm:right-6 lg:right-8 w-10 h-10 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-xl font-bold"
           style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
           aria-label="이슈 등록"
         >
@@ -240,6 +255,7 @@ function App() {
         </button>
 
         <IssueModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+        <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
       </div>
     </ErrorBoundary>
   );

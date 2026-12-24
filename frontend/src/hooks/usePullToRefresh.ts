@@ -13,7 +13,7 @@ const SPRING = 'transform 420ms cubic-bezier(0.34, 1.45, 0.64, 1)';
 
 /** 화면 맨 위에서 아래로 당겼다 놓으면(터치) onRefresh를 부른다 (Pull to Refresh).
  *  손가락이 움직이는 동안에는 React 상태를 바꾸지 않고 contentRef·indicatorRef의 transform만 바꿔
- *  대시보드 전체가 매 프레임 다시 그려지지 않게 한다. 카드 끌기 손잡이(data-no-pull)에서 시작한 터치는 무시한다 */
+ *  대시보드 전체가 매 프레임 다시 그려지지 않게 한다 */
 export function usePullToRefresh(
   onRefresh: () => Promise<void>,
   contentRef: RefObject<HTMLElement | null>,
@@ -57,9 +57,8 @@ export function usePullToRefresh(
     };
 
     const start = (e: TouchEvent) => {
-      const fromHandle = e.target instanceof Element && e.target.closest('[data-no-pull]');
       // 맨 위에 있을 때만 당기기로 본다 (스크롤 중간의 아래 끌기는 보통 스크롤)
-      startY = window.scrollY <= 0 && !busyRef.current && !fromHandle ? e.touches[0].clientY : null;
+      startY = window.scrollY <= 0 && !busyRef.current ? e.touches[0].clientY : null;
       offset = 0;
       reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     };

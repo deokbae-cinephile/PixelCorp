@@ -17,7 +17,7 @@ import app_name
 from common import APP_VERSION, logger
 from health import get_health_status
 from orchestrator import orchestrator
-from routers import inspection, issues, kickoff, system
+from routers import alerts, inspection, issues, kickoff, settings as settings_router, system
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -26,6 +26,8 @@ async def lifespan(_app: FastAPI):
     await orchestrator.start()
     # 주기적으로 저장소를 점검해 이상 항목을 스스로 이슈로 등록한다 (대표가 점검 탭에서 누르지 않아도 되게)
     auto_inspect = asyncio.create_task(inspection.auto_inspect_loop())
+    # 설치한 웹앱으로 새 알림을 푸시한다
+    pushing = asyncio.create_task(alerts.push_loop())
 
     # 헬스 체크는 기록용이라 시작을 기다리게 하지 않는다 (GitHub이 느리거나 한도에 걸려도 바로 요청을 받게, 2026-12-22)
     async def log_health():
@@ -37,6 +39,7 @@ async def lifespan(_app: FastAPI):
 
     logger.info("Agent Server 종료")
     auto_inspect.cancel()
+    pushing.cancel()
     startup_health.cancel()
     await orchestrator.stop()
 
@@ -44,7 +47,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title=f"{app_name.get()} Agent Server", version=APP_VERSION, lifespan=lifespan)
 
 # 기능별 라우터 연결 (/api/*, /health*, /ws)
-for module in (system, issues, kickoff, inspection):
+for module in (system, issues, kickoff, inspection, alerts, settings_router):
     app.include_router(module.router)
 
 

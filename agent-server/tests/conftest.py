@@ -39,6 +39,11 @@ for _name in ("AGENT_MODEL", "DEVELOPMENT_MODEL", "DEFAULT_MODEL", "LLM_REQUIRED
     os.environ[_name] = ""
 
 # 이슈 등록 테스트가 진짜 known_repos.json에 저장소를 남기지 않도록 임시 파일을 쓴다
+# 이 기기의 설정 창에서 고른 모델·preset(settings.json)도 읽지 않게 임시 파일을 쓴다
+os.environ["SETTINGS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-settings-"), "settings.json")
+
+# 푸시 키·구독도 임시 폴더에 쓴다
+os.environ["PUSH_DIR"] = tempfile.mkdtemp(prefix="ihd-push-")
 os.environ["KNOWN_REPOS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-test-"), "known_repos.json")
 
 # 개발 에이전트가 만드는 작업 폴더(저장소 클론)도 실제 workspaces/ 대신 임시 폴더에 둔다

@@ -10,6 +10,11 @@ vi.mock('../../services/api', () => ({
   api: {
     getIssues: vi.fn().mockResolvedValue({ issues: [], failedRepos: [] }),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
+    getAlerts: vi.fn().mockResolvedValue({ alerts: [], pushKey: 'k' }),
+    getSettings: vi.fn().mockResolvedValue({
+      roles: { developer: { model: 'q', preset: 'p' } },
+      models: ['q'], presets: ['p'], defaults: { model: 'q', preset: 'p' }
+    }),
     getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getRepos: vi.fn().mockResolvedValue([]),
     createIssue: vi.fn(),
