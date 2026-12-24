@@ -48,8 +48,9 @@ def score_view(target: str) -> str:
     return "mobile" if target == "mobile" else "desktop"
 # 디자인 QA가 개발자에게 넘기는 차이 표식 (CI 실패와 구분해 "레퍼런스와 다른 점"으로 지시한다)
 DESIGN_MARKER = "[디자인 QA]"
-# 첫 화면(레퍼런스와 같은 화면)을 만드는 작업: 영역 배치까지 비교한다
-_HOME = re.compile(r"메인|홈|첫\s*화면|헤더|랜딩|\b(?:home|main|landing)\b", re.I)
+# 첫 화면(레퍼런스와 같은 화면)을 만드는 작업: 영역 배치까지 비교한다.
+# "헤더"만으로는 첫 화면 작업이 아니다 (공통 헤더 작업에 아직 없는 배너·목록까지 채점됐다)
+_HOME = re.compile(r"메인|홈|첫\s*화면|랜딩|\b(?:home|main|landing)\b", re.I)
 
 
 def is_home_task(title: str) -> bool:

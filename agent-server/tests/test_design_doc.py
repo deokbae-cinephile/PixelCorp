@@ -98,3 +98,14 @@ def test_디자인_기준은_끝까지_스크롤해_찍고_푸터까지_영역�
     assert "클릭·스크롤로 다른 화면을 둘러보지 않습니다" not in task
     steps = design_doc.reference_steps(["https://www.example.com/"])
     assert "끝까지" in steps
+
+
+def test_서버가_뽑은_값이_있으면_다시_뽑거나_파일로_만들게_하지_않는다():
+    """모델이 서버가 이미 저장하는 reference.json을 다시 만들어 작성이 30분을 넘겼다 (2026-12-23)"""
+    task = design_doc.design_doc_task(["https://example.com"], "- 배경: #000000")
+    assert "reference.json`은 서버가 저장하니 만들지" in task
+    assert "다시 뽑지 않" in task
+    assert "거기에 없는 값(간격, 글꼴 굵기·크기, 모바일 값)만" in task
+    # 값이 없으면(서버가 찍지 못함) 모델이 직접 뽑는다
+    plain = design_doc.design_doc_task(["https://example.com"])
+    assert "한꺼번에 뽑고" in plain and "다시 뽑지 않" not in plain
