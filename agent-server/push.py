@@ -34,9 +34,10 @@ def _dir() -> Path:
 
 
 def _read(name: str, fallback):
+    """없거나 형식이 깨진 파일만 빈 것으로 본다. 잠깐 읽지 못한 것은 예외로 둔다: 빈 값으로 보고 쓰면 구독과 키를 덮어쓴다"""
     try:
         data = json.loads((_dir() / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return fallback
     return data if isinstance(data, type(fallback)) else fallback
 
@@ -144,10 +145,8 @@ def notify(alerts: List[dict], complete: bool = True) -> int:
             if result == "sent":
                 count += 1
                 done.update(alert["subjects"])
-            else:
-                if result == "gone":
-                    gone.add(endpoint)
-                # 응답이 없는 푸시 서비스를 알림 수만큼 기다리지 않는다
+            elif result == "gone":
+                gone.add(endpoint)
                 break
     with _lock:
         # 보내는 사이 새로 등록한 기기를 잃지 않게 다시 읽어 합친다

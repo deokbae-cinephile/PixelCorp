@@ -69,6 +69,20 @@ describe('AlertPanel', () => {
     await waitFor(() => expect(screen.getByText(/멈춘 이슈/).closest('li')).toHaveFocus());
   });
 
+  it('푸시 두 개를 잇달아 누르면 앞 조회가 늦게 끝나도 마지막 알림에 초점이 남는다', async () => {
+    const worker = new EventTarget();
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { serviceWorker: worker }));
+    give(finding, stopped);
+    render(<AlertPanel wsDown={false} onNavigate={vi.fn()} />);
+    await screen.findByText(/CI 검사가 없습니다/);
+    const tap = (id: string) => worker.dispatchEvent(new MessageEvent('message', { data: { type: 'focus-alert', id } }));
+    const [first, second] = [pending(), pending()];
+    await act(async () => { tap(finding.id); tap('stopped'); });
+    await act(async () => second.give(finding, stopped));
+    await act(async () => first.give(finding, stopped));
+    expect(screen.getByText(/멈춘 이슈/).closest('li')).toHaveFocus();
+  });
+
   it('권한을 허용했는데 등록이 실패하면 다시 시도할 수 있다', async () => {
     const requestPermission = vi.fn().mockResolvedValue('granted');
     vi.stubGlobal('Notification', { permission: 'default', requestPermission });

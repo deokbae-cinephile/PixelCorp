@@ -43,6 +43,7 @@ async def current_alerts() -> list:
 
     async def waiting():
         body = json.loads((await kickoff.get_questions("")).body)
+        unread.extend(f"{ref.split('/')[-1]} 착수 질문" for ref in body.get("failed") or [])
         return [(q["repo"], q["issue_number"]) for q in body["questions"]]
 
     listed, asked, health, llm = await asyncio.gather(
@@ -83,6 +84,13 @@ async def push_loop():
         await asyncio.sleep(PUSH_CHECK_SECONDS)
         try:
             if await asyncio.to_thread(push.has_subscribers):
+                status = orchestrator.status()
+                remaining = status["github_remaining"]
+                if remaining is not None and remaining < alerts.GITHUB_LOW_REMAINING:
+                    # 남은 GitHub 요청은 작업에 쓰게 두고, 한도가 부족하다는 것만 알린다
+                    low = [a for a in alerts.build([], {**status, "llm": "healthy", "current": None}, [], None, time.time()) if a["id"] == "github"]
+                    await asyncio.to_thread(push.notify, low, False)
+                    continue
                 found = await current_alerts()
                 # 조회 실패는 화면에만 보인다: GitHub 일시 오류마다 휴대폰이 울리지 않게
                 known = [a for a in found if a["id"] != alerts.UNREAD]

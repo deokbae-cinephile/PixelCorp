@@ -45,6 +45,8 @@ async def get_questions(api_key: str = Depends(verify_api_key)):
     """대표의 답을 기다리는 착수 질문 목록 (먼저 물은 것부터)"""
     from approval import get_approval_queue
 
+    # 읽지 못한 이슈 (질문이 없는 것과 구분한다)
+    failed = []
     pending = [a for a in get_approval_queue().get_pending_approvals() if a.get("stage") == STAGE and a.get("repo")]
 
     async def with_questions(item: dict):
@@ -52,6 +54,7 @@ async def get_questions(api_key: str = Depends(verify_api_key)):
             questions = await _questions_of(item["repo"], item["issue_number"], item.get("requested_at"))
         except Exception as e:
             logger.warning("착수 질문 조회 실패", repo=item["repo"], error=str(e))
+            failed.append(f"{item['repo']}#{item['issue_number']}")
             return None
         # 질문 코멘트가 사라졌거나 이미 답한 요청은 보여 주지 않는다
         if not questions:
@@ -59,7 +62,7 @@ async def get_questions(api_key: str = Depends(verify_api_key)):
         return {"repo": item["repo"], "issue_number": item["issue_number"], "requested_at": item.get("requested_at"), "questions": questions}
 
     items = [i for i in await asyncio.gather(*(with_questions(a) for a in pending)) if i]
-    return JSONResponse({"questions": items})
+    return JSONResponse({"questions": items, "failed": failed})
 
 
 @router.post("/api/kickoff/answer")

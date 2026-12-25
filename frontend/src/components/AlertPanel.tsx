@@ -60,12 +60,15 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
+    let latest = '';
     const onMessage = (event: MessageEvent<unknown>) => {
       const data = event.data as { type?: unknown; id?: unknown } | null;
       if (data?.type !== 'focus-alert' || typeof data.id !== 'string') return;
       const id = data.id;
       // 새 목록을 받은 뒤 초점을 준다: 방금 생긴 알림은 지금 목록에 없다
-      void load().then(() => setFocusId(id));
+      // 잇달아 누르면 마지막에 누른 알림만 짚는다
+      latest = id;
+      void load().then(() => latest === id && setFocusId(id));
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);

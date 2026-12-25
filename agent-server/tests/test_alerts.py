@@ -106,6 +106,47 @@ def test_오래_열지_않은_기기에는_보내지_않는다(monkeypatch):
     assert not push.has_subscribers()
 
 
+def test_앞_알림이_실패해도_뒤_알림을_보낸다(monkeypatch):
+    sent = Mock(side_effect=[OSError("끊김"), None])
+    monkeypatch.setattr(push, "webpush", sent)
+    push.subscribe(_subscription())
+    assert push.notify(LLM_DOWN + [{"id": "stopped", "kind": "긴급", "text": "y", "subjects": ["stopped:o/app#1"]}]) == 1
+    assert json.loads(sent.call_args.kwargs["data"])["id"] == "stopped"
+
+
+def test_파일을_잠깐_못_읽으면_구독과_키를_덮어쓰지_않는다(tmp_path, monkeypatch):
+    push.keys()
+    push.subscribe(_subscription())
+    before = {f.name: f.read_text() for f in tmp_path.iterdir()}
+    with monkeypatch.context() as broken:
+        broken.setattr(push.Path, "read_text", Mock(side_effect=PermissionError("잠김")))
+        for call in (push.keys, lambda: push.subscribe(_subscription(2)), lambda: push.notify([])):
+            with pytest.raises(PermissionError):
+                call()
+    assert {f.name: f.read_text() for f in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("remaining", [50, 0])
+def test_GitHub_한도가_적으면_푸시_확인이_요청을_쓰지_않는다(monkeypatch, remaining):
+    from routers import alerts as router
+    told, ticks = [], iter([None])
+
+    async def sleep(_seconds):
+        # 한 번 돌고 끝낸다
+        try:
+            next(ticks)
+        except StopIteration:
+            raise asyncio.CancelledError from None
+    monkeypatch.setattr(router.asyncio, "sleep", sleep)
+    monkeypatch.setattr(router.push, "has_subscribers", lambda: True)
+    monkeypatch.setattr(router.push, "notify", lambda found, complete: told.append(([a["id"] for a in found], complete)))
+    monkeypatch.setattr(router, "current_alerts", Mock(side_effect=AssertionError("GitHub를 읽으면 안 된다")))
+    monkeypatch.setattr(router.orchestrator, "status", lambda: {**OK, "github_remaining": remaining})
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(router.push_loop())
+    assert told == [(["github"], False)]
+
+
 def test_읽지_못한_자료는_알림이_없는_것과_구분한다():
     failed = {"checked_at": "c", "repos": [{"repo": "o/app", "findings": [{"level": "경고", "text": "점검하지 못했습니다: 502"}]}]}
     found = alerts.build([], OK, [], failed, 1000, ["web 이슈 목록"])
@@ -114,14 +155,15 @@ def test_읽지_못한_자료는_알림이_없는_것과_구분한다():
     assert "web 이슈 목록" in found[0]["text"] and "app 점검 결과" in found[0]["text"]
 
 
-def _sources(monkeypatch, issue_body, health):
+def _sources(monkeypatch, issue_body, health, failed_questions=()):
+    failed_questions = list(failed_questions)
     from fastapi.responses import JSONResponse
 
     import health as health_module
     from routers import alerts as router
 
     async def questions(_key):
-        return JSONResponse({"questions": []})
+        return JSONResponse({"questions": [], "failed": failed_questions})
 
     async def listed(_key):
         return JSONResponse(issue_body)
@@ -135,10 +177,10 @@ def _sources(monkeypatch, issue_body, health):
 def test_이슈나_점검을_못_읽으면_알린다(monkeypatch):
     async def broken(*_):
         raise RuntimeError("502")
-    router = _sources(monkeypatch, {"issues": [], "failed_repos": ["o/web"]}, broken)
+    router = _sources(monkeypatch, {"issues": [], "failed_repos": ["o/web"]}, broken, ["o/app#3"])
     monkeypatch.setattr(router.orchestrator, "status", lambda: OK)
     [found] = asyncio.run(router.current_alerts())
-    assert found["id"] == alerts.UNREAD and "web 이슈 목록, 점검 결과" in found["text"]
+    assert found["id"] == alerts.UNREAD and all(what in found["text"] for what in ("web 이슈 목록", "app#3 착수 질문", "점검 결과"))
 
 
 def test_조회하는_사이_끝난_작업은_지연으로_알리지_않는다(monkeypatch):

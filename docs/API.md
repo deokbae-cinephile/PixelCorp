@@ -93,11 +93,11 @@
 ## 알림과 푸시
 
 - `GET /api/alerts`: `{alerts: [{id, kind, text, anchor, subjects, finding}], push_key}`. `kind`는 이상·긴급·병목·점검, `anchor`는 화면의 이동할 곳, `finding`은 점검 알림의 `{repo, level, text, checked_at}`. 읽지 못한 자료가 있으면 `id`가 `unread`인 알림이 온다. 푸시 키를 준비하지 못하면 `push_key`는 빈 값이다.
-- `POST /api/push/subscribe`: 본문 `{subscription}`(브라우저 `PushSubscription.toJSON()`). 형식이 틀리거나 브라우저 푸시 서비스(Chrome·Firefox·Safari·Edge)의 주소가 아니면 400. 구독한 기기가 있으면 1분(`PUSH_CHECK_SECONDS`)마다 확인해, 기기마다 아직 받지 않은 알림을 보낸다. 전송에 실패하면 다음 확인 때 다시 보낸다. 끝난 구독(404·410)과 30일 동안 웹앱을 열지 않은 기기는 지운다.
+- `POST /api/push/subscribe`: 본문 `{subscription}`(브라우저 `PushSubscription.toJSON()`). 형식이 틀리거나 브라우저 푸시 서비스(Chrome·Firefox·Safari·Edge)의 주소가 아니면 400. 구독한 기기가 있으면 1분(`PUSH_CHECK_SECONDS`)마다 확인해, 기기마다 아직 받지 않은 알림을 보낸다. 전송에 실패하면 다음 확인 때 다시 보낸다. 남은 GitHub 요청이 200회보다 적으면 조회를 멈추고 한도 알림만 보낸다. 끝난 구독(404·410)과 30일 동안 웹앱을 열지 않은 기기는 지운다.
 
 ## 착수 질문
 
-- `GET /api/kickoff/questions`: `{questions: [{repo, issue_number, requested_at, questions: [{question, options, recommended}]}]}`. 보기는 2~4개(추천이 맨 앞), `recommended`는 추천 보기의 순번.
+- `GET /api/kickoff/questions`: `{questions: [{repo, issue_number, requested_at, questions: [{question, options, recommended}]}], failed}`. 보기는 2~4개(추천이 맨 앞), `recommended`는 추천 보기의 순번. `failed`는 GitHub에서 질문을 읽지 못한 이슈(`저장소#번호`).
 - `POST /api/kickoff/answer`: 본문 `{repo, issue_number, answers: [...]}`(질문 수만큼, 순서대로). 서버가 `## 💬 대표 답변` 코멘트를 남기고 착수를 이어 간다. 400(빈 값·개수 불일치), 409(기다리는 질문 없음), 502(코멘트 실패).
 
 ## 현황·진행 기록·점검
