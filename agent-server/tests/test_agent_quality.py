@@ -95,6 +95,7 @@ def test_issue_activity_filters_agent_pulls():
     comment.user.login = "bot"
     mine = Mock(number=9, html_url="u9", merged_at=datetime(2026, 12, 14), state="closed")
     mine.head.ref = "agent/issue-1-시작"
+    mine.head.repo.full_name = "o/r"
     other = Mock(number=10, html_url="u10", merged_at=None, state="open")
     other.head.ref = "agent/issue-12-다른"
     repo = Mock()
