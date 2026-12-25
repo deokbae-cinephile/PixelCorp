@@ -162,6 +162,8 @@ test.describe('모바일', () => {
   });
 
   test('맨 위에서 아래로 당겼다 놓으면 목록을 새로 읽는다', async ({ page }) => {
+    // 첫 화면을 다 읽은 뒤에 당긴다: 그 전에는 터치를 듣지 않고, 첫 조회를 새로 읽은 것으로 잘못 볼 수 있다
+    await expect(page.getByRole('button', { name: '이슈 movie#1 상세보기' })).toBeVisible();
     const reload = page.waitForRequest(r => new URL(r.url()).pathname === '/api/issues' && r.method() === 'GET');
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 150 }] });
