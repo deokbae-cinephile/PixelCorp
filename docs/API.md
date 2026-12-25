@@ -92,8 +92,8 @@
 
 ## 알림과 푸시
 
-- `GET /api/alerts`: `{alerts: [{id, kind, text, anchor, subjects, finding}], push_key}`. `kind`는 이상·긴급·병목·점검, `anchor`는 화면의 이동할 곳, `finding`은 점검 알림의 `{repo, level, text, checked_at}`.
-- `POST /api/push/subscribe`: 본문 `{subscription}`(브라우저 `PushSubscription.toJSON()`). 형식이 틀리면 400. 구독한 기기가 있으면 1분(`PUSH_CHECK_SECONDS`)마다 확인해 새 알림을 보낸다. 끝난 구독(404·410)은 지운다.
+- `GET /api/alerts`: `{alerts: [{id, kind, text, anchor, subjects, finding}], push_key}`. `kind`는 이상·긴급·병목·점검, `anchor`는 화면의 이동할 곳, `finding`은 점검 알림의 `{repo, level, text, checked_at}`. 읽지 못한 자료가 있으면 `id`가 `unread`인 알림이 온다. 푸시 키를 준비하지 못하면 `push_key`는 빈 값이다.
+- `POST /api/push/subscribe`: 본문 `{subscription}`(브라우저 `PushSubscription.toJSON()`). 형식이 틀리거나 브라우저 푸시 서비스(Chrome·Firefox·Safari·Edge)의 주소가 아니면 400. 구독한 기기가 있으면 1분(`PUSH_CHECK_SECONDS`)마다 확인해, 기기마다 아직 받지 않은 알림을 보낸다. 전송에 실패하면 다음 확인 때 다시 보낸다. 끝난 구독(404·410)과 30일 동안 웹앱을 열지 않은 기기는 지운다.
 
 ## 착수 질문
 

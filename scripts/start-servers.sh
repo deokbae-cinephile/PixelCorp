@@ -15,6 +15,8 @@ env_value() { grep "^$1=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1
 current_model() {
   local file name value
   file=$(env_value SETTINGS_FILE); [ -n "$file" ] || file="$PROJECT_DIR/agent-server/settings.json"
+  # 상대 경로는 서버와 같이 agent-server 기준으로 읽는다
+  case "$file" in /*) ;; *) file="$PROJECT_DIR/agent-server/$file" ;; esac
   value=$(python3 -c 'import json, sys
 try:
     model = json.load(open(sys.argv[1], encoding="utf-8"))["developer"]["model"]

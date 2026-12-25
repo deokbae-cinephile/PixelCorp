@@ -1,8 +1,8 @@
 import type { IssuePriority } from './api';
 
 // 같은 항목의 이슈를 다시 만들지 않도록 본문에 남기는 표식.
-// 바뀌는 부분(: 또는 ( 뒤의 PR 번호·검사 이름)은 빼고, 건수·일수 같은 숫자는 N으로 바꿔 항목 종류만 남긴다 (서버 inspection_fix.finding_key와 같은 규칙)
-export const findingKey = (text: string) => text.split(/[:(]/)[0].replace(/\d+(\.\d+)*/g, 'N').trim();
+// 바뀌는 부분(: 또는 ( 뒤의 PR 번호·검사 이름)은 빼고, 건수·일수 같은 숫자(전각 등 유니코드 숫자 포함)는 N으로 바꿔 항목 종류만 남긴다 (서버 inspection_fix.finding_key와 같은 규칙)
+export const findingKey = (text: string) => text.split(/[:(]/)[0].replace(/\p{Nd}+(\.\p{Nd}+)*/gu, 'N').trim();
 export const findingMarker = (text: string) => `<!-- inspection: ${findingKey(text)} -->`;
 
 // 점검 등급 → 이슈 중요도 (서버 자동 점검과 같다)

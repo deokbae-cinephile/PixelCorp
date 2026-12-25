@@ -18,7 +18,7 @@ MAX_NAME = 200
 
 
 def _path() -> Path:
-    return Path(os.getenv("SETTINGS_FILE", str(Path(__file__).resolve().parent / "settings.json")))
+    return Path(os.getenv("SETTINGS_FILE") or Path(__file__).resolve().parent / "settings.json")
 
 
 def _load() -> Dict[str, Dict[str, str]]:

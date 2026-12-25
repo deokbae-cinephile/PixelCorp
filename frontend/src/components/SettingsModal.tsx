@@ -131,8 +131,9 @@ function SettingsDialog({ onClose }: Pick<SettingsModalProps, 'onClose'>) {
             {data.models.length === 0 && (
               <p className="text-xs text-crt-dim">LM Studio가 꺼져 있어 모델 목록을 읽지 못했습니다. LM Studio를 켠 뒤 설정을 다시 열면 설치된 모델이 보입니다.</p>
             )}
+            {/* 저장하는 동안은 잠근다: 그 사이 고른 값을 저장 응답이 되돌리지 않게 */}
             {ROLES.map(role => (
-              <fieldset key={role.id} className="border-2 border-crt-line p-3 space-y-3">
+              <fieldset key={role.id} disabled={saving} className="border-2 border-crt-line p-3 space-y-3">
                 <legend className="px-1 text-sm text-crt-fg">{role.label}</legend>
                 <div>
                   <label htmlFor={`settings-${role.id}-model`} className="block text-sm text-crt-dim mb-1">

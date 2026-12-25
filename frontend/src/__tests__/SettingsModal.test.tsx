@@ -41,6 +41,17 @@ describe('SettingsModal', () => {
     expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ developer: { model: 'gemma-4-27b', preset: 'Qwen4 35B A3B' } }));
   });
 
+  it('저장하는 동안은 다른 값을 고를 수 없다 (저장 응답이 새로 고른 값을 되돌렸다)', async () => {
+    let finish: (v: typeof settings) => void = () => {};
+    vi.mocked(api.saveSettings).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    render(<SettingsModal isOpen onClose={() => {}} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: '저장' }));
+    expect(screen.getByRole('combobox', { name: '로컬 LLM 모델' })).toBeDisabled();
+    finish(settings);
+    expect(await screen.findByText(/저장했습니다/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '로컬 LLM 모델' })).toBeEnabled();
+  });
+
   it('LM Studio가 꺼져 목록이 없으면 지금 값만 보이고 켠 뒤 다시 열라고 알린다', async () => {
     vi.mocked(api.getSettings).mockResolvedValue({ ...settings, models: [] });
     render(<SettingsModal isOpen onClose={() => {}} />);

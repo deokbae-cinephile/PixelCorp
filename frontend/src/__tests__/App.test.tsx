@@ -30,7 +30,7 @@ describe('App', () => {
   it('헤더에 로고가 표시된다', () => {
     render(<App />);
     // 로고는 앱 이름(.env의 APP_NAME, 없으면 프로젝트 폴더 이름)을 그대로 보인다
-    expect(screen.getByRole('heading', { level: 1, name: new RegExp(`^${__APP_NAME__}\\s*설정$`) })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: `${__APP_NAME__} 설정` })).toBeInTheDocument();
     expect(__APP_NAME__).not.toBe('');
   });
 
@@ -80,7 +80,7 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByRole('region', { name: '현황판' })).toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: new RegExp(`^${__APP_NAME__}\\s*설정$`) }));
+    await user.click(screen.getByRole('button', { name: `${__APP_NAME__} 설정` }));
     expect(await screen.findByRole('dialog', { name: '설정' })).toBeInTheDocument();
   });
 

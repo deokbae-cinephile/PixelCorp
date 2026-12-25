@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AlertPanel } from '../components/AlertPanel';
-import { api, type Alert } from '../services/api';
+import { api, type Alert, type AlertList } from '../services/api';
+import { findingKey } from '../services/inspection';
+import { isInstalled, pushSupported, subscribePush } from '../services/push';
 
 vi.mock('../services/api', () => ({ api: { getAlerts: vi.fn(), createIssue: vi.fn(), subscribePush: vi.fn() } }));
+vi.mock('../services/push', () => ({ pushSupported: vi.fn(() => false), isInstalled: vi.fn(() => false), subscribePush: vi.fn() }));
 
 const stopped: Alert = { id: 'stopped', kind: '긴급', text: '멈춘 이슈 1건: app#1', anchor: 'issue-o--app-1', finding: null };
 const finding: Alert = {
@@ -16,9 +19,77 @@ const give = (...alerts: Alert[]) => vi.mocked(api.getAlerts).mockResolvedValue(
 describe('AlertPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(pushSupported).mockReturnValue(false);
+    vi.mocked(isInstalled).mockReturnValue(false);
     localStorage.clear();
   });
-  afterEach(() => window.history.replaceState(null, '', '/'));
+  afterEach(() => {
+    // 화면을 먼저 치운다: 정리 코드가 바꿔 둔 전역(navigator)을 쓴다
+    cleanup();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  /** 응답 시점을 테스트가 정하는 조회 */
+  const pending = () => {
+    let resolve: (v: AlertList) => void = () => {};
+    let reject: (e: Error) => void = () => {};
+    vi.mocked(api.getAlerts).mockReturnValueOnce(new Promise((ok, no) => { resolve = ok; reject = no; }));
+    return { give: (...alerts: Alert[]) => resolve({ alerts, pushKey: 'k' }), fail: () => reject(new Error('500')) };
+  };
+
+  it('첫 조회가 끝나기 전에는 알림이 없다고 말하지 않는다', async () => {
+    const first = pending();
+    render(<AlertPanel wsDown={false} onNavigate={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
+    expect(screen.queryByText(/막힌 곳이 없습니다/)).not.toBeInTheDocument();
+    await act(async () => first.give());
+    expect(screen.getByText(/막힌 곳이 없습니다/)).toBeInTheDocument();
+  });
+
+  it('늦게 온 앞 조회의 응답이 새 조회의 실패를 덮지 않는다', async () => {
+    const first = pending();
+    const second = pending();
+    render(<AlertPanel wsDown={false} onNavigate={vi.fn()} />);
+    window.dispatchEvent(new Event('ws-message'));
+    await act(async () => second.fail());
+    await act(async () => first.give());
+    expect(screen.getByText(/알림을 받지 못했습니다/)).toBeInTheDocument();
+  });
+
+  it('열린 앱에서 푸시를 누르면 새 목록을 받은 뒤 그 알림에 초점을 준다', async () => {
+    const worker = new EventTarget();
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { serviceWorker: worker }));
+    give(finding);
+    render(<AlertPanel wsDown={false} onNavigate={vi.fn()} />);
+    await screen.findByText(/CI 검사가 없습니다/);
+    const next = pending();
+    await act(async () => { worker.dispatchEvent(new MessageEvent('message', { data: { type: 'focus-alert', id: 'stopped' } })); });
+    await act(async () => next.give(finding, stopped));
+    await waitFor(() => expect(screen.getByText(/멈춘 이슈/).closest('li')).toHaveFocus());
+  });
+
+  it('권한을 허용했는데 등록이 실패하면 다시 시도할 수 있다', async () => {
+    const requestPermission = vi.fn().mockResolvedValue('granted');
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission });
+    vi.mocked(pushSupported).mockReturnValue(true);
+    vi.mocked(isInstalled).mockReturnValue(true);
+    vi.mocked(subscribePush).mockRejectedValueOnce(new Error('500')).mockResolvedValue(undefined);
+    give();
+    const user = userEvent.setup();
+    render(<AlertPanel wsDown={false} onNavigate={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: '푸시 알림 받기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('푸시 알림을 켜지 못했습니다');
+    await user.click(screen.getByRole('button', { name: '푸시 알림 받기' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '푸시 알림 받기' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // 권한은 한 번만 묻는다
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('점검 항목의 열쇠는 서버(Python)처럼 전각 숫자도 N으로 바꾼다', () => {
+    expect(findingKey('release-１２ 브랜치 CI가 3.5일째 실패')).toBe('release-N 브랜치 CI가 N일째 실패');
+  });
 
   it('알림을 누르면 그 위치로 이동한다', async () => {
     give(stopped);

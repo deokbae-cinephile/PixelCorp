@@ -6,8 +6,10 @@ import base64
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Dict, List
+from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -20,11 +22,15 @@ logger = get_logger("push")
 
 # 구독은 기기 몇 대면 충분하다 (외부 입력이 끝없이 쌓이지 않게)
 MAX_SUBSCRIPTIONS = 20
+# 웹앱을 열 때마다 구독을 다시 등록한다. 이만큼 등록이 없으면 대시보드에 더 접근하지 않는 기기로 보고 보내지 않는다
+SUBSCRIPTION_DAYS = 30
+# 브라우저의 푸시 서비스만 받는다: 서버가 아무 주소로나 요청을 보내지 않게 (Chrome·Firefox·Safari·Edge)
+PUSH_HOSTS = ("fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com")
 _lock = threading.Lock()
 
 
 def _dir() -> Path:
-    return Path(os.getenv("PUSH_DIR", str(Path(__file__).resolve().parent)))
+    return Path(os.getenv("PUSH_DIR") or Path(__file__).resolve().parent)
 
 
 def _read(name: str, fallback):
@@ -62,13 +68,27 @@ def keys() -> Dict[str, str]:
         return saved
 
 
-def _state() -> dict:
-    data = _read("push_subscriptions.json", {})
-    return {"subscriptions": data.get("subscriptions") or [], "sent": data.get("sent") or []}
+def _subscriptions() -> List[dict]:
+    """보낼 기기 목록. sent는 그 기기에 이미 알린 것, seen은 마지막으로 등록한 시각"""
+    saved = _read("push_subscriptions.json", {}).get("subscriptions") or []
+    oldest = time.time() - SUBSCRIPTION_DAYS * 86400
+    return [s for s in saved if s.get("seen", 0) > oldest]
 
 
 def has_subscribers() -> bool:
-    return bool(_state()["subscriptions"])
+    return bool(_subscriptions())
+
+
+def _push_service(endpoint: object) -> bool:
+    """알려진 푸시 서비스의 https 주소인지"""
+    if not isinstance(endpoint, str) or len(endpoint) > 2000:
+        return False
+    try:
+        url = urlsplit(endpoint)
+        host, port = url.hostname or "", url.port
+    except ValueError:
+        return False
+    return url.scheme == "https" and port in (None, 443) and any(host == h or host.endswith(f".{h}") for h in PUSH_HOSTS)
 
 
 def subscribe(subscription: object) -> bool:
@@ -76,48 +96,65 @@ def subscribe(subscription: object) -> bool:
     if not isinstance(subscription, dict):
         return False
     endpoint, sub_keys = subscription.get("endpoint"), subscription.get("keys")
-    if not (isinstance(endpoint, str) and endpoint.startswith("https://") and len(endpoint) <= 2000
-            and isinstance(sub_keys, dict) and all(isinstance(sub_keys.get(k), str) and sub_keys[k] for k in ("p256dh", "auth"))):
+    if not (_push_service(endpoint) and isinstance(sub_keys, dict)
+            and all(isinstance(sub_keys.get(k), str) and sub_keys[k] for k in ("p256dh", "auth"))):
         return False
-    entry = {"endpoint": endpoint, "keys": {k: sub_keys[k] for k in ("p256dh", "auth")}}
     with _lock:
-        state = _state()
-        state["subscriptions"] = ([s for s in state["subscriptions"] if s["endpoint"] != endpoint] + [entry])[-MAX_SUBSCRIPTIONS:]
-        _write("push_subscriptions.json", state)
+        saved = _subscriptions()
+        # 앱을 열 때마다 다시 등록하므로 이미 알린 기록은 이어 간다 (같은 알림이 또 가지 않게)
+        sent = next((s.get("sent") or [] for s in saved if s["endpoint"] == endpoint), [])
+        entry = {"endpoint": endpoint, "keys": {k: sub_keys[k] for k in ("p256dh", "auth")}, "seen": time.time(), "sent": sent}
+        rest = [s for s in saved if s["endpoint"] != endpoint]
+        _write("push_subscriptions.json", {"subscriptions": (rest + [entry])[-MAX_SUBSCRIPTIONS:]})
     return True
 
 
-def _send(subscription: dict, payload: str) -> bool:
-    """보낸다. 구독이 끝났으면(404·410) False"""
+def _send(subscription: dict, payload: str) -> str:
+    """보낸 결과: sent(보냄), gone(구독이 끝남: 404·410), failed(일시 실패: 다음 주기에 다시)"""
     try:
-        webpush(subscription_info=subscription, data=payload, vapid_private_key=keys()["private"],
+        webpush(subscription_info={k: subscription[k] for k in ("endpoint", "keys")}, data=payload, vapid_private_key=keys()["private"],
                 # webpush가 이 사전에 값을 더하므로 매번 새로 만든다
-                vapid_claims={"sub": os.getenv("PUSH_CONTACT", "mailto:admin@example.com")}, ttl=3600, timeout=10)
+                vapid_claims={"sub": os.getenv("PUSH_CONTACT") or "mailto:admin@example.com"}, ttl=3600, timeout=10)
     except WebPushException as e:
         status = getattr(e.response, "status_code", None)
         if status in (404, 410):
-            return False
-        logger.warning("푸시 전송 실패", status=status)
+            return "gone"
+        logger.warning("푸시 전송 실패 (다음 주기에 다시)", status=status)
+        return "failed"
     except Exception as e:
-        logger.warning("푸시 전송 실패", error=type(e).__name__)
-    return True
+        logger.warning("푸시 전송 실패 (다음 주기에 다시)", error=type(e).__name__)
+        return "failed"
+    return "sent"
 
 
-def notify(alerts: List[dict]) -> int:
-    """아직 알리지 않은 것이 든 알림만 보낸다 (보낸 알림 수)"""
+def notify(alerts: List[dict], complete: bool = True) -> int:
+    """기기마다 아직 알리지 않은 것이 든 알림만 보낸다 (보낸 횟수).
+    complete=False는 일부 자료를 못 읽은 목록: 빠진 알림을 해결된 것으로 보지 않는다 (다시 읽혔을 때 또 알리지 않게)"""
+    now_open = {s for a in alerts for s in a["subjects"]}
+    count, gone, delivered = 0, set(), {}
+    for device in _subscriptions():
+        endpoint = device["endpoint"]
+        done = delivered[endpoint] = set(device.get("sent") or [])
+        for alert in alerts:
+            if not set(alert["subjects"]) - done:
+                continue
+            payload = json.dumps({"title": app_name.get(), "body": f"[{alert['kind']}] {alert['text']}"[:300], "id": alert["id"]},
+                                 ensure_ascii=False)
+            result = _send(device, payload)
+            if result == "sent":
+                count += 1
+                done.update(alert["subjects"])
+            else:
+                if result == "gone":
+                    gone.add(endpoint)
+                # 응답이 없는 푸시 서비스를 알림 수만큼 기다리지 않는다
+                break
     with _lock:
-        state = _state()
-    sent = set(state["sent"])
-    fresh = [a for a in alerts if set(a["subjects"]) - sent]
-    gone = set()
-    for alert in fresh:
-        payload = json.dumps({"title": app_name.get(), "body": f"[{alert['kind']}] {alert['text']}"[:300], "id": alert["id"]},
-                             ensure_ascii=False)
-        gone |= {s["endpoint"] for s in state["subscriptions"] if not _send(s, payload)}
-    with _lock:
-        state = _state()
-        state["subscriptions"] = [s for s in state["subscriptions"] if s["endpoint"] not in gone]
-        # 지금 남아 있는 것만 기억한다: 해결됐다가 다시 생기면 다시 알린다
-        state["sent"] = sorted({s for a in alerts for s in a["subjects"]})
-        _write("push_subscriptions.json", state)
-    return len(fresh)
+        # 보내는 사이 새로 등록한 기기를 잃지 않게 다시 읽어 합친다
+        kept = [s for s in _subscriptions() if s["endpoint"] not in gone]
+        for s in kept:
+            done = delivered.get(s["endpoint"], set(s.get("sent") or []))
+            # 지금 남아 있는 것만 기억한다: 해결됐다가 다시 생기면 다시 알린다
+            s["sent"] = sorted(done & now_open if complete else done)
+        _write("push_subscriptions.json", {"subscriptions": kept})
+    return count

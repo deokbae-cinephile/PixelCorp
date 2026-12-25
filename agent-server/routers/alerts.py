@@ -21,36 +21,50 @@ router = APIRouter()
 PUSH_CHECK_SECONDS = float(os.getenv("PUSH_CHECK_SECONDS", "60"))
 
 
-async def _or(value, coroutine, what: str):
-    """한 자료를 못 읽어도 나머지 알림은 보인다"""
-    try:
-        return await coroutine
-    except Exception as e:
-        logger.warning(f"알림: {what}을(를) 읽지 못했습니다", error=str(e))
-        return value
-
-
 async def current_alerts() -> list:
     from health import check_llm_connection
 
+    unread: list = []
+
+    async def read(value, coroutine, what: str):
+        """한 자료를 못 읽어도 나머지 알림은 보이고, 못 읽은 것은 따로 알린다 (알림이 없는 것과 구분되게)"""
+        try:
+            return await coroutine
+        except Exception as e:
+            logger.warning(f"알림: {what}을(를) 읽지 못했습니다", error=str(e))
+            unread.append(what)
+            return value
+
     async def issue_list():
-        return json.loads((await issues.get_issues("")).body)["issues"]
+        body = json.loads((await issues.get_issues("")).body)
+        # 못 읽은 저장소는 지난 목록이 온다
+        unread.extend(f"{repo.split('/')[-1]} 이슈 목록" for repo in body.get("failed_repos") or [])
+        return body["issues"]
 
     async def waiting():
         body = json.loads((await kickoff.get_questions("")).body)
         return [(q["repo"], q["issue_number"]) for q in body["questions"]]
 
-    llm = await asyncio.to_thread(check_llm_connection)
+    listed, asked, health, llm = await asyncio.gather(
+        read([], issue_list(), "이슈 목록"), read([], waiting(), "착수 질문"),
+        read(None, inspection.repo_health(False, ""), "점검 결과"), asyncio.to_thread(check_llm_connection))
+    # 작업 현황은 조회가 끝난 뒤에 읽는다: 기다리는 사이 끝난 작업을 지연으로 알리지 않게
     status = {"llm": llm.get("status", "unknown"), **orchestrator.status()}
-    listed, asked, health = await asyncio.gather(
-        _or([], issue_list(), "이슈 목록"), _or([], waiting(), "착수 질문"),
-        _or(None, inspection.repo_health(False, ""), "점검 결과"))
-    return alerts.build(listed, status, asked, health, time.time())
+    return alerts.build(listed, status, asked, health, time.time(), unread)
+
+
+async def _push_key() -> str:
+    """푸시 공개 키. 키 파일을 못 써도 알림 목록은 보여야 하므로 빈 값을 준다 (화면은 푸시 버튼을 감춘다)"""
+    try:
+        return (await asyncio.to_thread(push.keys))["public"]
+    except Exception as e:
+        logger.warning("푸시 키를 준비하지 못했습니다", error=str(e))
+        return ""
 
 
 @router.get("/api/alerts")
 async def get_alerts(api_key: str = Depends(verify_api_key)):
-    return {"alerts": await current_alerts(), "push_key": (await asyncio.to_thread(push.keys))["public"]}
+    return {"alerts": await current_alerts(), "push_key": await _push_key()}
 
 
 @router.post("/api/push/subscribe")
@@ -69,6 +83,9 @@ async def push_loop():
         await asyncio.sleep(PUSH_CHECK_SECONDS)
         try:
             if await asyncio.to_thread(push.has_subscribers):
-                await asyncio.to_thread(push.notify, await current_alerts())
+                found = await current_alerts()
+                # 조회 실패는 화면에만 보인다: GitHub 일시 오류마다 휴대폰이 울리지 않게
+                known = [a for a in found if a["id"] != alerts.UNREAD]
+                await asyncio.to_thread(push.notify, known, len(known) == len(found))
         except Exception as e:
             logger.warning("푸시 확인 실패 (다음 주기에 다시)", error=str(e))

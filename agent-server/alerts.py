@@ -4,7 +4,7 @@
 """
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import inspection_fix
 import project_flow
@@ -23,6 +23,10 @@ STAGE_NAMES = {"pending": "대기", "kickoff": "착수", "development": "개발"
 AGENT_STAGES = {"kickoff", "development", "qa"}
 HOLD_LABEL = "status/hold"
 KICKOFF_ANCHOR = "kickoff-panel"
+# 자료를 읽지 못했다는 알림 (화면에만 보이고 푸시로는 보내지 않는다)
+UNREAD = "unread"
+# 점검 자체가 실패한 저장소의 항목 (routers/inspection._inspect). 고칠 이상 항목이 아니다
+INSPECT_FAILED = "점검하지 못했습니다"
 
 # 처리 중인 작업이 없는 것으로 처음 보인 시각 (저장소#번호:단계 → 초)
 _idle_since: Dict[str, float] = {}
@@ -76,15 +80,22 @@ def _handled(issues: List[dict], repo: str, text: str, now: float) -> bool:
     return False
 
 
-def build(issues: List[dict], status: Dict[str, Any], waiting: List[tuple], health: Optional[dict], now: float) -> List[dict]:
-    """알림 목록 (이상 → 긴급 → 병목 → 점검). waiting은 답을 기다리는 (저장소, 번호)"""
+def build(issues: List[dict], status: Dict[str, Any], waiting: List[tuple], health: Optional[dict], now: float,
+          unread: Sequence[str] = ()) -> List[dict]:
+    """알림 목록 (이상 → 긴급 → 병목 → 점검). waiting은 답을 기다리는 (저장소, 번호), unread는 읽지 못한 자료 이름"""
     alerts: List[dict] = []
+    repos = (health or {}).get("repos", [])
+    unread = [*unread, *(f"{_short(r['repo'])} 점검 결과" for r in repos
+                         if any(f["text"].startswith(INSPECT_FAILED) for f in r["findings"]))]
 
     if status.get("llm") != "healthy":
         alerts.append(_alert("이상", "llm", "LM Studio(로컬 모델)가 응답하지 않습니다. 에이전트가 일을 하지 못합니다."))
     remaining = status.get("github_remaining")
     if remaining is not None and remaining < GITHUB_LOW_REMAINING:
         alerts.append(_alert("이상", "github", f"GitHub 요청 한도가 {remaining}회 남았습니다. 소진되면 재설정(최대 1시간)까지 모든 작업이 멈춥니다."))
+
+    if unread:
+        alerts.append(_alert("이상", UNREAD, f"일부 자료를 읽지 못해 빠진 알림이 있을 수 있습니다: {', '.join(unread)}"))
 
     if waiting:
         refs = ", ".join(_ref(r, n) for r, n in waiting)
@@ -140,10 +151,11 @@ def build(issues: List[dict], status: Dict[str, Any], waiting: List[tuple], heal
                                  _anchor(i["repo"], i["id"])))
 
     # 점검: 저장소마다 아직 아무도 맡지 않은 심각·경고 항목 하나
-    for repo_health in (health or {}).get("repos", []):
+    for repo_health in repos:
         repo = repo_health["repo"]
         found = next((f for f in repo_health["findings"]
-                      if f["level"] in ("심각", "경고") and not _handled(issues, repo, f["text"], now)), None)
+                      if f["level"] in ("심각", "경고") and not f["text"].startswith(INSPECT_FAILED)
+                      and not _handled(issues, repo, f["text"], now)), None)
         if found:
             alerts.append(_alert("점검", f"finding:{repo}:{inspection_fix.finding_key(found['text'])}",
                                  f"{_short(repo)} {found['level']}: {found['text']}",

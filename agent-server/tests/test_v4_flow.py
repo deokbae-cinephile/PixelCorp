@@ -199,3 +199,9 @@ def test_새_저장소_CI는_server_폴더에_package_json이_생기면_그_폴�
         assert f"{run} {script}" in block
     # E2E보다 앞에서 돈다
     assert ci.index("if [ -f server/package.json ]") < ci.index("E2E 테스트")
+
+
+def test_설정_파일_경로가_비어_있으면_기본_파일을_쓴다(monkeypatch):
+    import settings
+    monkeypatch.setenv("SETTINGS_FILE", "")
+    assert settings._path().name == "settings.json" and settings._path().is_absolute()

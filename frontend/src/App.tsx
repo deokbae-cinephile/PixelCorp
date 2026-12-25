@@ -182,7 +182,8 @@ function App() {
             {/* 로고를 누르면 설정 창 (개발자의 모델·preset) */}
             <h1 className="font-teko text-3xl font-bold tracking-wide glow">
               <button type="button" onClick={() => setIsSettingsOpen(true)} aria-haspopup="dialog" className="flex items-center gap-2 min-h-[40px]">
-                {__APP_NAME__}
+                {/* 뒤의 숨은 글과 붙어 읽히지 않게 한 칸 띈다 */}
+                {__APP_NAME__}{' '}
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5 text-crt-dim" fill="none" stroke="currentColor" strokeWidth="1.5">
                   <circle cx="12" cy="12" r="3" />
                   <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />

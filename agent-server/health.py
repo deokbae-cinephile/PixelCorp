@@ -10,6 +10,9 @@ from openai import OpenAI
 from git_client.client import make_github
 from redact import redact
 
+# 연결은 받고 응답이 없는 모델 서버를 기다리는 시간(초). 라이브러리 기본값은 10분에 재시도 2번이라 알림과 헬스 응답이 함께 멈춘다
+LLM_CHECK_SECONDS = 5
+
 
 def check_llm_connection() -> Dict[str, Any]:
     """LLM 서버 연결 상태 확인"""
@@ -19,7 +22,7 @@ def check_llm_connection() -> Dict[str, Any]:
     start_time = time.time()
     
     try:
-        client = OpenAI(base_url=base_url, api_key=api_key)
+        client = OpenAI(base_url=base_url, api_key=api_key, timeout=LLM_CHECK_SECONDS, max_retries=0)
         # 간단한 테스트 호출 (모델 목록 조회)
         client.models.list()
         

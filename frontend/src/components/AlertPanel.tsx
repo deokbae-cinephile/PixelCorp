@@ -29,19 +29,23 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
   const [registered, setRegistered] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
   const [permission, setPermission] = useState(() => (pushSupported() ? Notification.permission : 'denied'));
+  // 이 기기의 구독 등록이 실패했는지 (권한은 허용됐어도 다시 시도할 수 있게 따로 둔다)
+  const [pushFailed, setPushFailed] = useState(false);
+  // 조회 순번: 늦게 온 옛 응답이 새 결과를 덮지 않게 한다
+  const requested = useRef(0);
+  const applied = useRef(0);
   const boxRef = useRef<HTMLDetailsElement>(null);
 
-  const load = useCallback(
-    () =>
-      api.getAlerts().then(
-        next => {
-          setList(next);
-          setFailed(false);
-        },
-        () => setFailed(true)
-      ),
-    []
-  );
+  const load = useCallback(() => {
+    const turn = ++requested.current;
+    const apply = (next: AlertList | null) => {
+      if (turn < applied.current) return;
+      applied.current = turn;
+      if (next) setList(next);
+      setFailed(!next);
+    };
+    return api.getAlerts().then(apply, () => apply(null));
+  }, []);
 
   useEffect(() => {
     void load();
@@ -59,8 +63,9 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
     const onMessage = (event: MessageEvent<unknown>) => {
       const data = event.data as { type?: unknown; id?: unknown } | null;
       if (data?.type !== 'focus-alert' || typeof data.id !== 'string') return;
-      setFocusId(data.id);
-      void load();
+      const id = data.id;
+      // 새 목록을 받은 뒤 초점을 준다: 방금 생긴 알림은 지금 목록에 없다
+      void load().then(() => setFocusId(id));
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
@@ -68,9 +73,17 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
 
   // 이미 허용한 기기는 열 때마다 구독을 다시 알린다 (서버가 잃었거나 브라우저가 바꿨을 수 있다)
   const pushKey = list?.pushKey;
+  const connect = useCallback(
+    (key: string) =>
+      subscribePush(key).then(
+        () => setPushFailed(false),
+        () => setPushFailed(true)
+      ),
+    []
+  );
   useEffect(() => {
-    if (pushKey && permission === 'granted' && isInstalled()) void subscribePush(pushKey).catch(() => {});
-  }, [pushKey, permission]);
+    if (pushKey && permission === 'granted' && isInstalled()) void connect(pushKey);
+  }, [pushKey, permission, connect]);
 
   const alerts: Alert[] = [
     ...(failed ? [local('server', '에이전트 서버에서 알림을 받지 못했습니다. 서버가 켜져 있는지 확인해 주세요.')] : []),
@@ -109,17 +122,15 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
   };
 
   const enablePush = async () => {
-    setError(null);
-    try {
-      const result = await Notification.requestPermission();
-      setPermission(result);
-      if (result === 'granted' && pushKey) await subscribePush(pushKey);
-    } catch {
-      setError('푸시 알림을 켜지 못했습니다. 다시 시도해 주세요.');
+    // 이미 허용했으면 묻지 않고 등록만 다시 한다. 처음이면 허용한 뒤 위 효과가 등록한다
+    if (permission === 'granted') {
+      if (pushKey) await connect(pushKey);
+      return;
     }
+    setPermission(await Notification.requestPermission());
   };
 
-  const offerPush = pushSupported() && isInstalled() && permission === 'default';
+  const offerPush = Boolean(pushKey) && pushSupported() && isInstalled() && (permission === 'default' || (permission === 'granted' && pushFailed));
 
   return (
     <section aria-label="알림" className="px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
@@ -134,7 +145,11 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
           <h2 className="font-semibold text-base">알림</h2>
           <span className="text-crt-dim text-sm">{alerts.length === 0 ? '-' : alerts.length}</span>
         </summary>
-        {alerts.length === 0 ? (
+        {!list && !failed && alerts.length === 0 ? (
+          <p role="status" className="pb-2 text-sm text-crt-dim">
+            불러오는 중...
+          </p>
+        ) : alerts.length === 0 ? (
           <p className="pb-2 text-sm text-crt-dim">지금은 급한 일이나 막힌 곳이 없습니다.</p>
         ) : (
           <ul className="space-y-2 pb-2">
@@ -175,6 +190,11 @@ export function AlertPanel({ wsDown, onNavigate }: AlertPanelProps) {
         <button type="button" onClick={() => void enablePush()} className="mt-2 min-h-[44px] w-full border-2 border-crt-line text-sm hover:bg-crt-line/20">
           푸시 알림 받기
         </button>
+      )}
+      {pushFailed && (
+        <p role="alert" className="mt-2 text-sm">
+          푸시 알림을 켜지 못했습니다. 다시 시도해 주세요.
+        </p>
       )}
       {error && (
         <p role="alert" className="mt-2 text-sm">
