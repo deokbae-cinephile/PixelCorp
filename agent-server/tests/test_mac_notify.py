@@ -76,6 +76,7 @@ async def test_stop_for_boss_comments_notifies_and_marks_stopped():
     orch = Orchestrator()
     with patch("websocket.manager.broadcast", new=AsyncMock()), \
          patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "get_issue", return_value={"state": "open", "labels": ["stage/qa"]}), \
          patch.object(orch.github, "add_label") as label, \
          patch("orchestrator.mac_notify.notify") as notify:
         await orch._stop_for_boss("o/movie-app", 7, "기본 브랜치 CI가 여전히 실패해요.")

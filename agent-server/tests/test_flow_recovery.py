@@ -171,8 +171,11 @@ async def test_취소된_PR_수정이_끝날_때까지_같은_저장소의_개�
     assert orch._ready(dev) is True
 
 
-# --- 6. 진행 여부 확인이 GitHub 일시 오류로 실패하면 아직 진행 중으로 본다 ---
+# --- 6. 진행 여부 확인이 GitHub 일시 오류로 실패하면 다시 읽고, 끝내 모르면 진행하지 않는다 ---
 @pytest.mark.asyncio
-async def test_진행_여부_확인이_실패해도_PR_감시를_멈추지_않는다():
-    pipe = DeliveryPipeline(Mock(), AsyncMock(), is_active=AsyncMock(side_effect=RuntimeError("502")), sleep=AsyncMock())
-    assert await pipe._left() is False
+async def test_진행_여부_확인은_다시_읽고_끝내_모르면_예외로_끝낸다():
+    once = DeliveryPipeline(Mock(), AsyncMock(), is_active=AsyncMock(side_effect=[RuntimeError("502"), True]), sleep=AsyncMock())
+    assert await once._left() is False
+    down = DeliveryPipeline(Mock(), AsyncMock(), is_active=AsyncMock(side_effect=RuntimeError("502")), sleep=AsyncMock())
+    with pytest.raises(RuntimeError):
+        await down._left()

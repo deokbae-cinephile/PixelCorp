@@ -51,6 +51,7 @@ async def test_pending_moves_to_kickoff_without_agent():
 
     with patch.object(orch, "get_agent") as get_agent, \
          patch.object(orch.github, "get_issue", return_value={"body": "그냥 이슈", "labels": ["stage/pending"]}), \
+         patch.object(orch.github, "get_comments", return_value=[]), \
          patch.object(orch.github, "replace_label_group") as relabel, \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
          patch("websocket.manager.broadcast", new=AsyncMock()):

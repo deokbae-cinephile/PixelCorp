@@ -155,6 +155,7 @@ async def test_plan_issue_in_pending_runs_project_flow_not_kickoff():
     task = Task(stage=Stage.PENDING, issue_number=5, repo_owner="o", repo_name="r")
     agent = AsyncMock()
     with patch.object(orch.github, "get_issue", return_value={"number": 5, "body": pf.plan_body({}, "")}), \
+         patch.object(orch.github, "get_comments", return_value=[]), \
          patch.object(orch, "start_project_advance") as advance, \
          patch.object(orch, "get_agent", return_value=agent):
         await orch._execute_task(task)
@@ -371,6 +372,7 @@ async def test_plan_item_skips_kickoff_and_goes_to_development():
     task = Task(stage=Stage.PENDING, issue_number=8, repo_owner="o", repo_name="r")
     issue = {"number": 8, "title": "메인 화면: 진열", "body": "<!-- plan-item: parent=1 order=1 -->", "labels": ["stage/pending"]}
     with patch.object(orch.github, "get_issue", return_value=issue), \
+         patch.object(orch.github, "get_comments", return_value=[]), \
          patch.object(orch.github, "get_issues", return_value=[issue]), \
          patch.object(orch.github, "replace_label_group") as relabel, \
          patch.object(orch, "get_agent") as get_agent, \

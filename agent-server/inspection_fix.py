@@ -240,7 +240,7 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
             if ci == "failure":
                 failing.append((p["number"], info["branch"], "ci"))
             continue
-        result = await asyncio.to_thread(github.squash_merge_pr, repo, p["number"])
+        result = await asyncio.to_thread(github.squash_merge_pr, repo, p["number"], info["head_sha"])
         if result.get("merged"):
             merged.append(p["number"])
         else:

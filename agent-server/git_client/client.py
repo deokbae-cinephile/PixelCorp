@@ -787,8 +787,8 @@ class GitHubClient:
             self._handle_github_error(e, "리뷰 한도 확인")
             raise
 
-    def squash_merge_pr(self, repo: str, pr_number: int, title: Optional[str] = None) -> Dict[str, Any]:
-        """PR을 squash로 병합하고 브랜치를 지운다. 충돌 등으로 병합할 수 없으면 사유를 돌려준다"""
+    def squash_merge_pr(self, repo: str, pr_number: int, sha: str = "") -> Dict[str, Any]:
+        """PR을 squash로 병합하고 브랜치를 지운다. sha를 주면 PR의 머리가 그 커밋일 때만 병합한다(확인한 뒤 올라온 커밋이 섞이지 않게). 충돌 등으로 병합할 수 없으면 사유를 돌려준다"""
         try:
             self._check_rate_limit()
             pr = self.client.get_repo(repo).get_pull(pr_number)
@@ -797,8 +797,8 @@ class GitHubClient:
             if pr.mergeable is False:
                 return {"merged": False, "message": "충돌 등으로 병합할 수 없습니다"}
             kwargs = {"merge_method": "squash"}
-            if title:
-                kwargs["commit_title"] = title
+            if sha:
+                kwargs["sha"] = sha
             try:
                 result = pr.merge(**kwargs)
                 done = {"merged": bool(result.merged), "message": result.message, "sha": result.sha or ""}

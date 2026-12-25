@@ -22,11 +22,12 @@ from dotenv import load_dotenv
 from typing import Dict, Any, List, Optional, Set
 import onboarding
 from llm.client import LLMClient
-from git_client.client import GitHubClient
+from git_client.client import GitHubClient, RateLimited
 from cache.sqlite_cache import SQLiteCache, AgentResult
 import mac_notify
 import agent_runner
 from contextlib import nullcontext
+from delivery import RETRY_WAITS
 from logger import get_logger
 from redact import redact
 
@@ -218,26 +219,37 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         """저장소의 작업 폴더 잠금"""
         return self._workspace_locks.setdefault(repo, asyncio.Lock())
 
+    async def _read(self, fn, *args):
+        """대표의 뜻(보류·종료·카드 이동)을 확인하는 GitHub 조회. 일시 오류는 간격을 늘리며 다시 읽고, 요청 한도는 풀릴 때까지 기다린다.
+        끝내 읽지 못하면 예외를 던진다: 부른 쪽은 모르는 채로 진행하지 않고 복구 순찰에 맡긴다"""
+        for pause in (*RETRY_WAITS, None):
+            try:
+                return await asyncio.to_thread(fn, *args)
+            except Exception as e:
+                if pause is None:
+                    raise
+                if isinstance(e, RateLimited):
+                    pause = e.wait + 5
+                logger.warning(f"이슈 상태 조회 실패, {int(pause)}초 뒤 다시 읽습니다: {e}")
+            await asyncio.sleep(pause)
+
     async def _card_in(self, repo: str, issue_number: int, stage: str) -> bool:
-        """카드가 아직 그 칸에 있는지 (종료·보류했거나 다른 칸으로 옮겼으면 False). 읽지 못하면 막지 않는다"""
+        """카드가 아직 그 칸에 있는지 (종료·보류했거나 다른 칸으로 옮겼으면 False).
+        끝내 읽지 못해도 False: 옮겼는지 모르는 채 결과를 반영하지 않는다 (올라간 PR과 남은 칸은 복구 순찰이 이어 간다)"""
         try:
-            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            issue = await self._read(self.github.get_issue, repo, issue_number)
         except Exception as e:
-            logger.warning(f"카드 위치 확인 실패 (진행, 이슈 #{issue_number}): {e}")
-            return True
+            logger.warning(f"카드 위치를 확인하지 못해 반영하지 않습니다 (복구 순찰이 이어 감, 이슈 #{issue_number}): {e}")
+            return False
         return not issue_is_closed(issue) and HOLD_LABEL not in (issue.get("labels") or []) and stage_of(issue) in ("", stage)
 
     async def _held(self, repo: str, issue: Dict[str, Any], issue_number: int) -> bool:
-        """대표가 보류한 이슈인지 (라벨, 라벨이 없던 때의 이슈는 대기 칸의 보류 코멘트)"""
+        """대표가 보류한 이슈인지 (라벨, 라벨이 없던 때의 이슈는 대기 칸의 보류 코멘트). 끝내 읽지 못하면 예외"""
         if HOLD_LABEL in (issue.get("labels") or []):
             return True
         if stage_of(issue) not in ("", "pending"):
             return False
-        try:
-            return held_by_comment(await asyncio.to_thread(self.github.get_comments, repo, issue_number))
-        except Exception as e:
-            logger.warning(f"보류 확인 실패 (진행, 이슈 #{issue_number}): {e}")
-            return False
+        return held_by_comment(await self._read(self.github.get_comments, repo, issue_number))
 
     def _get_issue_lock(self, repo: str, issue_number: int) -> asyncio.Lock:
         """이슈 잠금 반환 (없으면 생성). 다른 저장소의 같은 번호 이슈와 서로 막지 않도록 저장소별로 둔다"""
@@ -349,12 +361,14 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         repo = f"{task.repo_owner}/{task.repo_name}"
 
         try:
-            issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
+            issue = await self._read(self.github.get_issue, repo, task.issue_number)
+            # 줄에 서 있는 사이 대표가 종료하거나 보류한 이슈는 손대지 않는다 (라벨을 되돌려 종료 이슈가 되살아났다)
+            stopped = issue_is_closed(issue) or await self._held(repo, issue, task.issue_number)
         except Exception as e:
-            logger.warning(f"이슈 확인 실패 (진행, 이슈 #{task.issue_number}): {e}")
-            issue = {}
-        # 줄에 서 있는 사이 대표가 종료하거나 보류한 이슈는 손대지 않는다 (라벨을 되돌려 종료 이슈가 되살아났다)
-        if issue_is_closed(issue) or await self._held(repo, issue, task.issue_number):
+            # 보류·종료했는지 모르는 채 시작하지 않는다
+            logger.warning(f"이슈를 확인하지 못해 시작하지 않습니다 (복구 순찰이 다시 시작, 이슈 #{task.issue_number}): {e}")
+            return
+        if stopped:
             logger.info(f"이슈 #{task.issue_number}: 종료했거나 보류한 이슈라 {task.stage.value} 작업을 건너뜁니다")
             return
 
@@ -909,13 +923,13 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         })
 
     async def _plan_item_turn_now(self, repo: str, issue_number: int) -> bool:
-        """작업 이슈가 지금 차례인지 (작업 이슈가 아니거나 읽지 못하면 막지 않는다)"""
+        """작업 이슈가 지금 차례인지 (작업 이슈가 아니면 True). 읽지 못하면 앞 차례가 열려 있을 수 있어 미룬다"""
         try:
-            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            issue = await self._read(self.github.get_issue, repo, issue_number)
             return await self.is_plan_item_turn(repo, issue.get("body"))
         except Exception as e:
-            logger.warning(f"작업 차례 확인 실패 (막지 않고 진행): {e}")
-            return True
+            logger.warning(f"작업 차례를 확인하지 못해 미룹니다 (복구 순찰이 다시 시작): {e}")
+            return False
 
     async def _move_stage(self, task: Task, repo: str, stage: str):
         """단계 라벨을 옮기고 그 단계를 이어서 실행한다 (서버가 옮기는 것이라 연쇄 횟수를 센다)"""
