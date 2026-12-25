@@ -101,6 +101,10 @@ CONFLICT_REQUEST = (
 )
 
 
+class StateUnknown(RuntimeError):
+    """이슈가 아직 감시 대상인지 끝내 읽지 못했다: 멈춤으로 표시하지 않고 복구 순찰에 맡긴다"""
+
+
 @dataclass
 class DeliveryResult:
     merged: bool
@@ -158,11 +162,15 @@ class DeliveryPipeline:
         return time.monotonic() - self._paused
 
     async def _call(self, fn, *args):
-        """GitHub 호출. 일시 오류는 간격을 늘리며 다시 시도하고, 요청 한도에 걸리면 풀릴 때까지 기다린다.
+        """GitHub 호출 (동기 함수를 스레드에서 부른다)"""
+        return await self._retry(lambda: asyncio.to_thread(fn, *args))
+
+    async def _retry(self, start_call):
+        """일시 오류는 간격을 늘리며 다시 시도하고, 요청 한도에 걸리면 풀릴 때까지 기다린다.
         오류 한 번에 감시를 끝내면 이슈가 멈춤으로 남아 대표가 손으로 이어야 했다"""
         for pause in (*RETRY_WAITS, None):
             try:
-                return await asyncio.to_thread(fn, *args)
+                return await start_call()
             except Exception as e:
                 if pause is None:
                     raise
@@ -195,12 +203,11 @@ class DeliveryPipeline:
         """이슈가 PR 감시를 벗어났는지 (CI를 기다리는 사이 대표가 종료할 수 있어 고치기·병합 직전에 다시 본다)"""
         if not self._is_active:
             return False
+        # 확인하지 못한 채 고치거나 병합하지 않는다: 일시 오류는 다시 읽고, 끝내 모르면 예외로 감시를 끝낸다 (복구 순찰이 다시 붙인다)
         try:
-            return not await self._is_active()
+            return not await self._retry(self._is_active)
         except Exception as e:
-            # GitHub 일시 오류로 확인하지 못하면 아직 진행 중으로 본다 (예외가 감시를 멈춤으로 끝냈다)
-            logger.warning(f"PR 감시: 이슈 진행 여부를 확인하지 못해 진행 중으로 봅니다: {e}")
-            return False
+            raise StateUnknown(f"이슈 상태를 읽지 못했습니다: {e}") from e
 
     async def run(self, repo: str, issue_number: int, pr_number: int, branch: str, start_round: int = 0) -> DeliveryResult:
         """start_round: 이어 갈 때 앞서 고친 횟수 (서버를 다시 켜도 한도를 다시 세지 않게)"""
@@ -325,11 +332,11 @@ class DeliveryPipeline:
                         if not await self.fixer(repo, branch, issue_number, [f"{design_ref.DESIGN_MARKER} {d}" for d in diffs], []):
                             return DeliveryResult(False, "디자인 QA 차이를 고치거나 푸시하지 못했어요", round_no)
                         continue
-                result = await self._merge(repo, pr_number, round_no)
+                result = await self._merge(repo, pr_number, round_no, checks.get("head_sha", ""))
                 if result is None:
                     late_conflicts += 1
                     if late_conflicts > MAX_LATE_CONFLICTS:
-                        return DeliveryResult(False, "기본 브랜치와의 충돌이 되풀이돼 멈췄어요", round_no)
+                        return DeliveryResult(False, "병합하려 할 때마다 충돌하거나 새 커밋이 올라와 멈췄어요", round_no)
                     continue
                 if result.merged and leftover and not result.external:
                     result.message = f"CI 통과, {cfg['max_fix_rounds']}번 고친 뒤 남은 리뷰 지적 {leftover}건은 PR에 남기고 병합했어요"
@@ -400,7 +407,7 @@ class DeliveryPipeline:
                     if not review_done:
                         review_done, review_missing = await self._wait_out_review_limit(repo, pr_number, sha, cfg)
             if ci_done and review_done:
-                return {**status, "timed_out": False, "review_missing": review_missing}
+                return {**status, "timed_out": False, "review_missing": review_missing, "head_sha": info["head_sha"]}
             # CI 제한 시간은 CI가 끝나지 않을 때만 본다 (CI가 끝나고 리뷰 한도가 풀리기를 기다리는 동안은 넘어가지 않게)
             if not ci_done and elapsed >= cfg["ci_timeout"]:
                 return {**status, "timed_out": True}
@@ -437,12 +444,12 @@ class DeliveryPipeline:
             return True, True
         return False, False
 
-    async def _merge(self, repo: str, pr_number: int, round_no: int) -> Optional[DeliveryResult]:
-        """병합한다. 그 사이 기본 브랜치와 충돌했으면 None (부른 쪽이 충돌부터 푼다)"""
+    async def _merge(self, repo: str, pr_number: int, round_no: int, checked_sha: str = "") -> Optional[DeliveryResult]:
+        """CI와 리뷰를 확인한 커밋(checked_sha)을 병합한다. 그 사이 기본 브랜치와 충돌했거나 새 커밋이 올라왔으면 None (부른 쪽이 처음부터 다시 본다)"""
         info = await self._pr_info(repo, pr_number)
         if info.get("merged"):
             return DeliveryResult(True, "PR이 이미 병합되어 있어요", round_no, merge_sha=info.get("merge_sha") or "", external=True)
-        if info.get("mergeable") is False:
+        if info.get("mergeable") is False or (checked_sha and info.get("head_sha") != checked_sha):
             return None
         for last in (False, False, True):
             # CI·리뷰·디자인 QA를 기다리거나 오류로 쉬는 사이 대표가 옮겼을 수 있어 병합할 때마다 다시 본다
@@ -450,7 +457,7 @@ class DeliveryPipeline:
                 return DeliveryResult(False, LEFT_MESSAGE, round_no, aborted=True)
             try:
                 # 이미 병합됐으면 그대로 성공을 돌려주는 호출이라 다시 불러도 안전하다
-                result = await asyncio.to_thread(self.github.squash_merge_pr, repo, pr_number)
+                result = await asyncio.to_thread(self.github.squash_merge_pr, repo, pr_number, checked_sha)
                 break
             except Exception as e:
                 if last:
@@ -461,6 +468,7 @@ class DeliveryPipeline:
                 await self._call(self.github.get_pr_info, repo, pr_number)
         if result.get("merged"):
             return DeliveryResult(True, "CI 통과, 리뷰 지적 없음: PR을 병합했어요", round_no, merge_sha=result.get("sha") or "")
-        if (await self._pr_info(repo, pr_number)).get("mergeable") is False:
+        info = await self._pr_info(repo, pr_number)
+        if info.get("mergeable") is False or (checked_sha and info.get("head_sha") != checked_sha):
             return None
         return DeliveryResult(False, f"병합하지 못했어요: {result.get('message', '')}", round_no)

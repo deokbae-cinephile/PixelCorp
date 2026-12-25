@@ -6,6 +6,8 @@
 import os
 import tempfile
 
+import pytest
+
 os.environ["GITHUB_TOKEN"] = ""
 # 앱 이름은 폴더 이름을 따르므로(작업용 worktree는 폴더 이름이 다르다) 테스트에서는 고정한다 (폴더 이름 동작은 test_app_name에서 따로 본다)
 os.environ["APP_NAME"] = "PixelCorp"
@@ -58,3 +60,22 @@ os.environ["LOG_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-logs-"), "age
 os.environ["LLM_TRACE_DIR"] = tempfile.mkdtemp(prefix="ihd-llm-trace-")
 # 보안 업데이트를 켠 시각 기록도 임시 파일에 둔다
 os.environ["SECURITY_ENABLED_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-security-"), "security_updates_enabled.json")
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_wait(monkeypatch):
+    """GitHub 조회를 다시 시도하는 횟수는 그대로 두고 기다리지만 않는다"""
+    import orchestrator
+    monkeypatch.setattr(orchestrator, "RETRY_WAITS", (0,) * len(orchestrator.RETRY_WAITS))
+
+
+@pytest.fixture(autouse=True)
+def _no_container_guard(monkeypatch, request):
+    """테스트가 실제 Docker 네트워크와 Colima 방화벽을 건드리지 않게 한다 (규칙 자체는 test_container_guard에서 본다)"""
+    if "container_guard" not in request.module.__name__:
+        monkeypatch.setattr("container_guard.network_args", lambda: ["--network", "pixelcorp"])
+
+# 테스트 클라이언트가 쓰는 주소(testserver·t)를 이 맥의 이름으로 본다 (접속 주소 확인은 test_same_site에서 따로 본다)
+import auth  # noqa: E402
+
+auth.LOCAL_NAMES.update({"testserver", "t"})

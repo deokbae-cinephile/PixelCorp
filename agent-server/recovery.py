@@ -76,6 +76,10 @@ class RecoveryMixin:
             waiting |= project_flow.waiting_items(issues)
             rest = []
             for issue in issues:
+                # 공개 저장소에는 누구나 이슈를 열 수 있다: 외부인의 이슈는 대표가 단계 라벨을 붙이기 전에는 시작하지 않는다
+                # (라벨은 저장소에 쓸 수 있는 사람만 붙인다)
+                if issue.get("trusted") is False and not project_flow._stage_label(issue):
+                    continue
                 try:
                     done = await self._recover_pull(repo, issue, waiting)
                 except Exception as e:

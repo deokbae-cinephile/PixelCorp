@@ -105,7 +105,7 @@ async def test_stale_human_pr_needs_the_boss():
 async def test_stale_bot_pr_with_green_ci_is_merged_and_agent_pr_left_to_recovery():
     gh = _pr_gh(_stale_repo((4, "dependabot[bot]"), (5, "acme")), {4: "dependabot/npm/x", 5: "agent/issue-9-a"})
     outcome, note = await fix.handle_start(gh, "o/r", "N일 넘게 열린 PR N건")
-    gh.squash_merge_pr.assert_called_once_with("o/r", 4)
+    gh.squash_merge_pr.assert_called_once_with("o/r", 4, "s4")
     assert outcome == fix.RESOLVED and "#4" in note and "#5" in note
 
 
@@ -129,6 +129,7 @@ async def test_resolved_inspection_issue_is_closed_without_kickoff():
     task = Task(stage=Stage.PENDING, issue_number=11, repo_owner="o", repo_name="r")
     agent = AsyncMock()
     with patch.object(orch.github, "get_issue", return_value=_issue(f"<!-- inspection: {NO_CONFIG} -->")), \
+         patch.object(orch.github, "get_comments", return_value=[]), \
          patch.object(orch.github, "repo_snapshot", return_value=HEALTHY), \
          patch.object(orch.github, "add_comment") as comment, \
          patch.object(orch.github, "replace_label_group") as replace, \
@@ -153,6 +154,7 @@ async def test_manual_inspection_issue_stops_for_the_boss_with_note():
     stale = _stale_repo((3, "someone"))
     with patch.object(orch.github, "get_pr_info", return_value={"branch": "feature", "head_sha": "s"}), \
          patch.object(orch.github, "get_issue", return_value=_issue("<!-- inspection: N일 넘게 열린 PR N건 -->")), \
+         patch.object(orch.github, "get_comments", return_value=[]), \
          patch.object(orch.github, "repo_snapshot", return_value=stale), \
          patch.object(orch.github, "add_comment") as comment, \
          patch.object(orch.github, "add_label") as label, \
@@ -170,6 +172,7 @@ async def test_manual_inspection_issue_stops_for_the_boss_with_note():
 @pytest.mark.asyncio
 async def test_merged_inspection_fix_closes_when_resolved_else_stops_for_the_boss():
     orch = Orchestrator()
+    orch.github = Mock(get_issue=Mock(return_value={"state": "open", "labels": ["stage/qa"]}))
     body = f"<!-- inspection: {NO_CONFIG} -->"
     # 병합 커밋을 넘겨 그 커밋의 CI를 보게 한다
     with patch("inspection_fix.still_present", new=AsyncMock(return_value=False)) as present, \

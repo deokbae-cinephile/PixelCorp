@@ -1,6 +1,6 @@
 """줄 서는 차례: 등록순이고 중요도 높음만 맨 앞 (v3.0.0 대표 결정). 진행 중인 작업은 멈추지 않는다"""
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -130,6 +130,7 @@ async def test_pr_fix_waits_while_other_high_priority_issue_develops(monkeypatch
     """중요도 높은 이슈가 개발되는 동안 다른 이슈의 PR 수정(모델 사용)은 미룬다"""
     orch = Orchestrator()
     orch._current = {"repo": "o/r", "issue": 1, "stage": "development", "priority": HIGH, "started_at": 0}
+    orch.github = Mock(get_issue=Mock(return_value={"state": "open", "labels": ["stage/qa"]}))
     fixer = AsyncMock(return_value=True)
     real_sleep = asyncio.sleep
     calls = []

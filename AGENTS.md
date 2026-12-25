@@ -41,6 +41,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 - **착수**: 대표가 등록한 이슈만 거친다(ROADMAP 작업은 바로 개발). 꼭 필요한 것만 객관식으로 묻는다(이슈마다 한 번, 10문항까지, 보기 2~4개, 추천 하나). 기획서·명세는 쓰지 않는다. 개발 지시에 넣는 작업 규칙은 800자 이내로 유지한다.
 - **개발**: OpenCode(Docker 이미지 `pixelcorp-agent:2.5.1-jdk21`, 화면 작업은 `pixelcorp-designer:2.5.1-jdk21`)가 저장소 사본을 직접 고치고 검사한다. commit·push는 서버만 한다. Docker가 없으면 조용히 다른 방식으로 넘어가지 않고 멈추고 알린다.
 - **QA**: PR을 올린 뒤부터 병합까지. CI 실패와 리뷰 지적을 개발자가 고친다(최대 3번). **CI 통과 + 리뷰 받음 + 새 지적 없음**이면 squash 병합하고 바로 종료한다. 화면 작업은 디자인 QA(90점)도 거친다. 새 프로젝트 1단계 작업·초기 세팅 PR은 리뷰 없이 CI만 본다.
+- **믿는 작성자**: 저장소에 쓸 수 있는 사람의 이슈·코멘트만 흐름에 쓴다. 외부인의 이슈는 단계 라벨이 붙기 전에는 시작하지 않고, 포크의 PR은 에이전트 PR로 보지 않는다(`git_client/client.py`, `docs/WORKFLOW.md`).
 - **병합 판단**: 코멘트가 아니라 PR의 실제 상태로 한다(`last_agent_pull`).
 - **보류**: 대기로 옮긴 이슈다(`POST /api/update-stage`). 다른 단계로 옮기기 전에는 어떤 경로로도 시작하지 않는다.
 - **멈춤**: 서버가 넘기지 못한 이슈는 그 칸에 두고 사유 코멘트, 대시보드·맥 알림으로 알린다. **다시 진행**을 누르면 이어 간다.
@@ -94,7 +95,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 
 ## 9. 운영 규칙 (자세한 방법은 `docs/DEVELOPMENT.md`, 설정 값은 `docs/SETUP.md`)
 - **비밀값**: 토큰은 git 주소·명령·로그·코멘트에 남기지 않는다(`workspace.auth_env`, `redact.py`). 외부 도구에는 비밀값을 뺀 환경을 넘긴다. 웹 푸시 키(`push_keys.json`)는 서버가 만들어 본인만 읽게 두고 git에 넣지 않는다.
-- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel과 GitHub 웹훅은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 연다.
+- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel과 GitHub 웹훅은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 연다. 모델 코드를 돌리는 `docker run`에는 `container_guard.network_args()`를 붙인다(컨테이너가 대시보드 API에 닿지 못하게).
 - **서버 실행**: `pixelcorp {on|off|restart|status|open|setup|logs}` 또는 `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 더블클릭 앱 `<앱 이름> on.app`은 `scripts/rebrand.sh`가 기기마다 만든다(저장소에 넣지 않음). 폴더 이름·`APP_NAME`이 바뀌면 서버 시작 때 그림·앱·명령 링크·자동 시작 경로를 자동으로 맞춘다(`docs/SETUP.md` 이름 바꾸기). macOS 전용.
 - **이식성**: 경로·계정·접속 주소를 코드에 박지 않는다. 프로젝트 폴더는 스크립트 위치에서, 커밋 작성자는 `GITHUB_TOKEN` 계정에서 읽는다.
 - **모델 설정 순서**: 설정 창(`agent-server/settings.json`) → `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → `settings.DEFAULT_MODEL`. preset은 설정 창 → `LLM_REQUIRED_PRESET` → `Qwen4 35B A3B`.

@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import container_guard
 import local_check
 from logger import get_logger
 
@@ -467,7 +468,12 @@ def _run(out: Path, script: str, source: Optional[Path] = None) -> bool:
     """브라우저 이미지에서 스크립트를 돌린다 (모델이 쓴 앱 코드를 맥에서 직접 돌리지 않는다)"""
     import agent_runner
     (out / "capture.js").write_text(CAPTURE_JS, encoding="utf-8")
-    cmd = ["docker", "run", "--rm", "--name", f"pixelcorp-design-{uuid.uuid4().hex[:10]}", "-e", "CI=true",
+    try:
+        network = container_guard.network_args()
+    except container_guard.GuardError as e:
+        logger.warning(f"디자인 캡처를 건너뜁니다: {e}")
+        return False
+    cmd = ["docker", "run", "--rm", "--name", f"pixelcorp-design-{uuid.uuid4().hex[:10]}", *network, "-e", "CI=true",
            "-v", f"{out.resolve()}:/out", "-w", "/app"]
     if source:
         cmd += ["--mount", f"type=bind,src={source.resolve()},dst=/src,readonly"]

@@ -40,6 +40,25 @@ def _clean(body: Any) -> Any:
     return redact(body) if isinstance(body, str) else body
 
 
+# 저장소에 쓸 수 있을지 모르는 사람 (GitHub의 author_association). 읽기만 하는 협업자·조직원도 있어 권한을 따로 읽는다.
+# 공개 저장소에는 누구나 이슈와 코멘트를 달 수 있다
+INSIDERS = {"MEMBER", "COLLABORATOR"}
+WRITE_PERMISSIONS = {"admin", "maintain", "write"}
+# 서버가 흐름을 정하는 데 쓰는 숨은 표식 (계획·작업 순서·점검 등)
+_HIDDEN_MARK = re.compile(r"<!--.*?(-->|\Z)", re.S)
+
+
+def _is_reviewer(user: Any, reviewer: str) -> bool:
+    """그 리뷰어의 계정인지. 이름이 비슷한 다른 계정의 글을 리뷰로 받아 개발자에게 넘기지 않게 정확히 비교한다"""
+    return ((user.login if user else "") or "").lower() in (reviewer, f"{reviewer}[bot]")
+
+
+def _own_agent_pull(pr: Any, repo: str, prefix: str) -> bool:
+    """이 저장소에 올린 에이전트 브랜치의 PR인지. 포크에서 같은 이름의 브랜치로 연 PR은 에이전트의 것이 아니다"""
+    source = pr.head.repo.full_name if pr.head.repo else ""
+    return pr.head.ref.startswith(prefix) and source.lower() == repo.lower()
+
+
 def make_github(token: str, **kwargs) -> Github:
     """서버의 모든 GitHub 클라이언트를 같은 재시도 설정으로 만든다"""
     return Github(token, retry=github_retry(), **kwargs)
@@ -136,6 +155,43 @@ class GitHubClient:
             self._handle_github_error(e, "저장소 목록 조회")
             raise
 
+    # 권한 캐시 ((저장소, 계정) → (읽은 시각, 쓸 수 있는지)). 코멘트마다 API를 부르지 않는다
+    PERMISSION_TTL_SECONDS = 600
+
+    def _can_write(self, repo: str, login: str) -> bool:
+        """그 계정이 저장소에 쓸 수 있는지. 읽지 못하면 예외로 알린다 (외부인으로 보면 대표의 보류를 놓친다)"""
+        cache = self.__dict__.setdefault("_permissions", {})
+        cached = cache.get((repo, login))
+        if cached and time.time() - cached[0] < self.PERMISSION_TTL_SECONDS:
+            return cached[1]
+        try:
+            allowed = self.client.get_repo(repo, lazy=True).get_collaborator_permission(login) in WRITE_PERMISSIONS
+        except GithubException as e:
+            # 404만 그런 계정이 없다는 뜻이다. 403은 토큰이 권한을 보지 못한 것이라 모르는 것으로 본다
+            if e.status != 404:
+                raise
+            allowed = False
+        cache[(repo, login)] = (time.time(), allowed)
+        return allowed
+
+    def _trusted(self, repo: str, item: Any) -> bool:
+        """이슈·코멘트를 저장소에 쓸 수 있는 사람이 썼는지"""
+        # PyGithub 2.5에는 이 속성이 없고, raw_data는 항목마다 다시 조회하므로 목록 응답에 든 값을 바로 읽는다
+        raw = getattr(item, "_rawData", None)
+        association = raw.get("author_association") if isinstance(raw, dict) else None
+        if association in INSIDERS:
+            return bool(item.user) and self._can_write(repo, item.user.login)
+        if association:
+            return association == "OWNER"
+        # 응답에 값이 없으면 토큰 계정이 쓴 것만 믿는다
+        if not getattr(self, "_login", ""):
+            self._login = self.client.get_user().login
+        return bool(item.user) and item.user.login == self._login
+
+    def _issue_body(self, issue: Any, trusted: bool) -> str:
+        """이슈 본문. 외부인이 쓴 본문의 숨은 표식은 지운다 (계획 이슈나 다음 차례 작업으로 꾸미지 못하게)"""
+        return (issue.body or "") if trusted else _HIDDEN_MARK.sub("", issue.body or "")
+
     # AGENTS.md 짧은 캐시 (저장소 → (읽은 시각, 내용)). 에이전트가 연달아 실행돼도 API 호출을 줄인다
     _agents_md_cache: Dict[str, tuple] = {}
     AGENTS_MD_TTL_SECONDS = 60
@@ -190,10 +246,12 @@ class GitHubClient:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.get_issue(issue_number)
+            trusted = self._trusted(repo, issue)
             return {
                 "number": issue.number,
                 "title": issue.title,
-                "body": issue.body or "",
+                "body": self._issue_body(issue, trusted),
+                "trusted": trusted,
                 "state": issue.state,
                 "repo": repo,
                 "labels": [label.name for label in issue.labels],
@@ -223,10 +281,13 @@ class GitHubClient:
             for issue in issues:
                 if issue.pull_request:
                     continue
+                trusted = self._trusted(repo, issue)
                 result.append({
                     "number": issue.number,
                     "title": issue.title,
-                    "body": issue.body or "",
+                    "body": self._issue_body(issue, trusted),
+                    # 저장소에 쓸 수 있는 사람이 등록했는지 (아니면 서버가 스스로 시작하지 않는다)
+                    "trusted": trusted,
                     "state": issue.state,
                     "repo": repo,
                     "labels": [label.name for label in issue.labels],
@@ -257,12 +318,13 @@ class GitHubClient:
             raise
     
     def get_comments(self, repo: str, issue_number: int) -> List[Dict[str, str]]:
-        """이슈 코멘트 목록 (오래된 순). 온보딩 문답을 모으는 데 쓴다"""
+        """이슈 코멘트 목록 (오래된 순). 진행 표식·대표 답변·온보딩 문답을 읽는 데 쓰므로, 저장소에 쓸 수 있는 사람의 것만 준다
+        (외부인이 대표 답변이나 보류처럼 꾸민 코멘트로 흐름을 바꾸거나 개발 지시에 끼어들지 못하게)"""
         try:
             self._check_rate_limit()
             issue = self.client.get_repo(repo).get_issue(issue_number)
             return [{"user": c.user.login if c.user else "", "body": c.body or "",
-                     "created_at": c.created_at.isoformat() if c.created_at else None} for c in issue.get_comments()]
+                     "created_at": c.created_at.isoformat() if c.created_at else None} for c in issue.get_comments() if self._trusted(repo, c)]
         except GithubException as e:
             self._handle_github_error(e, "코멘트 조회")
             raise
@@ -279,7 +341,7 @@ class GitHubClient:
             pulls = []
             # 최근 PR 30개만 본다 (오래된 PR까지 훑으면 호출이 늘어난다)
             for pr in islice(repo_obj.get_pulls(state="all", sort="created", direction="desc"), 30):
-                if pr.head.ref.startswith(prefix):
+                if _own_agent_pull(pr, repo, prefix):
                     pulls.append({"number": pr.number, "url": pr.html_url, "state": "merged" if pr.merged_at else pr.state})
             return {
                 "comments": [
@@ -499,7 +561,7 @@ class GitHubClient:
             self._check_rate_limit()
             prefix = f"agent/issue-{issue_number}-"
             for pr in self.client.get_repo(repo).get_pulls(state="open"):
-                if pr.head.ref.startswith(prefix):
+                if _own_agent_pull(pr, repo, prefix):
                     return {"number": pr.number, "branch": pr.head.ref, "url": pr.html_url}
             return None
         except GithubException as e:
@@ -514,7 +576,7 @@ class GitHubClient:
             prefix = f"agent/issue-{issue_number}-"
             pulls = self.client.get_repo(repo).get_pulls(state="all", sort="created", direction="desc")
             for pr in islice(pulls, 100):
-                if pr.head.ref.startswith(prefix):
+                if _own_agent_pull(pr, repo, prefix):
                     return {
                         "number": pr.number, "branch": pr.head.ref, "url": pr.html_url, "state": pr.state,
                         "merged": bool(pr.merged_at), "created_at": pr.created_at.isoformat(),
@@ -658,7 +720,7 @@ class GitHubClient:
             pr = self.client.get_repo(repo).get_pull(pr_number)
             exclude_ids = exclude_ids or set()
             comments = [c for c in pr.get_review_comments()
-                        if ((c.user.login if c.user else "") or "").lower().startswith(reviewer) and c.id not in exclude_ids]
+                        if _is_reviewer(c.user, reviewer) and c.id not in exclude_ids]
             # 서버를 다시 켜면 exclude_ids가 비므로, 이미 고쳐 해결된 지적을 또 주지 않게 GitHub의 표시로 거른다
             settled = self._settled_comments(repo, pr_number) if comments else set()
             result = []
@@ -704,9 +766,8 @@ class GitHubClient:
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             for review in pr.get_reviews():
-                login = (review.user.login if review.user else "") or ""
                 moment = review.submitted_at
-                if not login.lower().startswith(reviewer) or not moment:
+                if not _is_reviewer(review.user, reviewer) or not moment:
                     continue
                 if moment.tzinfo is None:
                     moment = moment.replace(tzinfo=timezone.utc)
@@ -726,7 +787,7 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             pr = self.client.get_repo(repo).get_pull(pr_number)
-            return any(((r.user.login if r.user else "") or "").lower().startswith(reviewer) for r in pr.get_reviews())
+            return any(_is_reviewer(r.user, reviewer) for r in pr.get_reviews())
         except GithubException as e:
             self._handle_github_error(e, "리뷰 이력 확인")
             raise
@@ -770,12 +831,11 @@ class GitHubClient:
             if started.tzinfo is None:
                 started = started.replace(tzinfo=timezone.utc)
             for c in self.client.get_repo(repo).get_issue(pr_number).get_comments():
-                login = (c.user.login if c.user else "") or ""
                 moment = c.updated_at or c.created_at
                 if moment and moment.tzinfo is None:
                     moment = moment.replace(tzinfo=timezone.utc)
                 body = c.body or ""
-                if not login.lower().startswith(reviewer) or not moment or moment < started or "review limit reached" not in body.lower():
+                if not _is_reviewer(c.user, reviewer) or not moment or moment < started or "review limit reached" not in body.lower():
                     continue
                 hours = re.search(r"available in (\d+)\s*hours?", body, re.I)
                 minutes = re.search(r"available in (?:\d+\s*hours?\s*(?:and\s*)?)?(\d+)\s*minutes?", body, re.I)
@@ -787,8 +847,8 @@ class GitHubClient:
             self._handle_github_error(e, "리뷰 한도 확인")
             raise
 
-    def squash_merge_pr(self, repo: str, pr_number: int, title: Optional[str] = None) -> Dict[str, Any]:
-        """PR을 squash로 병합하고 브랜치를 지운다. 충돌 등으로 병합할 수 없으면 사유를 돌려준다"""
+    def squash_merge_pr(self, repo: str, pr_number: int, sha: str = "") -> Dict[str, Any]:
+        """PR을 squash로 병합하고 브랜치를 지운다. sha를 주면 PR의 머리가 그 커밋일 때만 병합한다(확인한 뒤 올라온 커밋이 섞이지 않게). 충돌 등으로 병합할 수 없으면 사유를 돌려준다"""
         try:
             self._check_rate_limit()
             pr = self.client.get_repo(repo).get_pull(pr_number)
@@ -797,8 +857,8 @@ class GitHubClient:
             if pr.mergeable is False:
                 return {"merged": False, "message": "충돌 등으로 병합할 수 없습니다"}
             kwargs = {"merge_method": "squash"}
-            if title:
-                kwargs["commit_title"] = title
+            if sha:
+                kwargs["sha"] = sha
             try:
                 result = pr.merge(**kwargs)
                 done = {"merged": bool(result.merged), "message": result.message, "sha": result.sha or ""}

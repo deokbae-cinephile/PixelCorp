@@ -58,7 +58,7 @@ async def test_merges_when_ci_passes_and_no_review_comments():
     result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
     assert result.merged and result.fix_rounds == 0
     fixer.assert_not_called()
-    gh.squash_merge_pr.assert_called_once_with("o/r", 10)
+    gh.squash_merge_pr.assert_called_once_with("o/r", 10, "abc")
 
 
 @pytest.mark.asyncio
@@ -341,7 +341,7 @@ async def test_merges_when_only_review_comments_remain_after_max_rounds():
     result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
     assert result.merged and fixer.await_count == 2
     assert "남은 리뷰 지적 1건" in result.message
-    gh.squash_merge_pr.assert_called_once_with("o/r", 10)
+    gh.squash_merge_pr.assert_called_once_with("o/r", 10, "abc")
 
 
 @pytest.mark.asyncio

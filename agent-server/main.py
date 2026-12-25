@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 import app_name
+from auth import SameSiteOnly
 from common import APP_VERSION, logger
 from health import get_health_status
 from orchestrator import orchestrator
@@ -45,6 +46,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title=f"{app_name.get()} Agent Server", version=APP_VERSION, lifespan=lifespan)
+app.add_middleware(SameSiteOnly)
 
 # 기능별 라우터 연결 (/api/*, /health*, /ws)
 for module in (system, issues, kickoff, inspection, alerts, settings_router):
