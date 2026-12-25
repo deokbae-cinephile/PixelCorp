@@ -155,6 +155,21 @@ async def test_뼈대는_같은_저장소의_다른_작업이_끝난_뒤_만든�
 
 
 @pytest.mark.asyncio
+async def test_기다리는_사이_병합된_뼈대는_덮어쓰지_않는다(tmp_path):
+    orch = Orchestrator()
+    gh = _github([])
+    gh.repo_snapshot.return_value = {}
+    (tmp_path / "package.json").write_text("{}")
+    agent = Mock()
+    agent.workspace.ensure_repo.return_value = tmp_path
+    with patch.object(orch, "github", gh), patch.object(orch, "get_agent", return_value=agent):
+        await orch._ensure_scaffold("o/r", 5, pf.ProjectForm.parse({}))
+    agent.workspace.push_branch.assert_not_called()
+    gh.create_pr.assert_not_called()
+    assert gh.add_comment.call_args.args[2].startswith(pf.SCAFFOLD_DONE)
+
+
+@pytest.mark.asyncio
 async def test_closing_an_item_starts_the_next_one():
     orch = Orchestrator()
     gh = Mock(get_issues=Mock(return_value=[

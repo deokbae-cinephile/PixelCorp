@@ -159,7 +159,7 @@ class GitHubClient:
     PERMISSION_TTL_SECONDS = 600
 
     def _can_write(self, repo: str, login: str) -> bool:
-        """그 계정이 저장소에 쓸 수 있는지. 일시 오류는 예외로 알린다 (외부인으로 보면 대표의 보류를 놓친다)"""
+        """그 계정이 저장소에 쓸 수 있는지. 읽지 못하면 예외로 알린다 (외부인으로 보면 대표의 보류를 놓친다)"""
         cache = self.__dict__.setdefault("_permissions", {})
         cached = cache.get((repo, login))
         if cached and time.time() - cached[0] < self.PERMISSION_TTL_SECONDS:
@@ -167,8 +167,8 @@ class GitHubClient:
         try:
             allowed = self.client.get_repo(repo, lazy=True).get_collaborator_permission(login) in WRITE_PERMISSIONS
         except GithubException as e:
-            # 협업자가 아니거나 토큰이 권한을 볼 수 없는 저장소
-            if e.status not in (403, 404) or isinstance(e, RateLimitExceededException):
+            # 404만 그런 계정이 없다는 뜻이다. 403은 토큰이 권한을 보지 못한 것이라 모르는 것으로 본다
+            if e.status != 404:
                 raise
             allowed = False
         cache[(repo, login)] = (time.time(), allowed)

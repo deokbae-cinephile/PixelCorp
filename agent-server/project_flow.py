@@ -535,18 +535,25 @@ class ProjectMixin:
             agent = self.get_agent(Stage.DEVELOPMENT)
             workspace = agent.workspace
 
-            def build() -> None:
+            def build() -> bool:
                 path = workspace.ensure_repo(owner, name, token)
+                # 차례를 기다리는 사이 다른 작업이 뼈대를 병합했으면 그 설정을 덮어쓰지 않는다
+                if any((path / f).is_file() and scaffold.has_scaffold((path / f).read_text(encoding="utf-8")) for f in scaffold.SCAFFOLD_FILES):
+                    return False
                 workspace.create_branch(path, branch)
                 scaffold.build_scaffold(path, form)
                 # Java만이면 패키지 매니저 대신 빌드 도구를 적는다
                 tool = form.choices.get("build_tool", "Gradle") if scaffold.java_dir(form) == "" else form.package_manager
                 workspace.commit_changes(path, f"chore: 개발 뼈대 ({scaffold.framework_of(form)}, {tool})")
                 workspace.push_branch(path, branch, token)
+                return True
 
             # 개발·PR 수정과 같은 작업 폴더를 쓴다: 겹치면 서로의 변경을 지운다
             async with self.workspace_lock(repo):
-                await asyncio.to_thread(build)
+                built = await asyncio.to_thread(build)
+            if not built:
+                await self._say(repo, issue_number, SCAFFOLD_DONE, "기본 브랜치에 이미 개발 뼈대가 있어 그대로 써요.")
+                return
             base = await asyncio.to_thread(github.default_branch, repo)
             pr = await asyncio.to_thread(
                 github.create_pr, repo, f"chore: 개발 뼈대 ({scaffold.framework_of(form)})",

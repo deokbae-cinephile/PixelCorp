@@ -49,7 +49,7 @@ def test_외부인의_코멘트는_대표_답변이나_보류로_보지_않는�
 
 
 @pytest.mark.parametrize("error, hidden", [(GithubException(404, {}, {}), True), (GithubException(502, {}, {}), False),
-                                           (RateLimitExceededException(403, {}, {}), False)])
+                                           (GithubException(403, {}, {}), False), (RateLimitExceededException(403, {}, {}), False)])
 def test_권한을_읽지_못하면_보류를_놓치지_않게_오류로_알린다(error, hidden):
     issue = Mock(get_comments=Mock(return_value=[_written(HOLD_PREFIX, "COLLABORATOR", "friend")]))
     client = _client(get_issue=Mock(return_value=issue), get_collaborator_permission=Mock(side_effect=error))
