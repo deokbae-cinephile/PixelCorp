@@ -544,7 +544,9 @@ class ProjectMixin:
                 workspace.commit_changes(path, f"chore: 개발 뼈대 ({scaffold.framework_of(form)}, {tool})")
                 workspace.push_branch(path, branch, token)
 
-            await asyncio.to_thread(build)
+            # 개발·PR 수정과 같은 작업 폴더를 쓴다: 겹치면 서로의 변경을 지운다
+            async with self.workspace_lock(repo):
+                await asyncio.to_thread(build)
             base = await asyncio.to_thread(github.default_branch, repo)
             pr = await asyncio.to_thread(
                 github.create_pr, repo, f"chore: 개발 뼈대 ({scaffold.framework_of(form)})",

@@ -1,11 +1,12 @@
 """WorkspaceManager 테스트: 실제 git으로 로컬 저장소 두 개(원격 역할 + 작업 사본)를 만들어 검사한다. 네트워크는 쓰지 않는다."""
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from workspace import WorkspaceManager
+from workspace import WorkspaceError, WorkspaceManager
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -189,6 +190,18 @@ def test_끊긴_작업이_남긴_수정_파일을_버리고_최신화한다(mana
 
 def test_강제_종료로_남은_git_잠금이_다음_작업을_막지_않는다(manager):
     path = manager.ensure_repo("owner", "repo")
-    (path / ".git" / "index.lock").touch()
+    lock = path / ".git" / "index.lock"
+    lock.touch()
+    # 서버가 켜지기 전에 생긴 잠금
+    os.utime(lock, (0, 0))
     assert manager.ensure_repo("owner", "repo") == path
-    assert not (path / ".git" / "index.lock").exists()
+    assert not lock.exists()
+
+
+def test_도는_중인_git_명령의_잠금은_지우지_않는다(manager):
+    path = manager.ensure_repo("owner", "repo")
+    (path / "README.md").write_text("다른 작업이 쓰는 중\n")
+    (path / ".git" / "index.lock").touch()
+    with pytest.raises(WorkspaceError):
+        manager.ensure_repo("owner", "repo")
+    assert (path / ".git" / "index.lock").exists() and (path / "README.md").read_text() == "다른 작업이 쓰는 중\n"

@@ -642,7 +642,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
     async def _deliver(self, task: Task, repo: str, data: Dict[str, Any]):
         """QA 단계: CI 통과·CodeRabbit 리뷰 반영·병합까지 감시하고, 병합되면 병합 뒤 처리로 넘긴다. 못 넘기면 이유를 남기고 멈춘다"""
-        from delivery import DeliveryPipeline, DeliveryResult
+        from delivery import DeliveryPipeline, DeliveryResult, StateUnknown
 
         issue_number = task.issue_number
         agent = self.get_agent(Stage.DEVELOPMENT)
@@ -702,6 +702,10 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                                     use_review=use_review, design_check=design_check)
         try:
             result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"], start_round=start_round)
+        except StateUnknown as e:
+            # 멈춤 라벨을 붙이면 순찰이 건너뛰어 대표가 손으로 이어야 한다: 그대로 두면 GitHub가 돌아온 뒤 순찰이 다시 붙인다
+            logger.warning(f"PR 감시를 끝냅니다 (복구 순찰이 이어 감, 이슈 #{issue_number}): {e}")
+            return
         except Exception as e:
             result = DeliveryResult(False, f"감시 중 오류가 났어요: {e}")
 

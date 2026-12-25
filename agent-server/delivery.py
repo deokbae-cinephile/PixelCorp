@@ -101,6 +101,10 @@ CONFLICT_REQUEST = (
 )
 
 
+class StateUnknown(RuntimeError):
+    """이슈가 아직 감시 대상인지 끝내 읽지 못했다: 멈춤으로 표시하지 않고 복구 순찰에 맡긴다"""
+
+
 @dataclass
 class DeliveryResult:
     merged: bool
@@ -200,7 +204,10 @@ class DeliveryPipeline:
         if not self._is_active:
             return False
         # 확인하지 못한 채 고치거나 병합하지 않는다: 일시 오류는 다시 읽고, 끝내 모르면 예외로 감시를 끝낸다 (복구 순찰이 다시 붙인다)
-        return not await self._retry(self._is_active)
+        try:
+            return not await self._retry(self._is_active)
+        except Exception as e:
+            raise StateUnknown(f"이슈 상태를 읽지 못했습니다: {e}") from e
 
     async def run(self, repo: str, issue_number: int, pr_number: int, branch: str, start_round: int = 0) -> DeliveryResult:
         """start_round: 이어 갈 때 앞서 고친 횟수 (서버를 다시 켜도 한도를 다시 세지 않게)"""

@@ -47,15 +47,17 @@ async def verify_api_key(api_key: str = Security(api_key_header)):
     return api_key
 
 
-def same_site(origin: str, host: str) -> bool:
-    """대시보드 화면이 보낸 요청인지: 출처가 접속한 주소와 같고, 그 주소가 이 맥·tailnet의 것"""
+# 이 맥을 가리키는 이름 (숫자 주소와 tailnet 이름은 known_host가 따로 본다)
+LOCAL_NAMES = {"localhost"}
+
+
+def known_host(host: str) -> bool:
+    """접속한 주소(Host)가 이 맥·tailnet의 것인지"""
     try:
-        name = urlsplit(origin).hostname or ""
-        if not name or urlsplit(origin).netloc.lower() != host.lower():
-            return False
+        name = urlsplit(f"//{host}").hostname or ""
     except ValueError:
         return False
-    if name == "localhost" or name.endswith(".ts.net"):
+    if name in LOCAL_NAMES or name.endswith(".ts.net"):
         return True
     try:
         # 숫자 주소는 도메인을 이 맥으로 돌려 놓는 공격(DNS rebinding)에 쓸 수 없다
@@ -65,10 +67,19 @@ def same_site(origin: str, host: str) -> bool:
         return False
 
 
+def same_site(origin: str, host: str) -> bool:
+    """대시보드 화면이 보낸 요청인지: 출처가 접속한 주소와 같고, 그 주소가 이 맥·tailnet의 것"""
+    try:
+        return urlsplit(origin).netloc.lower() == host.lower() and known_host(host)
+    except ValueError:
+        return False
+
+
 class SameSiteOnly:
     """다른 사이트가 보낸 요청을 거절한다. Caddy가 API 키를 자동으로 붙이므로, 막지 않으면
     이 맥에서 연 아무 웹페이지나 이슈를 등록해 에이전트를 돌리거나 실시간 알림(WebSocket)을 엿볼 수 있다.
-    브라우저가 아닌 호출(스크립트 등)은 Origin이 없어 그대로 지나간다"""
+    브라우저가 아닌 호출(스크립트 등)은 Origin이 없다. 같은 출처의 GET도 Origin이 없으므로, 도메인을 이 맥으로
+    돌려 놓은 페이지(DNS rebinding)가 응답을 읽지 못하게 접속한 주소(Host)는 언제나 확인한다"""
 
     def __init__(self, app):
         self.app = app
@@ -77,7 +88,8 @@ class SameSiteOnly:
         if scope["type"] in ("http", "websocket"):
             headers = Headers(scope=scope)
             origin = headers.get("origin")
-            if origin is not None and not same_site(origin, headers.get("host", "")):
+            host = headers.get("host", "")
+            if not (known_host(host) if origin is None else same_site(origin, host)):
                 if scope["type"] == "websocket":
                     await receive()
                     await send({"type": "websocket.close", "code": 1008})

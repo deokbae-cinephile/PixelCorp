@@ -74,3 +74,8 @@ def _no_container_guard(monkeypatch, request):
     """테스트가 실제 Docker 네트워크와 Colima 방화벽을 건드리지 않게 한다 (규칙 자체는 test_container_guard에서 본다)"""
     if "container_guard" not in request.module.__name__:
         monkeypatch.setattr("container_guard.network_args", lambda: ["--network", "pixelcorp"])
+
+# 테스트 클라이언트가 쓰는 주소(testserver·t)를 이 맥의 이름으로 본다 (접속 주소 확인은 test_same_site에서 따로 본다)
+import auth  # noqa: E402
+
+auth.LOCAL_NAMES.update({"testserver", "t"})

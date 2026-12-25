@@ -40,8 +40,10 @@ def _clean(body: Any) -> Any:
     return redact(body) if isinstance(body, str) else body
 
 
-# 저장소에 쓸 수 있는 사람 (GitHub의 author_association). 공개 저장소에는 누구나 이슈와 코멘트를 달 수 있다
-TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
+# 저장소에 쓸 수 있을지 모르는 사람 (GitHub의 author_association). 읽기만 하는 협업자·조직원도 있어 권한을 따로 읽는다.
+# 공개 저장소에는 누구나 이슈와 코멘트를 달 수 있다
+INSIDERS = {"MEMBER", "COLLABORATOR"}
+WRITE_PERMISSIONS = {"admin", "maintain", "write"}
 # 서버가 흐름을 정하는 데 쓰는 숨은 표식 (계획·작업 순서·점검 등)
 _HIDDEN_MARK = re.compile(r"<!--.*?(-->|\Z)", re.S)
 
@@ -153,13 +155,34 @@ class GitHubClient:
             self._handle_github_error(e, "저장소 목록 조회")
             raise
 
-    def _trusted(self, item: Any) -> bool:
+    # 권한 캐시 ((저장소, 계정) → (읽은 시각, 쓸 수 있는지)). 코멘트마다 API를 부르지 않는다
+    PERMISSION_TTL_SECONDS = 600
+
+    def _can_write(self, repo: str, login: str) -> bool:
+        """그 계정이 저장소에 쓸 수 있는지. 일시 오류는 예외로 알린다 (외부인으로 보면 대표의 보류를 놓친다)"""
+        cache = self.__dict__.setdefault("_permissions", {})
+        cached = cache.get((repo, login))
+        if cached and time.time() - cached[0] < self.PERMISSION_TTL_SECONDS:
+            return cached[1]
+        try:
+            allowed = self.client.get_repo(repo, lazy=True).get_collaborator_permission(login) in WRITE_PERMISSIONS
+        except GithubException as e:
+            # 협업자가 아니거나 토큰이 권한을 볼 수 없는 저장소
+            if e.status not in (403, 404) or isinstance(e, RateLimitExceededException):
+                raise
+            allowed = False
+        cache[(repo, login)] = (time.time(), allowed)
+        return allowed
+
+    def _trusted(self, repo: str, item: Any) -> bool:
         """이슈·코멘트를 저장소에 쓸 수 있는 사람이 썼는지"""
         # PyGithub 2.5에는 이 속성이 없고, raw_data는 항목마다 다시 조회하므로 목록 응답에 든 값을 바로 읽는다
         raw = getattr(item, "_rawData", None)
         association = raw.get("author_association") if isinstance(raw, dict) else None
+        if association in INSIDERS:
+            return bool(item.user) and self._can_write(repo, item.user.login)
         if association:
-            return association in TRUSTED_AUTHORS
+            return association == "OWNER"
         # 응답에 값이 없으면 토큰 계정이 쓴 것만 믿는다
         if not getattr(self, "_login", ""):
             self._login = self.client.get_user().login
@@ -223,7 +246,7 @@ class GitHubClient:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.get_issue(issue_number)
-            trusted = self._trusted(issue)
+            trusted = self._trusted(repo, issue)
             return {
                 "number": issue.number,
                 "title": issue.title,
@@ -258,7 +281,7 @@ class GitHubClient:
             for issue in issues:
                 if issue.pull_request:
                     continue
-                trusted = self._trusted(issue)
+                trusted = self._trusted(repo, issue)
                 result.append({
                     "number": issue.number,
                     "title": issue.title,
@@ -301,7 +324,7 @@ class GitHubClient:
             self._check_rate_limit()
             issue = self.client.get_repo(repo).get_issue(issue_number)
             return [{"user": c.user.login if c.user else "", "body": c.body or "",
-                     "created_at": c.created_at.isoformat() if c.created_at else None} for c in issue.get_comments() if self._trusted(c)]
+                     "created_at": c.created_at.isoformat() if c.created_at else None} for c in issue.get_comments() if self._trusted(repo, c)]
         except GithubException as e:
             self._handle_github_error(e, "코멘트 조회")
             raise

@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from delivery import StateUnknown
 from orchestrator import Stage, Task
 from task_types import STOPPED_LABEL
 from tests.test_delivery import OK, make_github
@@ -66,7 +67,7 @@ async def test_병합_직전에_상태를_모르면_병합하지_않는다():
     gh = make_github([OK])
     # 첫 확인은 되고, CI를 기다린 뒤 병합 직전부터 계속 실패한다
     active = AsyncMock(side_effect=[True] + [RuntimeError("GitHub 502")] * 20)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(StateUnknown):
         await deliver(gh, is_active=active)
     gh.squash_merge_pr.assert_not_called()
 
@@ -77,6 +78,17 @@ async def test_감시가_상태를_몰라_끝나면_멈춤으로_표시하지_�
     with patch("delivery.DeliveryPipeline.run", new=AsyncMock(side_effect=RuntimeError("GitHub 502"))), _broken(flow, "get_issue"):
         await flow._deliver(_task(n, "qa"), R, {"pr_number": pr["number"], "branch": pr["branch"]})
     assert STOPPED_LABEL not in flow.github.issues[n]["labels"]
+
+
+async def test_상태를_몰라_끝난_감시는_GitHub가_돌아와도_멈춤으로_남지_않는다(flow):
+    n = flow.github.add("stage/qa")
+    pr = flow.github.pull(n)
+    with patch("delivery.DeliveryPipeline.run", new=AsyncMock(side_effect=StateUnknown("GitHub 502"))):
+        await flow._deliver(_task(n, "qa"), R, {"pr_number": pr["number"], "branch": pr["branch"]})
+    assert STOPPED_LABEL not in flow.github.issues[n]["labels"]
+    with patch.object(flow, "_start_delivery") as watch:
+        assert await flow.recover([R]) == [f"{R}#{n}:delivery"]
+        watch.assert_called_once()
 
 
 async def test_CI를_확인한_뒤_새_커밋이_올라오면_다시_확인하고_병합한다():

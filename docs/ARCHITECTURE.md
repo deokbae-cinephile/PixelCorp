@@ -108,7 +108,7 @@ __tests__/                Vitest + Testing Library + axe
 ## 보안
 
 1. 모든 `/api/*`는 `X-API-Key`가 필요하다. Caddy가 서버 쪽에서 키를 붙이므로 브라우저에는 키가 없고, 접근 제어는 tailnet이 맡는다. `PIXELCORP_API_KEY`가 없으면 모든 API가 503이다.
-2. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 열린다. `/ws`는 tailnet 전용이라 따로 인증하지 않는다. 브라우저가 보낸 요청은 출처(`Origin`)가 접속한 주소와 같고 그 주소가 `localhost`·숫자 IP·`*.ts.net`일 때만 받는다(`auth.SameSiteOnly`): 다른 웹페이지가 자동으로 붙는 키를 쓰지 못하게.
+2. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 열린다. `/ws`는 tailnet 전용이라 따로 인증하지 않는다. 접속한 주소(`Host`)가 `localhost`·숫자 IP·`*.ts.net`이고, 출처(`Origin`)가 있으면 그 주소와 같을 때만 받는다(`auth.SameSiteOnly`): 다른 웹페이지가 자동으로 붙는 키를 쓰지 못하게.
 3. 토큰·비밀값은 `agent-server/.env`에만 두고 git에서 제외한다. 모델이 만든 코드는 Docker 안에서만 돌고, 컨테이너에는 `.git`과 `.env`를 넘기지 않는다. 컨테이너는 전용 네트워크(`pixelcorp`)에서 인터넷과 LM Studio만 쓰고, 이 맥의 다른 서비스(대시보드 등)에는 닿지 못한다(`container_guard.py`, Colima의 방화벽 규칙). 규칙을 걸지 못하면 돌리지 않는다. Docker Desktop에서는 이 차단이 되지 않는다.
 4. 토큰은 git 주소·설정·로그·코멘트에 남기지 않는다. 모델이 만든 심볼릭 링크와 보호 경로(`.env`·`.npmrc`·키 파일)는 저장소로 가져오지 않는다.
 5. GitHub 요청 한도에 걸리면 그 요청만 실패로 돌려 서버가 멈추지 않게 한다. PR 감시는 한도가 풀릴 때까지 기다린다.

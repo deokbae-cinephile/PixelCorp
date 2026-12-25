@@ -1,4 +1,5 @@
 """새 프로젝트 자동 진행: ROADMAP 쪼개기, 차례 실행, 단계 이어 가기, 프로젝트 등록 API"""
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -135,6 +136,22 @@ async def test_existing_package_json_skips_scaffold():
         await orch._ensure_scaffold("o/r", 5, pf.ProjectForm.parse({}))
     assert gh.add_comment.call_args.args[2].startswith(pf.SCAFFOLD_DONE)
     gh.create_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_뼈대는_같은_저장소의_다른_작업이_끝난_뒤_만든다():
+    orch = Orchestrator()
+    gh = _github([])
+    gh.repo_snapshot.return_value = {}
+    agent = Mock()
+    agent.workspace.ensure_repo.side_effect = RuntimeError("여기까지")
+    with patch.object(orch, "github", gh), patch.object(orch, "get_agent", return_value=agent):
+        async with orch.workspace_lock("o/r"):
+            job = asyncio.create_task(orch._ensure_scaffold("o/r", 5, pf.ProjectForm.parse({})))
+            await asyncio.sleep(0.2)
+            agent.workspace.ensure_repo.assert_not_called()
+        with pytest.raises(RuntimeError, match="여기까지"):
+            await job
 
 
 @pytest.mark.asyncio

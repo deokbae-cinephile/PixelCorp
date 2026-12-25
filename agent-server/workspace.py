@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Optional, List
 
@@ -63,6 +64,12 @@ def auth_env(token: str = "") -> dict:
             f"GIT_CONFIG_VALUE_{n}": f"AUTHORIZATION: basic {basic}", "GIT_TERMINAL_PROMPT": "0"}
 
 
+# 명령 하나의 제한 시간(초)
+GIT_TIMEOUT = 300
+# 서버가 켜진 시각 (이보다 먼저 생긴 git 잠금은 지난 서버가 남긴 것이다)
+_STARTED = time.time()
+
+
 def _run(cmd: list, cwd: Path, env: Optional[dict] = None) -> str:
     """서브프로세스 실행 (실패 시 stderr를 포함한 오류 발생). 비밀값을 뺀 현재 환경에 env를 덧붙인다"""
     result = subprocess.run(
@@ -70,7 +77,7 @@ def _run(cmd: list, cwd: Path, env: Optional[dict] = None) -> str:
         cwd=str(cwd),
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=GIT_TIMEOUT,
         env={**{k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}, **(env or {})},
     )
     if result.returncode != 0:
@@ -131,9 +138,7 @@ class WorkspaceManager:
         path = self.root / owner / name
         if path.exists() and (path / ".git").exists():
             self._clean_origin(path)
-            # 서버가 git 명령 도중 강제로 꺼지면 잠금이 남아 이 저장소의 모든 작업이 실패한다.
-            # 이 사본은 서버만 쓰고 저장소마다 한 번에 하나만 돌므로, 지금 남아 있는 잠금은 죽은 것이다
-            (path / ".git" / "index.lock").unlink(missing_ok=True)
+            self._drop_dead_lock(path / ".git" / "index.lock")
             # 충돌 해결이 도중에 실패해 병합 중으로 남았으면 먼저 취소한다 (그대로 두면 checkout이 실패한다)
             if (path / ".git" / "MERGE_HEAD").exists():
                 self.abort_merge(path)
@@ -152,6 +157,17 @@ class WorkspaceManager:
             path.parent.mkdir(parents=True, exist_ok=True)
             self._clone(owner, name, token, path)
         return path
+
+    @staticmethod
+    def _drop_dead_lock(lock: Path) -> None:
+        """서버가 git 명령 도중 강제로 꺼지면 잠금이 남아 이 저장소의 모든 작업이 실패한다: 죽은 잠금만 지운다.
+        서버가 켜지기 전에 생겼거나 git 명령의 제한 시간을 넘긴 잠금은 쥐고 있는 명령이 없다. 그 밖의 잠금은 도는 중일 수 있어 둔다"""
+        try:
+            made = lock.stat().st_mtime
+        except FileNotFoundError:
+            return
+        if made < _STARTED or time.time() - made > 2 * GIT_TIMEOUT:
+            lock.unlink(missing_ok=True)
 
     @staticmethod
     def default_branch(path: Path) -> str:
