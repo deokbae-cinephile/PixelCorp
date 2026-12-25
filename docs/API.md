@@ -14,12 +14,15 @@
 | `GET /` | 서버 상태·버전 |
 | `GET /api/issues` | 이슈 목록 |
 | `POST /api/issues` | 이슈 등록 |
-| `POST /api/update-stage` | 단계 변경(카드 끌기), 같은 단계면 다시 진행 |
+| `POST /api/update-stage` | 단계 변경, 같은 단계면 다시 진행 |
 | `POST /api/update-priority` | 중요도 변경 |
 | `POST /api/projects` | 새 프로젝트 |
 | `POST /api/projects/next-stage` | 손으로 종료해 멈춘 단계 다음을 시작 |
 | `POST /api/onboarding` | 기존 저장소의 프로젝트 문서 작성만 시작 |
 | `GET /api/repos` | 계정의 저장소 목록 |
+| `GET·PUT /api/settings` | 개발자 모델·preset |
+| `GET /api/alerts` | 대시보드 알림 목록과 푸시 공개 키 |
+| `POST /api/push/subscribe` | 웹 푸시 받을 기기 등록 |
 | `GET /api/kickoff/questions` | 답을 기다리는 착수 질문 |
 | `POST /api/kickoff/answer` | 착수 질문에 답하기 |
 | `GET /api/status` | 지금 하는 일용 현황 |
@@ -81,9 +84,20 @@
 ### `GET /api/repos`
 `{repos: [{name, full_name, private, known}]}`. 앱 자신의 저장소(git 원격 `origin`의 저장소 이름, 원격이 없으면 폴더 이름)는 뺀다. `known: false`면 등록 창의 이슈 탭이 레파지토리 양식을 함께 보인다.
 
+## 설정 (`GET·PUT /api/settings`)
+
+역할은 `developer` 하나.
+- `GET`: `{roles: {developer: {model, preset}}, models: [...], presets: [...], defaults: {model, preset}}`. `models`는 LM Studio에 설치된 대화 모델(임베딩 모델은 뺌, 꺼져 있으면 빈 목록), `presets`는 `~/.lmstudio/config-presets/`의 preset 이름.
+- `PUT`: 본문 `{roles: {developer: {model?, preset?}}}`. 모르는 역할·빈 값은 무시한다. `agent-server/settings.json`에 저장하고 다음 실행부터 쓴다.
+
+## 알림과 푸시
+
+- `GET /api/alerts`: `{alerts: [{id, kind, text, anchor, subjects, finding}], push_key}`. `kind`는 이상·긴급·병목·점검, `anchor`는 화면의 이동할 곳, `finding`은 점검 알림의 `{repo, level, text, checked_at}`. 읽지 못한 자료가 있으면 `id`가 `unread`인 알림이 온다. 푸시 키를 준비하지 못하면 `push_key`는 빈 값이다.
+- `POST /api/push/subscribe`: 본문 `{subscription}`(브라우저 `PushSubscription.toJSON()`). 형식이 틀리거나 브라우저 푸시 서비스(Chrome·Firefox·Safari·Edge)의 주소가 아니면 400. 구독한 기기가 있으면 1분(`PUSH_CHECK_SECONDS`)마다 확인해, 기기마다 아직 받지 않은 알림을 보낸다. 전송에 실패하면 다음 확인 때 다시 보낸다. 남은 GitHub 요청이 200회보다 적으면 조회를 멈추고 한도 알림만 보낸다. 끝난 구독(404·410)과 30일 동안 웹앱을 열지 않은 기기는 지운다.
+
 ## 착수 질문
 
-- `GET /api/kickoff/questions`: `{questions: [{repo, issue_number, requested_at, questions: [{question, options, recommended}]}]}`. 보기는 2~4개(추천이 맨 앞), `recommended`는 추천 보기의 순번.
+- `GET /api/kickoff/questions`: `{questions: [{repo, issue_number, requested_at, questions: [{question, options, recommended}]}], failed}`. 보기는 2~4개(추천이 맨 앞), `recommended`는 추천 보기의 순번. `failed`는 GitHub에서 질문을 읽지 못한 이슈(`저장소#번호`).
 - `POST /api/kickoff/answer`: 본문 `{repo, issue_number, answers: [...]}`(질문 수만큼, 순서대로). 서버가 `## 💬 대표 답변` 코멘트를 남기고 착수를 이어 간다. 400(빈 값·개수 불일치), 409(기다리는 질문 없음), 502(코멘트 실패).
 
 ## 현황·진행 기록·점검

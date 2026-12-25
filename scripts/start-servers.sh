@@ -11,9 +11,18 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 # agent-server/.env에서 값 하나를 읽는다 (없으면 빈 값)
 env_value() { grep "^$1=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'"; }
-# 개발자 모델 이름: .env의 순서대로 (서버의 settings.model_for와 같은 순서)
+# 개발자 모델 이름: 설정 창에서 고른 값(settings.json)이 먼저고, 없으면 .env의 순서대로 (서버의 settings.model_for와 같은 순서)
 current_model() {
-  local name value=""
+  local file name value
+  file=$(env_value SETTINGS_FILE); [ -n "$file" ] || file="$PROJECT_DIR/agent-server/settings.json"
+  # 상대 경로는 서버와 같이 agent-server 기준으로 읽는다
+  case "$file" in /*) ;; *) file="$PROJECT_DIR/agent-server/$file" ;; esac
+  value=$(python3 -c 'import json, sys
+try:
+    model = json.load(open(sys.argv[1], encoding="utf-8"))["developer"]["model"]
+    print(model if isinstance(model, str) else "")
+except Exception:
+    pass' "$file" 2>/dev/null) || value=""
   for name in DEVELOPMENT_MODEL AGENT_MODEL DEFAULT_MODEL; do
     [ -n "$value" ] || value=$(env_value "$name")
   done

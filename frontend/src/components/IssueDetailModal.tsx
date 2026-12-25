@@ -23,13 +23,13 @@ interface IssueDetailModalProps {
   stageName: string;
   onClose: () => void;
   onPriorityChange: (issue: ApiIssue, priority: IssuePriority) => void;
-  /** 멈춘 이슈를 그 칸에서 다시 진행한다 (같은 칸에는 끌어 놓을 수 없어서 버튼으로 한다) */
+  /** 멈춘 이슈를 그 칸에서 다시 진행한다  */
   onResume?: (issue: ApiIssue) => void;
   /** 손으로 종료해 멈춘 계획 이슈의 다음 단계를 시작한다 (성공하면 true) */
   onStartNextStage?: (issue: ApiIssue) => Promise<boolean>;
 }
 
-/** 이슈 상세 창: 이슈 등록 창과 같은 디자인. 내용을 확인하고 중요도를 바꾼다 (단계는 카드를 끌어서 옮긴다) */
+/** 이슈 상세 창: 이슈 등록 창과 같은 디자인. 내용을 확인하고 중요도를 바꾼다 */
 export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, onResume, onStartNextStage }: IssueDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(issue !== null, dialogRef, onClose);

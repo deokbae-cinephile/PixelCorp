@@ -137,6 +137,29 @@ export interface ProjectForm {
   component_docs?: string;
 }
 
+// 설정: 개발자의 모델과 preset (LM Studio 목록에서 고른다. 에이전트는 개발자 하나)
+const rolePickSchema = z.object({ model: z.string(), preset: z.string() });
+const settingsSchema = z.object({
+  roles: z.object({ developer: rolePickSchema }),
+  models: z.array(z.string()),
+  presets: z.array(z.string()),
+  defaults: z.object({ model: z.string(), preset: z.string() })
+});
+export type AgentSettings = z.infer<typeof settingsSchema>;
+export type AgentRole = keyof AgentSettings['roles'];
+// 알림: 서버가 판단한 이상·긴급·병목·점검 (푸시와 같은 목록)
+const alertSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['이상', '긴급', '병목', '점검']),
+  text: z.string(),
+  anchor: z.string().nullable(),
+  finding: z.object({ repo: z.string(), level: z.enum(['심각', '경고']), text: z.string(), checked_at: z.string() }).nullable()
+});
+export type Alert = z.infer<typeof alertSchema>;
+export interface AlertList {
+  alerts: Alert[];
+  pushKey: string;
+}
 export type ApiIssue = z.infer<typeof issueSchema>;
 /** 이슈 목록과, 이번에 다 읽지 못한 저장소 */
 export interface IssueList {
@@ -263,7 +286,7 @@ export const api = {
     });
   },
 
-  /** 단계 변경 (드래그 앤 드롭). 이슈 번호는 저장소마다 겹치므로 repo를 함께 보낸다 */
+  /** 단계 변경 (다시 진행). 이슈 번호는 저장소마다 겹치므로 repo를 함께 보낸다 */
   async updateStage(repo: string, issueId: number, newStage: string): Promise<void> {
     await request('/update-stage', anyObject, {
       method: 'POST',
@@ -277,6 +300,27 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ repo, issue_id: issueId, priority })
     });
+  },
+
+  /** 역할별 모델·preset과 고를 수 있는 목록 */
+  async getSettings(): Promise<AgentSettings> {
+    return request('/settings', settingsSchema);
+  },
+
+  /** 역할별 모델·preset 저장 (다음 작업부터 쓴다) */
+  async saveSettings(roles: Partial<Record<AgentRole, { model: string; preset: string }>>): Promise<AgentSettings> {
+    return request('/settings', settingsSchema, { method: 'PUT', body: JSON.stringify({ roles }) });
+  },
+
+  /** 알림 목록과 푸시 공개 키 */
+  async getAlerts(): Promise<AlertList> {
+    const data = await request('/alerts', z.object({ alerts: z.array(alertSchema), push_key: z.string() }));
+    return { alerts: data.alerts, pushKey: data.push_key };
+  },
+
+  /** 이 기기를 푸시 받을 곳으로 등록한다 */
+  async subscribePush(subscription: PushSubscriptionJSON): Promise<void> {
+    await request('/push/subscribe', anyObject, { method: 'POST', body: JSON.stringify({ subscription }) });
   },
 
   /** 대표의 답을 기다리는 착수 질문 목록 */

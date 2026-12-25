@@ -341,6 +341,16 @@ def test_서버는_다른_모듈보다_먼저_env를_읽는다(tmp_path):
 
 
 # --- 8. 설정·검사·보호 경로 ---
+@pytest.mark.parametrize("body", ['{"developer": "gemma"}', '{"developer": {"model": 5, "preset": []}}', "[]", "{깨짐"])
+def test_설정_파일_형식이_어긋나면_기본값을_쓴다(tmp_path, monkeypatch, body):
+    monkeypatch.setenv("SETTINGS_FILE", str(tmp_path / "settings.json"))
+    (tmp_path / "settings.json").write_text(body, encoding="utf-8")
+    assert settings.model_for("developer") == settings.DEFAULT_MODEL
+    assert settings.preset_for("developer") == settings.DEFAULT_PRESET
+    settings.save({"developer": {"model": "gemma"}})
+    assert settings.model_for("developer") == "gemma" and [p.name for p in tmp_path.iterdir()] == ["settings.json"]
+
+
 def test_형식이_다른_preset_파일은_파일_이름으로_보인다(tmp_path, monkeypatch):
     monkeypatch.setenv("LMSTUDIO_PRESETS_DIR", str(tmp_path))
     (tmp_path / "a.preset.json").write_text("[]")
@@ -408,15 +418,19 @@ def test_끌_때_번호만_같은_다른_프로세스는_건드리지_않는다(
 
 
 @pytest.mark.parametrize("script", ["start-servers.sh", "ensure-models.sh"])
-@pytest.mark.parametrize("env_text, expected", [
-    ("DEVELOPMENT_MODEL=env-model\n", "env-model"),
-    ("AGENT_MODEL=agent\nDEFAULT_MODEL=old\n", "agent"),
-    ("", ""),
+@pytest.mark.parametrize("env_text, setting, expected", [
+    ("DEVELOPMENT_MODEL=env-model\n", '{"developer": {"model": "picked"}}', "picked"),
+    ("DEVELOPMENT_MODEL=env-model\n", None, "env-model"),
+    ("DEVELOPMENT_MODEL=env-model\n", '{"developer": "깨짐"}', "env-model"),
+    ("AGENT_MODEL=agent\nDEFAULT_MODEL=old\n", None, "agent"),
+    ("", None, ""),
 ])
-def test_스크립트는_env의_모델을_차례로_본다(tmp_path, script, env_text, expected):
+def test_스크립트도_설정_창에서_고른_모델을_먼저_본다(tmp_path, script, env_text, setting, expected):
     server = tmp_path / "agent-server"
     server.mkdir()
     (server / ".env").write_text(env_text)
+    if setting:
+        (server / "settings.json").write_text(setting, encoding="utf-8")
     path = ROOT / "scripts" / script
     code = "\n".join(["set -e", f'PROJECT_DIR="{tmp_path}"', f'ENV_FILE="{server}/.env"', _function(path, "env_value"),
                       _function(path, "current_model"), 'echo "[$(current_model)]"'])
@@ -492,3 +506,7 @@ def test_코드가_읽는_환경변수는_예시_파일에_모두_있다():
     listed = set(re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=", text, re.M))
     # GIT_CONFIG_COUNT는 git이 정한 이름이라 설정이 아니다
     assert used - listed == {"GIT_CONFIG_COUNT"} and not {"HOST", "PORT"} & listed
+
+
+def test_테스트는_이_기기의_설정_파일을_읽지_않는다():
+    assert Path(os.environ["SETTINGS_FILE"]).resolve() != (ROOT / "agent-server" / "settings.json").resolve()

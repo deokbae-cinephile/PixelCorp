@@ -117,7 +117,7 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 | `❌ 모델 …: LM Studio에 없음` | 함께 나온 목록의 이름으로 `.env`의 `DEVELOPMENT_MODEL`을 고치고 `pixelcorp restart` |
 | `ℹ️ preset …: LM Studio에 없음` | 문제 아니에요(모델 기본 설정으로 돌아요). 검증한 값으로 돌리려면 2단계의 preset을 만들어요 |
 | `⚠️ LM Studio 서버가 꺼져 있어…` | `pixelcorp on`. 그래도 안 되면 LM Studio 앱을 한 번 실행 |
-| 모델을 바꿨는데 `status`에 옛 이름이 보임 | `.env`의 `DEVELOPMENT_MODEL`을 확인하고 `pixelcorp restart` |
+| 모델을 바꿨는데 `status`에 옛 이름이 보임 | 설정 창에서 고른 모델이 `.env`보다 먼저예요. 설정 창에서 바꿔요 |
 | 이미지를 만들지 못했어요 | Docker 디스크가 찼는지 `docker system df`로 확인하고, 쓰지 않는 이미지를 지운 뒤 다시 실행 |
 | 화면이 안 열려요 | `pixelcorp on` 후 `pixelcorp status` |
 | 카드에 빨간 **멈춤** | 카드의 **상세보기**에서 이유를 읽고 해결한 뒤 **다시 진행** |
@@ -129,8 +129,8 @@ DEVELOPMENT_MODEL=2단계에서_lms_ls로_본_모델_이름
 
 ### 모델 바꾸기
 
-- **모델**: LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
-- **preset**: `.env`의 `LLM_REQUIRED_PRESET`에 LM Studio의 preset 이름을 적어요(비우면 `Qwen4 35B A3B`).
+- **`.env`로 바꾸기**(설정 창에서 고른 적이 없을 때): LM Studio에서 모델을 받고 `.env`의 `DEVELOPMENT_MODEL`을 바꾼 뒤 `pixelcorp restart`. `pixelcorp status`에 "✅ 모델 ○○: LM Studio에 있음"이 보이면 돼요.
+- **화면에서 바꾸기**: 대시보드 왼쪽 위 **로고**를 눌러 개발자의 모델과 preset을 목록에서 골라요. 다음 작업부터 적용되고, 여기서 저장한 값이 `.env`보다 먼저예요.
 - **문맥 길이**: LM Studio에서 그 모델의 문맥 길이를 넉넉하게(권장 131072) 잡아요. 부족하면 `.env`의 `AGENT_CONTEXT_TOKENS`를 모델 문맥보다 작게 적어요.
 
 ### 이름 바꾸기 (회사명·서비스명)
@@ -184,7 +184,7 @@ pixelcorp on && pixelcorp open
 
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
-| `LLM_REQUIRED_PRESET` | 요청에 실을 preset(LM Studio에 없는 이름이면 싣지 않음) | 빈 값(그러면 `Qwen4 35B A3B`) |
+| `LLM_REQUIRED_PRESET` | 설정 창에서 preset을 고르지 않은 역할이 요청에 실을 preset(LM Studio에 없는 이름이면 싣지 않음) | 빈 값(그러면 `Qwen4 35B A3B`) |
 | `LLM_BASE_URL`, `LLM_API_KEY` | LM Studio 주소와 키 | `http://localhost:1234/v1`, `lm-studio` |
 | `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델 미리 올려 두기와 모델을 올릴 때의 문맥 길이 | `0`, `131072` |
 | `MODEL_RELOAD_HOURS` | 착수·개발 전 모델을 다시 올리는 간격(시간, 문맥은 `MODEL_CONTEXT_LENGTH`). 모델을 바꾸면 간격과 상관없이 다시 올림. `0`이면 둘 다 끔 | `3` |
@@ -202,6 +202,7 @@ pixelcorp on && pixelcorp open
 | `AGENT_CONTEXT_TOKENS`, `AGENT_OUTPUT_TOKENS` | OpenCode의 문맥 한도와 출력 한도 | `100000`, `8192` |
 | `AGENT_COMPACT_AT_PERCENT` | OpenCode가 대화를 요약하기 시작하는 지점(문맥 한도의 %) | `50` |
 | `AGENT_WORKSPACE_ROOT`, `DESIGNER_WORKSPACE_ROOT` | 작업 폴더(홈 아래여야 colima가 연결) | `workspaces/`, `workspaces-designer/` |
+| `PUSH_CHECK_SECONDS`, `PUSH_CONTACT`, `PUSH_DIR` | 푸시 확인 간격(0이면 끔), 푸시 서비스에 알리는 연락처, 키·구독을 두는 폴더 | `60`, `mailto:admin@example.com`, `agent-server` |
 | `LOCAL_CHECK`, `LOCAL_FIX_ROUNDS` | 푸시 전 검사와 실패 시 모델 수정 횟수 | `1`, `2` |
 | `LOCAL_CHECK_IMAGE`, `LOCAL_CHECK_JAVA_IMAGE`, `LOCAL_CHECK_TIMEOUT_SECONDS` | 검사 이미지(JS, Java)와 제한 시간 | `node:22-bookworm`, `AGENT_IMAGE` 값, `1200` |
 | `SPRING_INITIALIZR_URL`, `SCAFFOLD_TIMEOUT_SECONDS` | Spring Boot 뼈대 주소, 뼈대 생성 제한 시간 | `https://start.spring.io`, `600` |

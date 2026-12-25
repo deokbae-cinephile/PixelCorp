@@ -9,7 +9,7 @@ from agents.kickoff_agent import KickoffAgent
 from orchestrator import Orchestrator
 from task_types import ANSWER_HEADER, KICKOFF_DONE, KICKOFF_STARTED, PLAN_HEADER, Stage
 
-PLAN_BODY = "<!-- plan-item: parent=1 order=5 -->\n홈 (하단)\n\n#1 계획의 다섯 번째 작업"
+PLAN_BODY = "<!-- plan-item: parent=1 order=5 -->\n홈 (하단)\n\n#1 계획의 5번째 작업"
 
 
 @pytest.mark.asyncio
@@ -37,6 +37,7 @@ def test_개발_지시에는_대표_답변과_재작업_사유만_넣는다():
 
 @pytest.mark.asyncio
 async def test_착수에서_물을_것이_없으면_기획서_없이_개발로_넘긴다(monkeypatch):
+    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
     gh = Mock(get_issue=Mock(return_value={"number": 3, "title": "로그인 버튼", "body": "본문", "labels": []}),
               get_comments=Mock(return_value=[]), get_agents_md=Mock(return_value="# 규칙"))
     llm = Mock(chat=AsyncMock(return_value="NONE"))
@@ -50,6 +51,7 @@ async def test_착수에서_물을_것이_없으면_기획서_없이_개발로_�
 
 @pytest.mark.asyncio
 async def test_착수에서_물으면_답을_기다린다(monkeypatch):
+    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
     gh = Mock(get_issue=Mock(return_value={"number": 3, "title": "로그인 버튼", "body": "본문", "labels": []}),
               get_comments=Mock(return_value=[]), get_agents_md=Mock(return_value="# 규칙"))
     llm = Mock(chat=AsyncMock(return_value='[{"question": "버튼 위치?", "options": ["헤더", "본문"], "recommended": 0}]'))
@@ -67,6 +69,7 @@ def test_디자인_단계는_없고_옛_디자인_라벨은_개발로_옮긴다(
 @pytest.mark.asyncio
 async def test_착수_칸에_있는_ROADMAP_작업도_묻지_않고_개발로_넘긴다(monkeypatch):
     """옛 방식으로 미리 착수해 라벨이 착수로 남은 작업"""
+    monkeypatch.setenv("SETTINGS_FILE", "/nonexistent/settings.json")
     gh = Mock(get_issue=Mock(return_value={"number": 14, "title": "홈: 영화 목록", "body": PLAN_BODY, "labels": ["stage/kickoff"]}),
               get_comments=Mock(return_value=[]), get_agents_md=Mock(return_value="# 규칙"))
     llm = Mock(chat=AsyncMock(return_value='[{"question": "?", "options": ["가", "나"], "recommended": 0}]'))
