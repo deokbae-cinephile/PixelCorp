@@ -131,6 +131,9 @@ class WorkspaceManager:
         path = self.root / owner / name
         if path.exists() and (path / ".git").exists():
             self._clean_origin(path)
+            # 서버가 git 명령 도중 강제로 꺼지면 잠금이 남아 이 저장소의 모든 작업이 실패한다.
+            # 이 사본은 서버만 쓰고 저장소마다 한 번에 하나만 돌므로, 지금 남아 있는 잠금은 죽은 것이다
+            (path / ".git" / "index.lock").unlink(missing_ok=True)
             # 충돌 해결이 도중에 실패해 병합 중으로 남았으면 먼저 취소한다 (그대로 두면 checkout이 실패한다)
             if (path / ".git" / "MERGE_HEAD").exists():
                 self.abort_merge(path)

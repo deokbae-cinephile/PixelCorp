@@ -67,3 +67,10 @@ def _no_retry_wait(monkeypatch):
     """GitHub 조회를 다시 시도하는 횟수는 그대로 두고 기다리지만 않는다"""
     import orchestrator
     monkeypatch.setattr(orchestrator, "RETRY_WAITS", (0,) * len(orchestrator.RETRY_WAITS))
+
+
+@pytest.fixture(autouse=True)
+def _no_container_guard(monkeypatch, request):
+    """테스트가 실제 Docker 네트워크와 Colima 방화벽을 건드리지 않게 한다 (규칙 자체는 test_container_guard에서 본다)"""
+    if "container_guard" not in request.module.__name__:
+        monkeypatch.setattr("container_guard.network_args", lambda: ["--network", "pixelcorp"])

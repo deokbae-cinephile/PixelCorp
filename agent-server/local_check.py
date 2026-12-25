@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+import container_guard
 from logger import get_logger
 
 logger = get_logger("local_check")
@@ -184,7 +185,7 @@ def stage_source(repo_path: Path) -> Path:
 
 
 def docker_command(source: Path, container: str) -> List[str]:
-    cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1", *CACHE_ENV,
+    cmd = ["docker", "run", "--rm", "--name", container, *container_guard.network_args(), "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1", *CACHE_ENV,
            "--mount", f"type=bind,src={source.resolve()},dst=/src,readonly", "-w", "/app"]
     for volume in CACHE_VOLUMES:
         cmd += ["-v", volume]
@@ -203,6 +204,10 @@ def run(repo_path: Path) -> Tuple[bool, str]:
         except ValueError as e:
             # 깨진 package.json은 코드 문제다: 수정 루프로 넘겨 모델이 고치게 한다
             return False, f"package.json을 읽지 못했습니다: {e}"
+        except container_guard.GuardError as e:
+            # 막지 못한 채 모델 코드를 돌리지 않는다. Docker 문제와 같이 건너뛰고 CI에 맡긴다
+            logger.warning(f"푸시 전 검사를 건너뜁니다: {e}")
+            return True, ""
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         # docker 클라이언트만 끝나고 컨테이너는 계속 돌 수 있어 이름으로 지운다
@@ -301,7 +306,12 @@ def run_format(repo_path: Path) -> List[str]:
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                             cwd=repo_path, capture_output=True, text=True, check=True).stdout
     try:
-        cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
+        try:
+            network = container_guard.network_args()
+        except container_guard.GuardError as e:
+            logger.warning(f"서식 정리를 건너뜁니다: {e}")
+            return []
+        cmd = ["docker", "run", "--rm", "--name", container, *network, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
                "--mount", f"type=bind,src={staged.resolve()},dst=/app", "-w", "/app"]
         for volume in CACHE_VOLUMES:
             cmd += ["-v", volume]

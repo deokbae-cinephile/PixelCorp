@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
+import container_guard
 import local_check
 import policy
 from llm.client import MODEL_LOCK, free_other_models, reload_if_stale
@@ -467,7 +468,12 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Opt
         (cfg / "task.txt").write_text(task, encoding="utf-8")
         (cfg / "opencode.json").write_text(json.dumps(opencode_config(model, role), ensure_ascii=False), encoding="utf-8")
         (cfg / "run.sh").write_text(run_script(local_check.package_manager(repo_path), role), encoding="utf-8")
-        cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
+        try:
+            network = container_guard.network_args()
+        except container_guard.GuardError as e:
+            # 이 맥의 다른 서비스에 닿는 채로 돌리지 않고 멈춰 알린다
+            return RunResult(False, str(e))
+        cmd = ["docker", "run", "--rm", "--name", container, *network, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
                "-e", f"LMSTUDIO_API_KEY={os.getenv('LLM_API_KEY', 'lm-studio')}", *local_check.CACHE_ENV,
                "--add-host", "host.docker.internal:host-gateway",
                "-v", f"{staged.resolve()}:/app", "-v", f"{cfg.resolve()}:/task",

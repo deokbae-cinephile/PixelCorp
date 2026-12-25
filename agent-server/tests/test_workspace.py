@@ -185,3 +185,10 @@ def test_끊긴_작업이_남긴_수정_파일을_버리고_최신화한다(mana
     manager.ensure_repo("owner", "repo")
     assert (path / "README.md").read_text() == "원격의 새 내용\n"
     assert not (path / "leftover.txt").exists()
+
+
+def test_강제_종료로_남은_git_잠금이_다음_작업을_막지_않는다(manager):
+    path = manager.ensure_repo("owner", "repo")
+    (path / ".git" / "index.lock").touch()
+    assert manager.ensure_repo("owner", "repo") == path
+    assert not (path / ".git" / "index.lock").exists()

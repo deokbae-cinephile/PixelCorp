@@ -94,7 +94,7 @@ HTML Living Standard, CSS Snapshot 2026, ECMA-262, **KWCAG 2.2**(키보드, 명�
 
 ## 9. 운영 규칙 (자세한 방법은 `docs/DEVELOPMENT.md`, 설정 값은 `docs/SETUP.md`)
 - **비밀값**: 토큰은 git 주소·명령·로그·코멘트에 남기지 않는다(`workspace.auth_env`, `redact.py`). 외부 도구에는 비밀값을 뺀 환경을 넘긴다. 웹 푸시 키(`push_keys.json`)는 서버가 만들어 본인만 읽게 두고 git에 넣지 않는다.
-- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel과 GitHub 웹훅은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 연다.
+- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel과 GitHub 웹훅은 쓰지 않는다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`에만 연다. 모델 코드를 돌리는 `docker run`에는 `container_guard.network_args()`를 붙인다(컨테이너가 대시보드 API에 닿지 못하게).
 - **서버 실행**: `pixelcorp {on|off|restart|status|open|setup|logs}` 또는 `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 더블클릭 앱 `<앱 이름> on.app`은 `scripts/rebrand.sh`가 기기마다 만든다(저장소에 넣지 않음). 폴더 이름·`APP_NAME`이 바뀌면 서버 시작 때 그림·앱·명령 링크·자동 시작 경로를 자동으로 맞춘다(`docs/SETUP.md` 이름 바꾸기). macOS 전용.
 - **이식성**: 경로·계정·접속 주소를 코드에 박지 않는다. 프로젝트 폴더는 스크립트 위치에서, 커밋 작성자는 `GITHUB_TOKEN` 계정에서 읽는다.
 - **모델 설정 순서**: 설정 창(`agent-server/settings.json`) → `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → `settings.DEFAULT_MODEL`. preset은 설정 창 → `LLM_REQUIRED_PRESET` → `Qwen4 35B A3B`.
